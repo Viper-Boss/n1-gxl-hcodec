@@ -1,6 +1,10 @@
 # meson-gxl-codecs
 
-[Leia em português](README.pt-BR.md)
+[中文说明](README.zh-CN.md) · [Leia em português](README.pt-BR.md)
+
+斐讯 N1（S905D/GXL）已在 Linux `6.18.65-ophub` 上完成 H.264 硬编码短测，并通过 One-KVM `0.2.9` 的硬件编码检测。中文说明包含构建、固件准备、临时加载和实机验证结果。
+
+![Mac mini HDMI video through a UVC capture card and N1 hardware encoding to a One-KVM WebRTC viewer](docs/n1-capture-pipeline.svg)
 
 [Phicomm N1 build and test results](N1.md) cover S905D/GXL on
 Linux 6.18.65-ophub and One-KVM 0.2.9.

@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 216" role="img" aria-labelledby="title desc">
+  <title id="title">Mac mini to One-KVM video path</title>
+  <desc id="desc">The Mac mini sends HDMI video to a UVC capture card. The card sends MJPEG over USB to the Phicomm N1. The N1 converts the frames to NV12 and encodes H.264 for One-KVM WebRTC viewing.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M1 1l5 3-5 3" fill="none" stroke="#64748b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      .card { fill: #fff; stroke: #dbe4ed; }
+      .label { fill: #17243b; font: 700 18px system-ui, sans-serif; }
+      .detail { fill: #475569; font: 13px system-ui, sans-serif; }
+      .connection { fill: #475569; font: 600 11px system-ui, sans-serif; text-anchor: middle; }
+      .icon { fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+      .line { stroke: #64748b; stroke-width: 1.5; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect x="1" y="1" width="958" height="214" rx="24" fill="#f4f7fb" stroke="#dbe4ed"/>
+
+  <g transform="translate(24 32)">
+    <rect class="card" width="178" height="152" rx="16"/>
+    <rect x="16" y="16" width="36" height="36" rx="10" fill="#e9efff"/>
+    <g class="icon" stroke="#3155a5" transform="translate(24 24)">
+      <rect x="1" y="2" width="18" height="12" rx="2"/>
+      <path d="M10 14v4m-4 0h8"/>
+    </g>
+    <text class="label" x="16" y="82">Mac mini M6</text>
+    <text class="detail" x="16" y="108">HDMI video source</text>
+    <text class="detail" x="16" y="128">Start at 1080p</text>
+  </g>
+
+  <g transform="translate(269 32)">
+    <rect class="card" width="178" height="152" rx="16"/>
+    <rect x="16" y="16" width="36" height="36" rx="10" fill="#e4f5f2"/>
+    <g class="icon" stroke="#106556" transform="translate(24 24)">
+      <rect x="2" y="4" width="16" height="12" rx="2"/>
+      <path d="M0 8h2m16 4h2m-11-4h4m-4 4h4"/>
+    </g>
+    <text class="label" x="16" y="82">UVC capture</text>
+    <text class="detail" x="16" y="108">USB ID 345f:2109</text>
+    <text class="detail" x="16" y="128">MJPEG over USB 2.0</text>
+  </g>
+
+  <g transform="translate(514 32)">
+    <rect class="card" width="178" height="152" rx="16"/>
+    <rect x="16" y="16" width="36" height="36" rx="10" fill="#fff1df"/>
+    <g class="icon" stroke="#955003" transform="translate(24 24)">
+      <rect x="4" y="4" width="12" height="12" rx="2"/>
+      <rect x="7" y="7" width="6" height="6" rx="1"/>
+      <path d="M7 1v3m6-3v3m-6 12v3m6-3v3M1 7h3m-3 6h3m12-6h3m-3 6h3"/>
+    </g>
+    <text class="label" x="16" y="82">Phicomm N1</text>
+    <text class="detail" x="16" y="108">MJPEG to NV12</text>
+    <text class="detail" x="16" y="128">HCODEC H.264 encoding</text>
+  </g>
+
+  <g transform="translate(759 32)">
+    <rect class="card" width="177" height="152" rx="16"/>
+    <rect x="16" y="16" width="36" height="36" rx="10" fill="#f0eaff"/>
+    <g class="icon" stroke="#62409e" transform="translate(24 24)">
+      <rect x="1" y="2" width="18" height="16" rx="2"/>
+      <path d="M1 6h18m-11 3 5 3-5 3z"/>
+    </g>
+    <text class="label" x="16" y="82">Remote viewer</text>
+    <text class="detail" x="16" y="108">One-KVM 0.2.9</text>
+    <text class="detail" x="16" y="128">H.264 over WebRTC</text>
+  </g>
+
+  <text class="connection" x="235" y="97">HDMI</text>
+  <line class="line" x1="209" y1="111" x2="261" y2="111"/>
+  <text class="connection" x="480" y="97">USB</text>
+  <line class="line" x1="454" y1="111" x2="506" y2="111"/>
+  <text class="connection" x="725" y="97">WebRTC</text>
+  <line class="line" x1="699" y1="111" x2="751" y2="111"/>
+</svg>
