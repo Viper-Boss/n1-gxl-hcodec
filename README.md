@@ -2,6 +2,9 @@
 
 [Leia em português](README.pt-BR.md)
 
+[Phicomm N1 build and test results](N1.md) cover S905D/GXL on
+Linux 6.18.65-ophub and One-KVM 0.2.9.
+
 Hardware H.264 encoder for Amlogic **S905W (GXL)** on mainline Linux, as a
 V4L2 mem2mem device (`h264_v4l2m2m` in ffmpeg). Ported from
 [ray38080289/meson-sm1-codecs](https://github.com/ray38080289/meson-sm1-codecs)

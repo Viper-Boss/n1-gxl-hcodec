@@ -17,10 +17,9 @@
 
 #include "compat.h"
 
-/* GXL port: on kernel 6.12 MODULE_IMPORT_NS() stringifies its argument,
- * so it must be unquoted (the SM1 tree's quoted form lands in .modinfo
- * as import_ns="DMA_BUF", which modpost does not match). */
-MODULE_IMPORT_NS(DMA_BUF);
+/* MODULE_IMPORT_NS() takes a token on 6.12-ophub and a string on
+ * 6.18-ophub. Both forms use this module info entry. */
+MODULE_INFO(import_ns, "DMA_BUF");
 
 #define VENC_NUM_CANVAS		12	/* encoder.c uses enc_canvas_offset + 0..11 */
 #define HCODEC_MBOX2_SPI	45	/* "mailbox_2" in the vendor DT */
