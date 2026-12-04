@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
+  <title id="title">N1 独立视频链路 · N1 independent video pipeline</title>
+  <desc id="desc">HDMI capture reaches stock OneKVM. Its authenticated local MJPEG feed enters hardware and CPU decode paths. DMA-BUF links decoded images to H.264 hardware encoding. WebRTC carries the result to a browser.</desc>
+  <defs>
+    <marker id="green" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 7 3.5 0 7Z" fill="#65d4a6"/>
+    </marker>
+    <marker id="blue" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 7 3.5 0 7Z" fill="#8daeff"/>
+    </marker>
+    <style>
+      text { font-family: "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif }
+      .headline { fill:#eef8f4; font-size:31px; font-weight:700 }
+      .lead { fill:#adc2c7; font-size:15px }
+      .label { fill:#eef8f4; font-size:20px; font-weight:700 }
+      .en { fill:#b4c9cc; font-size:15px }
+      .code { fill:#95f3bc; font-size:14px }
+      .soft { fill:#b7c7ff; font-size:14px }
+      .box { fill:#17242b; stroke:#354a52; stroke-width:1.5 }
+      .hard { fill:#172c2b; stroke:#4a8067; stroke-width:1.5 }
+      .cpu { fill:#232a3c; stroke:#596994; stroke-width:1.5 }
+      .media { fill:none; stroke:#65d4a6; stroke-width:2; stroke-linejoin:round; marker-end:url(#green) }
+      .cpu-flow { fill:none; stroke:#8daeff; stroke-width:2; stroke-linejoin:round; marker-end:url(#blue) }
+      .control { fill:none; stroke:#8daeff; stroke-width:1.5; stroke-dasharray:5 5; marker-end:url(#blue) }
+    </style>
+  </defs>
+  <rect width="1200" height="760" rx="23" fill="#10181d"/>
+  <text x="44" y="53" class="headline">N1 独立视频链路</text>
+  <text x="44" y="79" class="lead">Phicomm N1 · Amlogic S905D / GXL · Independent video pipeline</text>
+  <path d="M44 104H1156" stroke="#30434b"/>
+
+  <rect x="44" y="135" width="300" height="110" rx="13" class="box"/>
+  <text x="64" y="167" class="label">HDMI 源与 USB 采集卡</text>
+  <text x="64" y="192" class="en">HDMI source and UVC capture card</text>
+  <text x="64" y="221" class="code">MJPEG over USB · Linux uvcvideo</text>
+  <rect x="450" y="135" width="300" height="110" rx="13" class="box"/>
+  <text x="470" y="167" class="label">原版 OneKVM v0.2.9</text>
+  <text x="470" y="192" class="en">Stock capture, control and login</text>
+  <text x="470" y="221" class="code">Authenticated local MJPEG stream</text>
+  <rect x="856" y="135" width="300" height="110" rx="13" class="box"/>
+  <text x="876" y="167" class="label">压缩帧解析与调度</text>
+  <text x="876" y="192" class="en">Multipart reader and frame scheduler</text>
+  <text x="876" y="221" class="code">Python input · Rust engine</text>
+  <path d="M344 190H444" class="media"/>
+  <path d="M750 190H850" class="media"/>
+
+  <rect x="856" y="294" width="300" height="92" rx="13" class="hard"/>
+  <text x="876" y="325" class="label">GXL VDEC 硬件解码</text>
+  <text x="876" y="351" class="en">Hardware JPEG decode</text>
+  <text x="876" y="374" class="code">meson_vdec · vmjpeg_mc</text>
+  <rect x="856" y="420" width="300" height="92" rx="13" class="cpu"/>
+  <text x="876" y="451" class="label">libyuv 多线程软解</text>
+  <text x="876" y="477" class="en">CPU JPEG decode and overflow</text>
+  <text x="876" y="500" class="soft">MJPGToI420 · CMA heap</text>
+  <path d="M1005 245V287" class="media"/>
+  <path d="M1125 245V264H1172V467H1162" class="cpu-flow"/>
+
+  <rect x="450" y="348" width="300" height="110" rx="13" class="hard"/>
+  <text x="470" y="381" class="label">DMA-BUF 三平面共享</text>
+  <text x="470" y="406" class="en">Shared decoded Y, U and V planes</text>
+  <text x="470" y="435" class="code">V4L2 M2M · YM12 / YUV420M</text>
+  <path d="M856 340H800V376H756" class="media"/>
+  <path d="M856 466H800V433H756" class="cpu-flow"/>
+  <rect x="44" y="348" width="300" height="110" rx="13" class="hard"/>
+  <text x="64" y="381" class="label">GXL HCODEC 硬件编码</text>
+  <text x="64" y="406" class="en">H.264 hardware encoding</text>
+  <text x="64" y="435" class="code">amvenc_avc · dedicated worker</text>
+  <path d="M450 402H350" class="media"/>
+
+  <rect x="44" y="568" width="300" height="108" rx="13" class="box"/>
+  <text x="64" y="599" class="label">WebRTC 封包与发送</text>
+  <text x="64" y="624" class="en">H.264 packetization and delivery</text>
+  <text x="64" y="652" class="code">Annex B → RTP → WebRTC</text>
+  <rect x="450" y="568" width="300" height="108" rx="13" class="box"/>
+  <text x="470" y="599" class="label">浏览器播放</text>
+  <text x="470" y="624" class="en">Browser H.264 playback</text>
+  <text x="470" y="652" class="code">Received bitrate · decoded FPS</text>
+  <rect x="856" y="568" width="300" height="108" rx="13" class="cpu"/>
+  <text x="876" y="599" class="label">独立控制台</text>
+  <text x="876" y="624" class="en">Independent control and monitoring</text>
+  <text x="876" y="652" class="soft">Mode control · timing · CPU / memory</text>
+  <path d="M194 458V561" class="media"/>
+  <path d="M344 622H444" class="media"/>
+  <path d="M856 606H758" class="control"/>
+  <path d="M856 590H823V536H194V466" class="control"/>
+
+  <path d="M44 721H82" class="media"/>
+  <text x="94" y="726" class="lead">视频数据 / Video data</text>
+  <path d="M386 721H424" class="cpu-flow"/>
+  <text x="436" y="726" class="lead">CPU 解码 / CPU decoding</text>
+  <path d="M753 721H791" class="control"/>
+  <text x="803" y="726" class="lead">控制与统计 / Control and telemetry</text>
+</svg>

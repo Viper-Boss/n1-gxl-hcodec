@@ -1,6 +1,6 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
-[English](N1.md) · [下载预览版](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v0.1.0-n1)
+[English](N1.md) · [独立控制台、原理图和实测](docs/n1-codec/ARCHITECTURE.zh-CN.md) · [下载预览版](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v0.1.0-n1)
 
 本项目将 [devkeviny/meson-gxl-codecs](https://github.com/devkeviny/meson-gxl-codecs) 的 HCODEC 编码驱动适配到斐讯 N1（Amlogic S905D/GXL，ARM64）。模块 `amvenc_avc.ko` 通过 V4L2 M2M 接收 NV12 图像并输出 H.264。实测环境为 Armbian `26.11.4`、Linux `6.18.65-ophub` 和 One-KVM `0.2.9`。
 
