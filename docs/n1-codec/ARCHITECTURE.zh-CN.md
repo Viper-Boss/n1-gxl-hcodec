@@ -56,6 +56,8 @@
 
 原版 OneKVM 使用 WebRTC 和 `V4L2 M2M` 时，选中的是 H.264 编码器。若正在用的内核解码模块没有 MJPEG 接口，JPEG 解码仍会由 CPU 承担。该情况可以用 V4L2 枚举和每线程占用核实。
 
+启用独立转码时，OneKVM v0.2.9 的原生串流模式需设为 MJPEG。该版本在原生 WebRTC 模式下会让本机 MJPEG 接口返回 HTTP 503。独立服务取得 MJPEG 后，经 N1 编解码器转成 H.264 并提供自己的 WebRTC 播放。监控页的采集目标来自独立服务的预设，实际 USB 采集参数以 V4L2 查询为准。
+
 生产监控和候选驱动分开部署。验证驱动前，先确认运行内核、模块哈希及 `vermagic`，枚举 `MJPG` 和 `YM12`，并核对视频硬件是否被其他进程持有。实机短测结束后恢复原模块，不需要重启 OneKVM。
 
 测试机上 UVC 对应 `/dev/video1`、VDEC 对应 `/dev/video0`、HCODEC 对应 `/dev/video3`。重启或更换 USB 设备后应重新核对节点名和 V4L2 格式。使用 `install-monitor.sh LAN_ADDRESS LAN_CIDR` 可在 3390 端口部署独立监控。转码还需要兼容的驱动，以及对对应视频设备与 DMA Heap 的访问权限。

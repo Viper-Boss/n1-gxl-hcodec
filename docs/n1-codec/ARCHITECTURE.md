@@ -56,6 +56,8 @@ Wall-clock fps includes startup and drain. These payload rates depend on the col
 
 Selecting WebRTC and V4L2 M2M in stock OneKVM chooses the H.264 encoder. JPEG still needs a decode stage. When the kernel lacks the MJPEG decoder interface, this stage can remain in software even while HCODEC is in use.
 
+To supply the independent transcoder, OneKVM v0.2.9 must have its built-in stream mode set to MJPEG. The stock multipart endpoint returns HTTP 503 while OneKVM's built-in WebRTC mode is active. The standalone service transcodes that local MJPEG feed to H.264 and supplies its own WebRTC stream. The monitor's configured target is separate from the active USB camera setting.
+
 The production monitoring service and candidate codec modules are deployed separately. Before a temporary hardware test, check the kernel identity, module hashes and version magic, enumerate the required `MJPG` and `YM12` formats, and confirm exclusive access to the codec nodes. The tested rollback restored the stock drivers while OneKVM continued running.
 
 The tested system assigned `/dev/video1` to UVC, `/dev/video0` to VDEC and `/dev/video3` to HCODEC. Recheck node identities through sysfs and query the V4L2 formats for other boots or device layouts. The monitor can be installed independently with `install-monitor.sh LAN_ADDRESS LAN_CIDR`; it starts on TCP port 3390 under systemd. Engine activation is a separate operation and requires both compatible kernel modules and access to the video nodes and DMA Heap.
