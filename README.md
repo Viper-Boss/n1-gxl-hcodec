@@ -4,7 +4,18 @@
 
 斐讯 N1（S905D/GXL）已在 Linux `6.18.65-ophub` 上完成 H.264 硬编码短测，并通过 One-KVM `0.2.9` 的硬件编码检测。中文说明包含构建、固件准备、临时加载和实机验证结果。
 
-**Live 1080p30 to Chrome** · Stock OneKVM MJPEG → GXL VDEC → DMA-BUF → HCODEC → WebRTC. Over 105 seconds of sampled delivery the N1 averaged 29.94 fps encoded and 29.82 fps sent. [Console, measurements and ICE fix](docs/n1-codec/ARCHITECTURE.md) · [中文实测与黑屏修复](docs/n1-codec/ARCHITECTURE.zh-CN.md)
+## Phicomm N1 video pipeline
+
+Stock OneKVM 0.2.9 supplies MJPEG to the independent service. GXL VDEC decodes the JPEGs and passes I420 buffers through DMA-BUF to HCODEC. The service sends H.264 over WebRTC.
+
+| Test | Result |
+| --- | --- |
+| 1080p30 hardware decode and encode | Over 105 seconds of sampled delivery, the N1 averaged 29.94 fps encoded and 29.82 fps sent. |
+| 1080p30 hardware versus software JPEG decode | The combined OneKVM and independent-service CPU time fell by 55.3%. Video payload averaged 56.51 Mbps for MJPEG input and 3.52 Mbps for H.264 output. |
+| 1080p60 MJPEG input | Two hybrid runs averaged 40.39 and 39.64 fps of H.264 output. Sustained 60 fps remains unverified. |
+| Memory | The experimental hybrid buffer pool requests 2.99 MiB less memory at 1080p. A reduction in total physical memory still needs a device measurement. |
+
+[Architecture, console screenshot and measurements](docs/n1-codec/ARCHITECTURE.md) · [中文原理、界面与实测](docs/n1-codec/ARCHITECTURE.zh-CN.md)
 
 ![Independent N1 hardware video pipeline](docs/n1-codec/pipeline.svg)
 

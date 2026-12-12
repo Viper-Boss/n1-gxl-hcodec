@@ -4,7 +4,18 @@
 
 本项目将 [devkeviny/meson-gxl-codecs](https://github.com/devkeviny/meson-gxl-codecs) 的 HCODEC 编码驱动适配到斐讯 N1（Amlogic S905D/GXL，ARM64）。模块 `amvenc_avc.ko` 通过 V4L2 M2M 接收 NV12 图像并输出 H.264。实测环境为 Armbian `26.11.4`、Linux `6.18.65-ophub` 和 One-KVM `0.2.9`。
 
-**已在 Chrome 实拍播放 1080p30**。原版 OneKVM 选择纯 MJPEG，独立控制台用 GXL VDEC 硬解，经 DMA-BUF 送入 HCODEC 硬编，再由 WebRTC 发送。在约 105 秒的连续发送采样中，编码平均 29.94 fps，发送平均 29.82 fps。详见[实测数据、黑屏修复与操作步骤](docs/n1-codec/ARCHITECTURE.zh-CN.md)。下文的原生 WebRTC 配置适用于单独使用编码驱动。
+## N1 独立转码实测
+
+原版 OneKVM 输出纯 MJPEG，独立服务用 GXL VDEC 硬解，通过 DMA-BUF 把 I420 帧交给 HCODEC 硬编，再通过 WebRTC 播放 H.264。
+
+| 测试 | 结果 |
+| --- | --- |
+| 1080p30 硬解与硬编 | Chrome 已实拍播放。约 105 秒的发送采样中，编码平均 29.94 fps，发送平均 29.82 fps。 |
+| 1080p30 软硬解对照 | OneKVM 与独立服务合计 CPU 开销下降 55.3%。MJPEG 输入净载荷平均 56.51 Mbps，H.264 输出平均 3.52 Mbps。 |
+| 1080p60 MJPEG 输入 | 两轮混合档测试的 H.264 平均输出分别为 40.39 和 39.64 fps。持续输出 60 fps 仍待验证。 |
+| 内存 | 混合档候选的 1080p 软解缓冲分配请求减少 2.99 MiB。整机物理内存降幅仍待实测。 |
+
+[控制台截图、原理与完整实测数据](docs/n1-codec/ARCHITECTURE.zh-CN.md) · [Architecture and measurements in English](docs/n1-codec/ARCHITECTURE.md)
 
 ![独立控制台、采集与编解码链路](docs/n1-codec/pipeline.svg)
 
@@ -17,7 +28,7 @@
 | N1 HCODEC 驱动 | V4L2 枚举 `64×64` 至 `1920×1088`，1080p 输出已通过短测。H.264 码率请求范围 `0.1–40 Mbps`，默认 `4 Mbps`，为 VBR 目标值。 |
 | One-KVM `0.2.9` | WebRTC 网页档位为速度 `1 Mbps`、均衡 `4 Mbps`、画质 `8 Mbps`。这些是设置目标，实际码率随画面和编码器而变。 [One-KVM 码率档位源码](https://github.com/mofeng-git/One-KVM/blob/v261101/src/config/schema/common.rs) |
 
-首次联调可设 Mac 输出 `1920×1080`、SDR，采集卡选 `MJPEG 1080p30`，One-KVM 选 `H.264 / WebRTC`、`V4L2 M2M` 和均衡档。采集卡报告的 1080p60 属于 USB 采集模式，实际 H.264 网页串流帧率还受 MJPEG 解码、硬编码和软硬件协商影响。`40 Mbps` 是驱动接受的码率上限，尚无该码率下的持续串流验证。
+首次联调可设 Mac 输出 `1920×1080`、SDR。使用独立控制台时，在 OneKVM 保留纯 MJPEG 1080p30，在独立控制台选择硬件解码并连接 WebRTC 播放。单独验证编码驱动与 OneKVM 原生 WebRTC 时，在 OneKVM 选择 `H.264 / WebRTC`、`V4L2 M2M` 和均衡档。采集卡的 1080p60 是 USB 采集模式，实际网页串流帧率取决于编解码吞吐和播放链路。`40 Mbps` 是驱动接受的码率上限，该码率下的持续串流待验证。
 
 ## 下载或编译
 
