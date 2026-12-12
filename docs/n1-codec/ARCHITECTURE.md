@@ -6,9 +6,34 @@ Stock OneKVM owns USB capture, KVM controls, and authentication. A separate serv
 
 ![Independent N1 video pipeline and module responsibilities](pipeline.svg)
 
-![Monitoring view on the Phicomm N1](console-n1.jpg)
+![Monitoring view on the Phicomm N1](console-demand.png)
 
 The screenshot shows the monitor on the physical N1. CPU and memory come from the host. Transcoding metrics populate while the engine is running.
+
+## Live capture and on-demand operation · 2026-12-12
+
+**Using the console.** Sign in to stock OneKVM 0.2.9, select MJPEG, and start with 1920×1080 at 30 fps. Close redundant MJPEG previews to avoid streaming the original feed to your desktop as well. In the same browser use the same hostname on port 3390. Select hardware decode (硬件解码), start transcoding (启动转码), then connect playback (连接播放). Stop (停止) releases devices and requests driver restoration. Disconnecting playback alone leaves transcoding running. Keep this HTTP service on a trusted LAN.
+
+The preset, stored OneKVM configuration, UVC parameters and observed arrival rate have separate fields. This N1 had 60 fps saved but reported 30 fps while idle. The controller reads parameters again after capture starts. Hardware-only mode samples faster input at up to 30 fps. Hybrid mode accepts up to 60 fps. Sustained 1080p60 remains unverified.
+
+| UVC test mode | Hardware / CPU frames | H.264 output | Capture + engine CPU | Combined PSS | P50 / P95 latency | MJPEG → H.264 payload |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hardware | 100 / 0 | 100/100 | 18.66% | 11.99 MiB | 43.33 / 48.29 ms | 49.068 → 2.214 Mb/s |
+| Hybrid | 99 / 1 | 100/100 | 18.72% | 12.37 MiB | 43.75 / 50.28 ms | 49.532 → 2.268 Mb/s |
+| CPU | 0 / 100 | 100/100 | 87.74% | 12.65 MiB | 40.68 / 50.29 ms | 49.368 → 2.537 Mb/s |
+
+[All three runs including failures](live-1080p30.json) used a `345f:2109` USB card, 1080p30 baseline 4:2:2 JPEG and a 3 Mb/s H.264 target. Each mode ran for about 3.3 seconds. Content could change between runs. One core is 100%. The final run verified four SPS/PPS/IDR sets per mode. Hardware decode averaged 26.53 ms and hardware encode 13.63 ms, with a maximum output gap of 46.43 ms. The two processes used about 79% less CPU and 0.66 MiB less PSS than the software path. Host-wide CMA fluctuations prevent a whole-device memory savings claim.
+
+**Measurement boundary.** The local `uvc-pipe.c` harness read the idle camera directly. Timing starts at UVC dequeue and ends at receipt of a complete Annex B packet. Frames stayed in memory on the N1. The measured 95.5% payload reduction excludes protocol overhead. This test bypassed OneKVM loopback HTTP, packetization, networking and browser decoding. Client delivery, sustained operation and the particular Mac mini HDMI source still require verification.
+
+### What changed
+
+- Waiting for VDEC could delay the previous H.264 packet. Independent workers now handle decode and encode with a single pending compressed frame. The capture harness uses two UVC buffers instead of four. Hardware output went from 98/100 with 63.35 ms median latency to 100/100 on both subsequent runs.
+- HCODEC initially returned three consecutive `-EIO` failures with CPU-produced I420. Raising the IDR QP floor on recovery gave 96/100 on the second run. Starting at QP 32 instead of 26 for CPU-only 1080p decode gave 100/100 on the final run. This can cost keyframe detail. Three consecutive encoder errors still stop the task.
+- `control.py` reads video configuration, stream mode and device parameters through authenticated GET requests. A validated JPEG is required before it requests a hardware lease. The local `hardware.py` helper checks the peer against the console's main PID and permits only fixed modes. It checks the board, versions, hashes, temperature and occupancy, swaps modules temporarily, then passes open file descriptors to the isolated service. Hardware mode needs no CPU DMA heap. The helper verifies the original formats on release and never forces removal.
+- The console retains `PrivateDevices=yes`. The startup handshake loads no modules. Under normal frame flow, about 90 seconds without an authenticated control page refresh stops the task. Check for restoration warnings when stopping. Kernel hangs can prevent userspace recovery.
+
+**Version scope.** The root driver remains the original N1 port. Apply the experimental [planar encoder patch](n1-gxl-h264-planar-input-experimental.patch) to this repository and the [decoder patch](n1-gxl-mjpeg-decoder-experimental.patch) to the matching ophub kernel tree. Each retains its source license. Measurements used engine `b347193af90b`. Deployed engine `97448899d24c` adds inherited descriptors and passed native tests, emulated ARM64 tests and an idle control handshake. Authenticated live playback through the on-demand service remains unverified. The upgrade and benchmark scripts are pinned to specific layouts, hashes and boot conditions. This system starts with the stock decoder and no encoder loaded. Keep these guards intact.
 
 ## From HDMI to the browser
 

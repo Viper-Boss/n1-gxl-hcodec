@@ -4,13 +4,15 @@
 
 本项目将 [devkeviny/meson-gxl-codecs](https://github.com/devkeviny/meson-gxl-codecs) 的 HCODEC 编码驱动适配到斐讯 N1（Amlogic S905D/GXL，ARM64）。模块 `amvenc_avc.ko` 通过 V4L2 M2M 接收 NV12 图像并输出 H.264。实测环境为 Armbian `26.11.4`、Linux `6.18.65-ophub` 和 One-KVM `0.2.9`。
 
-![Mac mini 通过 HDMI 接入采集卡，N1 接收 MJPEG 并转为 H.264，远端通过 One-KVM WebRTC 查看](docs/n1-capture-pipeline.svg)
+**独立控制台已支持按需申请硬件**。1080p30 本机直采短测中，三档均输出 100/100 帧。原版 OneKVM 选择纯 MJPEG，独立页面负责 WebRTC。详见[实测数据、实验补丁与操作步骤](docs/n1-codec/ARCHITECTURE.zh-CN.md)。下文的原生 WebRTC 配置适用于单独使用编码驱动。
+
+![独立控制台、采集与编解码链路](docs/n1-codec/pipeline.svg)
 
 ## 分辨率、码率和采集链路
 
 | 环节 | 当前能力 |
 | --- | --- |
-| Mac mini M6 | 通过 HDMI 输出桌面。这个驱动安装在 N1 上，Mac 使用 macOS 的显示输出。 [Apple 技术规格](https://support.apple.com/en-us/128108) |
+| Mac mini HDMI 信号源 | 驱动安装在 N1 上，Mac 使用 macOS 的显示输出。指定的 M6 机型与采集卡组合尚未单独验证。 |
 | USB 采集卡 `345f:2109` | N1 上枚举到 USB 2.0（480 Mb/s）。1080p 的 MJPEG 模式可选 30 或 60 fps，同分辨率 YUYV 最高 10 fps。 |
 | N1 HCODEC 驱动 | V4L2 枚举 `64×64` 至 `1920×1088`，1080p 输出已通过短测。H.264 码率请求范围 `0.1–40 Mbps`，默认 `4 Mbps`，为 VBR 目标值。 |
 | One-KVM `0.2.9` | WebRTC 网页档位为速度 `1 Mbps`、均衡 `4 Mbps`、画质 `8 Mbps`。这些是设置目标，实际码率随画面和编码器而变。 [One-KVM 码率档位源码](https://github.com/mofeng-git/One-KVM/blob/v261101/src/config/schema/common.rs) |

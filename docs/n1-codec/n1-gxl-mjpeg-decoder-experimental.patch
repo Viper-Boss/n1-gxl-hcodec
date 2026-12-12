@@ -1,0 +1,508 @@
+diff --git a/drivers/staging/media/meson/vdec/Makefile b/drivers/staging/media/meson/vdec/Makefile
+index acb6bc5..34e6b1a 100644
+--- a/drivers/staging/media/meson/vdec/Makefile
++++ b/drivers/staging/media/meson/vdec/Makefile
+@@ -3,7 +3,7 @@
+ 
+ meson-vdec-objs = esparser.o vdec.o vdec_helpers.o vdec_platform.o
+ meson-vdec-objs += vdec_1.o vdec_hevc.o
+-meson-vdec-objs += codec_mpeg12.o codec_h264.o codec_h264_g12a.o
++meson-vdec-objs += codec_mpeg12.o codec_mjpeg.o codec_h264.o codec_h264_g12a.o
+ meson-vdec-objs += codec_h264_g12a_dpb.o
+ meson-vdec-objs += codec_hevc_common.o codec_vp9.o codec_hevc.o
+ meson-vdec-$(CONFIG_VIDEO_MESON_VDEC_KUNIT_TEST) += codec_h264_g12a_dpb_test.o
+diff --git a/drivers/staging/media/meson/vdec/codec_mjpeg.c b/drivers/staging/media/meson/vdec/codec_mjpeg.c
+new file mode 100644
+index 0000000..3f9cffd
+--- /dev/null
++++ b/drivers/staging/media/meson/vdec/codec_mjpeg.c
+@@ -0,0 +1,194 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Copyright (C) 2018 Maxime Jourdan <maxi.jourdan@wanadoo.fr>
++ * GXL MJPEG codec adapted from the 2018 Meson VDEC RFC.
++ */
++
++#include <linux/module.h>
++#include <linux/unaligned.h>
++#include <media/v4l2-mem2mem.h>
++
++#include "codec_mjpeg.h"
++#include "dos_regs.h"
++#include "esparser.h"
++#include "vdec_helpers.h"
++
++#define MJPEG_DECODE_PARAM	AV_SCRATCH_2
++#define MJPEG_TO_AMRISC		AV_SCRATCH_8
++#define MJPEG_FROM_AMRISC	AV_SCRATCH_9
++
++/* Test 4:2:2 only with the larger chroma allocation and color references. */
++bool amvdec_mjpeg_test_422;
++module_param_named(mjpeg_test_422, amvdec_mjpeg_test_422, bool, 0400);
++MODULE_PARM_DESC(mjpeg_test_422, "Enable experimental 4:2:2 JPEG input");
++
++int codec_mjpeg_prepare(struct amvdec_session *sess, struct vb2_buffer *vb)
++{
++	const u8 *data = vb2_plane_vaddr(vb, 0);
++	size_t size = vb2_get_plane_payload(vb, 0);
++	size_t padded = esparser_packet_size(size, true);
++	size_t position = 2;
++	bool have_frame = false;
++
++	if (!data || size < 4 ||
++	    padded + ESPARSER_SEARCH_PATTERN_LEN > vb2_plane_size(vb, 0) ||
++	    vb->planes[0].data_offset || get_unaligned_be16(data) != 0xffd8 ||
++	    get_unaligned_be16(data + size - 2) != 0xffd9)
++		return -EINVAL;
++
++	while (position + 4 <= size) {
++		const u8 *segment;
++		u16 len;
++		u8 marker;
++
++		if (data[position++] != 0xff)
++			break;
++		while (position < size && data[position] == 0xff)
++			position++;
++		if (size - position < 3)
++			break;
++		marker = data[position++];
++		segment = data + position;
++		len = get_unaligned_be16(segment);
++		if (len < 2 || len > size - position)
++			break;
++
++		if (marker == 0xc0) {
++			if (have_frame || len != 17 || segment[2] != 8 ||
++			    segment[7] != 3 ||
++			    (segment[9] != 0x22 &&
++			     !(amvdec_mjpeg_test_422 && segment[9] == 0x21)) ||
++			    segment[12] != 0x11 || segment[15] != 0x11 ||
++			    get_unaligned_be16(segment + 3) != sess->height ||
++			    get_unaligned_be16(segment + 5) != sess->width)
++				break;
++			have_frame = true;
++		} else if (marker == 0xda) {
++			return have_frame && len == 12 && segment[2] == 3 ? 0 : -EINVAL;
++		} else if (marker != 0xc4 && marker != 0xdb && marker != 0xdd &&
++			   marker != 0xfe && (marker < 0xe0 || marker > 0xef)) {
++			break;
++		}
++		position += len;
++	}
++	return -EINVAL;
++}
++
++/* Four-point triangle filter used by the MJPEG firmware. */
++static const u32 filt_coef[] = {
++	0x20402000, 0x20402000, 0x1f3f2101, 0x1f3f2101,
++	0x1e3e2202, 0x1e3e2202, 0x1d3d2303, 0x1d3d2303,
++	0x1c3c2404, 0x1c3c2404, 0x1b3b2505, 0x1b3b2505,
++	0x1a3a2606, 0x1a3a2606, 0x19392707, 0x19392707,
++	0x18382808, 0x18382808, 0x17372909, 0x17372909,
++	0x16362a0a, 0x16362a0a, 0x15352b0b, 0x15352b0b,
++	0x14342c0c, 0x14342c0c, 0x13332d0d, 0x13332d0d,
++	0x12322e0e, 0x12322e0e, 0x11312f0f, 0x11312f0f,
++	0x10303010,
++};
++
++static void codec_mjpeg_init_scaler(struct amvdec_core *core)
++{
++	static const u8 init_addresses[] = { 74, 82, 78, 86 };
++	static const u8 phase_addresses[] = { 73, 81, 77, 85 };
++	unsigned int i;
++
++	amvdec_write_dos(core, PSCALE_CTRL, 0xc000);
++	amvdec_write_dos(core, PSCALE_BMEM_ADDR, 0);
++	for (i = 0; i < ARRAY_SIZE(filt_coef); i++) {
++		amvdec_write_dos(core, PSCALE_BMEM_DAT, 0);
++		amvdec_write_dos(core, PSCALE_BMEM_DAT, filt_coef[i]);
++	}
++	for (i = 0; i < ARRAY_SIZE(init_addresses); i++) {
++		amvdec_write_dos(core, PSCALE_BMEM_ADDR, init_addresses[i]);
++		amvdec_write_dos(core, PSCALE_BMEM_DAT, 8);
++		amvdec_write_dos(core, PSCALE_BMEM_DAT, 0x60000000);
++	}
++	for (i = 0; i < ARRAY_SIZE(phase_addresses); i++) {
++		amvdec_write_dos(core, PSCALE_BMEM_ADDR, phase_addresses[i]);
++		amvdec_write_dos(core, PSCALE_BMEM_DAT, 0x10000);
++	}
++
++	amvdec_write_dos(core, DOS_SW_RESET0, BIT(10));
++	amvdec_write_dos(core, DOS_SW_RESET0, 0);
++	amvdec_write_dos(core, PSCALE_RST, 7);
++	amvdec_write_dos(core, PSCALE_RST, 0);
++}
++
++static int codec_mjpeg_start(struct amvdec_session *sess)
++{
++	struct amvdec_core *core = sess->core;
++	int ret;
++
++	/* The firmware requires all four CAPTURE canvases before it starts. */
++	if (v4l2_m2m_num_dst_bufs_ready(sess->m2m_ctx) != 4)
++		return -EINVAL;
++
++	amvdec_write_dos(core, DOS_SW_RESET0, BIT(7) | BIT(6));
++	amvdec_write_dos(core, DOS_SW_RESET0, 0);
++	amvdec_write_dos(core, AV_SCRATCH_0, 12);
++	amvdec_write_dos(core, AV_SCRATCH_1, 0x031a);
++	ret = amvdec_set_canvases(sess, (u32[]){ AV_SCRATCH_4, 0 },
++				  (u32[]){ 4, 0 });
++	if (ret)
++		return ret;
++
++	codec_mjpeg_init_scaler(core);
++	amvdec_write_dos(core, MJPEG_TO_AMRISC, 0);
++	amvdec_write_dos(core, MJPEG_FROM_AMRISC, 0);
++	amvdec_write_dos(core, MCPU_INTR_MSK, 0xffff);
++	amvdec_write_dos(core, MJPEG_DECODE_PARAM, (sess->height << 4) | 0x8000);
++	amvdec_write_dos(core, VDEC_ASSIST_AMR1_INT8, 8);
++	sess->keyframe_found = true;
++	return 0;
++}
++
++static int codec_mjpeg_stop(struct amvdec_session *sess)
++{
++	return 0;
++}
++
++static int codec_mjpeg_can_recycle(struct amvdec_core *core)
++{
++	return !amvdec_read_dos(core, MJPEG_TO_AMRISC);
++}
++
++static void codec_mjpeg_recycle(struct amvdec_core *core, u32 index)
++{
++	amvdec_write_dos(core, MJPEG_TO_AMRISC, index + 1);
++}
++
++static irqreturn_t codec_mjpeg_isr(struct amvdec_session *sess)
++{
++	return IRQ_WAKE_THREAD;
++}
++
++static irqreturn_t codec_mjpeg_threaded_isr(struct amvdec_session *sess)
++{
++	struct amvdec_core *core = sess->core;
++	u32 completed = amvdec_read_dos(core, MJPEG_FROM_AMRISC);
++	u32 index = (completed & 7);
++
++	amvdec_write_dos(core, ASSIST_MBOX1_CLR_REG, 1);
++	if (!index)
++		return IRQ_HANDLED;
++	if (index <= 4)
++		amvdec_dst_buf_done_idx(sess, index - 1, (u32)-1,
++				       V4L2_FIELD_NONE, V4L2_BUF_FLAG_KEYFRAME);
++	else
++		amvdec_abort(sess);
++	amvdec_write_dos(core, MJPEG_FROM_AMRISC, 0);
++	return IRQ_HANDLED;
++}
++
++struct amvdec_codec_ops codec_mjpeg_ops = {
++	.start = codec_mjpeg_start,
++	.stop = codec_mjpeg_stop,
++	.isr = codec_mjpeg_isr,
++	.threaded_isr = codec_mjpeg_threaded_isr,
++	.can_recycle = codec_mjpeg_can_recycle,
++	.recycle = codec_mjpeg_recycle,
++	.canvas_height_align = 64,
++};
++
++MODULE_FIRMWARE("meson/gx/vmjpeg_mc");
+diff --git a/drivers/staging/media/meson/vdec/codec_mjpeg.h b/drivers/staging/media/meson/vdec/codec_mjpeg.h
+new file mode 100644
+index 0000000..fa41464
+--- /dev/null
++++ b/drivers/staging/media/meson/vdec/codec_mjpeg.h
+@@ -0,0 +1,11 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef __MESON_VDEC_CODEC_MJPEG_H_
++#define __MESON_VDEC_CODEC_MJPEG_H_
++
++#include "vdec.h"
++
++extern struct amvdec_codec_ops codec_mjpeg_ops;
++extern bool amvdec_mjpeg_test_422;
++int codec_mjpeg_prepare(struct amvdec_session *sess, struct vb2_buffer *vb);
++
++#endif
+diff --git a/drivers/staging/media/meson/vdec/esparser.c b/drivers/staging/media/meson/vdec/esparser.c
+index 8422ebd..718dc60 100644
+--- a/drivers/staging/media/meson/vdec/esparser.c
++++ b/drivers/staging/media/meson/vdec/esparser.c
+@@ -50,7 +50,6 @@
+ #define PARSER_VIDEO_WP		0x88
+ #define PARSER_VIDEO_HOLE	0x90
+ 
+-#define SEARCH_PATTERN_LEN	512
+ #define VP9_HEADER_SIZE		16
+ 
+ static irqreturn_t esparser_isr(int irq, void *dev)
+@@ -184,23 +183,21 @@ static int vp9_update_header(struct amvdec_core *core, struct vb2_buffer *buf)
+  */
+ static u32 esparser_pad_start_code(struct amvdec_core *core,
+ 				   struct vb2_buffer *vb,
+-				   u32 payload_size)
++				   u32 payload_size, u32 packet_size)
+ {
+-	u32 pad_size = 0;
++	u32 pad_size = packet_size - payload_size;
+ 	u8 *vaddr = vb2_plane_vaddr(vb, 0);
+ 
+-	if (payload_size < ESPARSER_MIN_PACKET_SIZE) {
+-		pad_size = ESPARSER_MIN_PACKET_SIZE - payload_size;
++	if (pad_size)
+ 		memset(vaddr + payload_size, 0, pad_size);
+-	}
+ 
+-	if ((payload_size + pad_size + SEARCH_PATTERN_LEN) >
++	if ((payload_size + pad_size + ESPARSER_SEARCH_PATTERN_LEN) >
+ 						vb2_plane_size(vb, 0)) {
+ 		dev_warn(core->dev, "%s: unable to pad start code\n", __func__);
+ 		return pad_size;
+ 	}
+ 
+-	memset(vaddr + payload_size + pad_size, 0, SEARCH_PATTERN_LEN);
++	memset(vaddr + payload_size + pad_size, 0, ESPARSER_SEARCH_PATTERN_LEN);
+ 	vaddr[payload_size + pad_size]     = 0x00;
+ 	vaddr[payload_size + pad_size + 1] = 0x00;
+ 	vaddr[payload_size + pad_size + 2] = 0x01;
+@@ -224,7 +221,7 @@ esparser_write_data(struct amvdec_core *core, dma_addr_t addr, u32 size)
+ 	WRITE_ONCE(core->esparser_search_done, false);
+ 	amvdec_write_parser(core, PARSER_FETCH_CMD,
+ 				    (7 << FETCH_ENDIAN_BIT) |
+-				    (size + SEARCH_PATTERN_LEN));
++				    (size + ESPARSER_SEARCH_PATTERN_LEN));
+ 
+ 	return wait_event_interruptible_timeout(core->esparser_wq,
+ 						READ_ONCE(core->esparser_search_done),
+@@ -258,7 +255,7 @@ int esparser_queue_eos(struct amvdec_core *core, const u8 *data, u32 len)
+ 	dma_addr_t eos_paddr;
+ 	int ret;
+ 
+-	eos_vaddr = dma_alloc_coherent(dev, len + SEARCH_PATTERN_LEN,
++	eos_vaddr = dma_alloc_coherent(dev, len + ESPARSER_SEARCH_PATTERN_LEN,
+ 				       &eos_paddr, GFP_KERNEL);
+ 	if (!eos_vaddr)
+ 		return -ENOMEM;
+@@ -267,7 +264,7 @@ int esparser_queue_eos(struct amvdec_core *core, const u8 *data, u32 len)
+ 	mutex_lock(&core->parser_lock);
+ 	ret = esparser_write_data(core, eos_paddr, len);
+ 	mutex_unlock(&core->parser_lock);
+-	dma_free_coherent(dev, len + SEARCH_PATTERN_LEN,
++	dma_free_coherent(dev, len + ESPARSER_SEARCH_PATTERN_LEN,
+ 			  eos_vaddr, eos_paddr);
+ 
+ 	return ret;
+@@ -302,6 +299,7 @@ esparser_queue_locked(struct amvdec_session *sess,
+ 	u32 num_dst_bufs = 0;
+ 	u32 offset;
+ 	u32 pad_size;
++	bool mjpeg = sess->fmt_out->pixfmt == V4L2_PIX_FMT_MJPEG;
+ 	if (codec_ops->can_queue_input &&
+ 	    !codec_ops->can_queue_input(sess))
+ 		return -EAGAIN;
+@@ -328,7 +326,8 @@ esparser_queue_locked(struct amvdec_session *sess,
+ 		if (esparser_vififo_get_free_space(sess) < payload_size ||
+ 		    atomic_read(&sess->esparser_queued_bufs) >= num_dst_bufs)
+ 			return -EAGAIN;
+-	} else if (esparser_vififo_get_free_space(sess) < payload_size) {
++	} else if (esparser_vififo_get_free_space(sess) <
++		   (mjpeg ? esparser_packet_size(payload_size, true) : payload_size)) {
+ 		return -EAGAIN;
+ 	}
+ 
+@@ -361,7 +360,8 @@ esparser_queue_locked(struct amvdec_session *sess,
+ 		}
+ 	}
+ 
+-	pad_size = esparser_pad_start_code(core, vb, payload_size);
++	pad_size = esparser_pad_start_code(core, vb, payload_size,
++					  esparser_packet_size(payload_size, mjpeg));
+ 	ret = esparser_write_data(core, phy, payload_size + pad_size);
+ 
+ 	if (ret <= 0) {
+diff --git a/drivers/staging/media/meson/vdec/esparser.h b/drivers/staging/media/meson/vdec/esparser.h
+index b58fc63..4249cac 100644
+--- a/drivers/staging/media/meson/vdec/esparser.h
++++ b/drivers/staging/media/meson/vdec/esparser.h
+@@ -42,5 +42,15 @@ int esparser_replay_src(struct amvdec_session *sess,
+ void esparser_queue_all_src(struct work_struct *work);
+ 
+ #define ESPARSER_MIN_PACKET_SIZE SZ_4K
++#define ESPARSER_SEARCH_PATTERN_LEN 512
++#define ESPARSER_MJPEG_TAIL_SIZE SZ_1K
++
++static inline u32 esparser_packet_size(u32 payload_size, bool mjpeg)
++{
++	if (mjpeg)
++		payload_size = ALIGN(payload_size + ESPARSER_MJPEG_TAIL_SIZE, 8);
++
++	return max_t(u32, payload_size, ESPARSER_MIN_PACKET_SIZE);
++}
+ 
+ #endif
+diff --git a/drivers/staging/media/meson/vdec/vdec.c b/drivers/staging/media/meson/vdec/vdec.c
+index ed2601f..13b1fd9 100644
+--- a/drivers/staging/media/meson/vdec/vdec.c
++++ b/drivers/staging/media/meson/vdec/vdec.c
+@@ -24,6 +24,7 @@
+ #include "vdec.h"
+ #include "esparser.h"
+ #include "vdec_helpers.h"
++#include "codec_mjpeg.h"
+ 
+ struct dummy_buf {
+ 	struct vb2_v4l2_buffer vb;
+@@ -546,6 +547,8 @@ static int vdec_queue_setup(struct vb2_queue *q, unsigned int *num_buffers,
+ {
+ 	struct amvdec_session *sess = vb2_get_drv_priv(q);
+ 	u32 output_size = amvdec_get_output_size(sess);
++	u32 planar_uv_size = sess->fmt_out->pixfmt == V4L2_PIX_FMT_MJPEG &&
++			     amvdec_mjpeg_test_422 ? output_size / 2 : output_size / 4;
+ 
+ 	if (*num_planes) {
+ 		switch (q->type) {
+@@ -570,8 +573,8 @@ static int vdec_queue_setup(struct vb2_queue *q, unsigned int *num_buffers,
+ 			case V4L2_PIX_FMT_YUV420M:
+ 				if (*num_planes != 3 ||
+ 				    sizes[0] < output_size ||
+-				    sizes[1] < output_size / 4 ||
+-				    sizes[2] < output_size / 4)
++				    sizes[1] < planar_uv_size ||
++				    sizes[2] < planar_uv_size)
+ 					return -EINVAL;
+ 				break;
+ 			default:
+@@ -603,8 +606,8 @@ static int vdec_queue_setup(struct vb2_queue *q, unsigned int *num_buffers,
+ 			break;
+ 		case V4L2_PIX_FMT_YUV420M:
+ 			sizes[0] = output_size;
+-			sizes[1] = output_size / 4;
+-			sizes[2] = output_size / 4;
++			sizes[1] = planar_uv_size;
++			sizes[2] = planar_uv_size;
+ 			*num_planes = 3;
+ 			break;
+ 		default:
+@@ -705,7 +708,9 @@ static int vdec_start_streaming(struct vb2_queue *q, unsigned int count)
+ 		goto bufs_done;
+ 	}
+ 
+-	sess->vififo_size = SIZE_VIFIFO;
++	/* A frame-at-a-time MJPEG stream needs room for a frame and parser tail. */
++	sess->vififo_size = sess->fmt_out->pixfmt == V4L2_PIX_FMT_MJPEG &&
++			    sess->src_buffer_size <= SZ_1M ? SZ_2M : SIZE_VIFIFO;
+ 	sess->vififo_vaddr =
+ 		dma_alloc_coherent(sess->core->dev, sess->vififo_size,
+ 				   &sess->vififo_paddr, GFP_KERNEL);
+@@ -900,8 +905,19 @@ static int vdec_vb2_buf_prepare(struct vb2_buffer *vb)
+ 	return 0;
+ }
+ 
++static int vdec_buf_prepare(struct vb2_buffer *vb)
++{
++	struct amvdec_session *sess = vb2_get_drv_priv(vb->vb2_queue);
++
++	if (vb->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE &&
++	    sess->fmt_out->pixfmt == V4L2_PIX_FMT_MJPEG)
++		return codec_mjpeg_prepare(sess, vb);
++	return 0;
++}
++
+ static const struct vb2_ops vdec_vb2_ops = {
+ 	.queue_setup = vdec_queue_setup,
++	.buf_prepare = vdec_buf_prepare,
+ 	.start_streaming = vdec_start_streaming,
+ 	.stop_streaming = vdec_stop_streaming,
+ 	.buf_queue = vdec_vb2_buf_queue,
+@@ -999,14 +1015,18 @@ vdec_try_fmt_common(struct amvdec_session *sess, u32 size,
+ 			pfmt[1].bytesperline = ALIGN(pixmp->width, 32);
+ 			pixmp->num_planes = 2;
+ 		} else if (pixmp->pixelformat == V4L2_PIX_FMT_YUV420M) {
++			bool mjpeg = fmt_out->pixfmt == V4L2_PIX_FMT_MJPEG;
++			u32 stride = ALIGN(pixmp->width, mjpeg ? 64 : 32);
++
+ 			pfmt[0].sizeimage = output_size;
+-			pfmt[0].bytesperline = ALIGN(pixmp->width, 32);
++			pfmt[0].bytesperline = stride;
+ 
+-			pfmt[1].sizeimage = output_size / 4;
+-			pfmt[1].bytesperline = ALIGN(pixmp->width, 32) / 2;
++			pfmt[1].sizeimage = mjpeg && amvdec_mjpeg_test_422 ?
++					  output_size / 2 : output_size / 4;
++			pfmt[1].bytesperline = stride / 2;
+ 
+-			pfmt[2].sizeimage = output_size / 2;
+-			pfmt[2].bytesperline = ALIGN(pixmp->width, 32) / 2;
++			pfmt[2].sizeimage = mjpeg ? pfmt[1].sizeimage : output_size / 2;
++			pfmt[2].bytesperline = stride / 2;
+ 			pixmp->num_planes = 3;
+ 		}
+ 	}
+@@ -1106,10 +1126,13 @@ static int vdec_s_fmt(struct file *file, void *fh, struct v4l2_format *f)
+ 	sess->width = format.fmt.pix_mp.width;
+ 	sess->height = format.fmt.pix_mp.height;
+ 
+-	if (f->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE)
++	if (f->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
+ 		sess->fmt_out = fmt_out;
+-	else if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
++		v4l2_m2m_get_dst_vq(sess->m2m_ctx)->allow_cache_hints =
++			fmt_out->pixfmt == V4L2_PIX_FMT_MJPEG;
++	} else if (f->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) {
+ 		sess->pixfmt_cap = format.fmt.pix_mp.pixelformat;
++	}
+ 
+ 	return 0;
+ }
+diff --git a/drivers/staging/media/meson/vdec/vdec_1.c b/drivers/staging/media/meson/vdec/vdec_1.c
+index e624f4b..2b34f95 100644
+--- a/drivers/staging/media/meson/vdec/vdec_1.c
++++ b/drivers/staging/media/meson/vdec/vdec_1.c
+@@ -378,7 +378,11 @@ static int vdec_1_resume(struct amvdec_session *sess, bool reload_firmware)
+ 	amvdec_write_dos(core, DOS_SW_RESET0, 0x00000000);
+ 	amvdec_read_dos(core, DOS_SW_RESET0);
+ 
+-	amvdec_write_dos(core, DOS_GCLK_EN0, 0x3ff);
++	/* GXL can use HCODEC while VDEC_1 is running. Preserve its gates. */
++	if (core->platform->revision == VDEC_REVISION_GXL)
++		amvdec_write_dos_bits(core, DOS_GCLK_EN0, GENMASK(9, 0));
++	else
++		amvdec_write_dos(core, DOS_GCLK_EN0, 0x3ff);
+ 
+ 	/* Reset DOS top registers */
+ 	amvdec_write_dos(core, DOS_VDEC_MCRCC_STALL_CTRL, 0);
+diff --git a/drivers/staging/media/meson/vdec/vdec_platform.c b/drivers/staging/media/meson/vdec/vdec_platform.c
+index b0db0f7..ebeaf56 100644
+--- a/drivers/staging/media/meson/vdec/vdec_platform.c
++++ b/drivers/staging/media/meson/vdec/vdec_platform.c
+@@ -10,6 +10,7 @@
+ #include "vdec_1.h"
+ #include "vdec_hevc.h"
+ #include "codec_mpeg12.h"
++#include "codec_mjpeg.h"
+ #include "codec_h264.h"
+ #include "codec_h264_g12a.h"
+ #include "codec_hevc.h"
+@@ -101,6 +102,18 @@ static const struct amvdec_format vdec_formats_gxl[] = {
+ 		.pixfmts_cap = { V4L2_PIX_FMT_NV12M, V4L2_PIX_FMT_YUV420M, 0 },
+ 		.flags = V4L2_FMT_FLAG_COMPRESSED,
+ 	},
++	{
++		.pixfmt = V4L2_PIX_FMT_MJPEG,
++		.min_buffers = 4,
++		.max_buffers = 4,
++		.max_width = 1920,
++		.max_height = 1080,
++		.vdec_ops = &vdec_1_ops,
++		.codec_ops = &codec_mjpeg_ops,
++		.firmware_path = "meson/gx/vmjpeg_mc",
++		.pixfmts_cap = { V4L2_PIX_FMT_YUV420M, 0 },
++		.flags = V4L2_FMT_FLAG_COMPRESSED,
++	},
+ };
+ 
+ static const struct amvdec_format vdec_formats_gxlx[] = {

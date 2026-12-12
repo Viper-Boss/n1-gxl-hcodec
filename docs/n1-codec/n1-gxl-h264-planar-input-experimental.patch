@@ -1,0 +1,386 @@
+diff --git a/venc-h264/encoder.c b/venc-h264/encoder.c
+index a8992e7..1249449 100644
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -3854,19 +3854,23 @@ void avc_k_close(struct encode_wq_s *wq)
+ }
+ 
+ /* queue the request in a[] (ioctl layout), input planes by address, wait */
+-static s32 avc_k_run(struct encode_wq_s *wq, u32 *a, u32 y, u32 uv)
++static s32 avc_k_run(struct encode_wq_s *wq, u32 *a, u32 y, u32 u, u32 v)
+ {
+ 	long t;
+ 
+ 	if (convert_request(wq, a))
+ 		return -EINVAL;
+-	if (uv) {
+-		/* NV12 planes by physical address: DMA_BUFF without dma-bufs */
+-		wq->request.plane_num = 2;
++	if (u) {
++		/* vb2 has already mapped the source planes for this device. */
++		wq->request.plane_num = v ? 3 : 2;
+ 		wq->request.dma_cfg[0].paddr = (void *)(unsigned long)y;
+ 		wq->request.dma_cfg[0].fd = -1;
+-		wq->request.dma_cfg[1].paddr = (void *)(unsigned long)uv;
++		wq->request.dma_cfg[1].paddr = (void *)(unsigned long)u;
+ 		wq->request.dma_cfg[1].fd = -1;
++		if (v) {
++			wq->request.dma_cfg[2].paddr = (void *)(unsigned long)v;
++			wq->request.dma_cfg[2].fd = -1;
++		}
+ 	}
+ 	if (encode_wq_add_request(wq))
+ 		return -EBUSY;
+@@ -3881,7 +3885,7 @@ s32 avc_k_headers(struct encode_wq_s *wq, u32 qp, const u8 **data, u32 *len)
+ {
+ 	u32 a[56] = { ENCODER_SEQUENCE, UCODE_MODE_FULL, qp,
+ 		      AMVENC_FLUSH_FLAG_OUTPUT };
+-	s32 r = avc_k_run(wq, a, 0, 0);
++	s32 r = avc_k_run(wq, a, 0, 0, 0);
+ 
+ 	if (r)
+ 		return r;
+@@ -3892,8 +3896,8 @@ s32 avc_k_headers(struct encode_wq_s *wq, u32 qp, const u8 **data, u32 *len)
+ 	return 0;
+ }
+ 
+-/* one picture from NV12 planes at physical addresses y/uv (pitch ALIGN32) */
+-s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 uv,
++/* Encode one picture from the DMA addresses of the raw source planes. */
++s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 u, u32 v,
+ 		u32 qp, const u8 **data, u32 *len)
+ {
+ 	u32 a[56] = { 0 };
+@@ -3906,7 +3910,7 @@ s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 uv,
+ 	a[1] = UCODE_MODE_FULL;
+ 	a[2] = DMA_BUFF;
+ 	a[3] = fmt;
+-	a[5] = ALIGN(w, 32) * ALIGN(h, 16) * 3 / 2;
++	a[5] = ALIGN(w, v ? 64 : 32) * ALIGN(h, 16) * 3 / 2;
+ 	a[6] = qp;
+ 	a[7] = AMVENC_FLUSH_FLAG_OUTPUT | AMVENC_FLUSH_FLAG_CBR;
+ 	/* GXL port: 1000 ms, not the vendor's 2000. A healthy frame
+@@ -3915,7 +3919,8 @@ s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 uv,
+ 	 * path (light reset, then instance recreate in the V4L2
+ 	 * wrapper) drops it and moves on.
+ 	 */
+-	a[8] = 1000;	/* ms */
++	/* Direct camera frames cannot wait a full second for a wedged HCODEC. */
++	a[8] = v ? 120 : 1000;	/* ms */
+ 	a[13] = w;
+ 	a[14] = h;
+ 	/* GXL port: the in-kernel meson-vdec re-runs vdec_1_start mid-stream
+@@ -3925,7 +3930,7 @@ s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 uv,
+ 	 * running decoder can never kill the encoder. Idempotent, one RMW.
+ 	 */
+ 	WRITE_VREG_BITS(DOS_GCLK_EN0, 0x7fff, 12, 15);
+-	r = avc_k_run(wq, a, y, uv);
++	r = avc_k_run(wq, a, y, u, v);
+ 	if (r)
+ 		return r;
+ 	/* the cabac ucode reports IDR_DONE for P frames too */
+@@ -4316,7 +4321,15 @@ Again:
+ 			 * recovery (0 light-reset recoveries), so the
+ 			 * default stays at 30 ms.
+ 			 */
+-			amvenc_avc_light_reset(wq, reset_delay_ms);
++			/* The V4L2 planar input closes and recreates its
++			 * instance on the first error. Avoid powering
++			 * HCODEC up twice while VDEC is decoding.
++			 */
++			if (request->type != DMA_BUFF ||
++			    request->fmt != FMT_YUV420 ||
++			    request->plane_num != 3 ||
++			    request->dma_cfg[0].fd >= 0)
++				amvenc_avc_light_reset(wq, reset_delay_ms);
+ 		}
+ 
+ 		for (i = 0; i < request->plane_num; i++) {
+diff --git a/venc-h264/encoder.h b/venc-h264/encoder.h
+index 6e3ccb9..d8b31cd 100644
+--- a/venc-h264/encoder.h
++++ b/venc-h264/encoder.h
+@@ -401,7 +401,7 @@ extern s32 destroy_encode_work_queue(struct encode_wq_s *encode_work_queue);
+ struct encode_wq_s *avc_k_open(u32 width, u32 height);
+ void avc_k_close(struct encode_wq_s *wq);
+ s32 avc_k_headers(struct encode_wq_s *wq, u32 qp, const u8 **data, u32 *len);
+-s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 uv,
++s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 u, u32 v,
+ 		u32 qp, const u8 **data, u32 *len);
+ int avc_v4l2_register(struct device *dev);
+ void avc_v4l2_unregister(void);
+diff --git a/venc-h264/venc_v4l2.c b/venc-h264/venc_v4l2.c
+index f8b085a..638bd2d 100644
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -4,8 +4,8 @@
+  * of the S905X3/SM1 original), wrapping the amvenc_avc instance API
+  * (avc_k_*): FFmpeg h264_v4l2m2m and GStreamer v4l2h264enc work on it.
+  *
+- * OUTPUT: NV12/NV21, single or two planes, Y pitch ALIGN(w, 32), read by
+- * the encoder in place (physical addresses, no copy). CAPTURE: H.264
++ * OUTPUT: NV12/NV21 with Y pitch ALIGN(w, 32), or three-plane YUV420
++ * with Y pitch ALIGN(w, 64). The encoder reads the DMA buffers in place. CAPTURE: H.264
+  * Annex-B, SPS/PPS before every IDR. Frame-level rate control as in the
+  * venc tool.
+  *
+@@ -50,6 +50,7 @@ static inline struct v4l2_fh *file_to_v4l2_fh(struct file *filp)
+ #define MAX_H		1088
+ #define CAP_SIZE	SZ_1M	/* = the encoder's bitstream buffer */
+ #define HDR_MAX		256
++#define RC_P_WINDOW	8
+ 
+ struct venc_fmt {
+ 	u32 fourcc;
+@@ -62,6 +63,7 @@ static const struct venc_fmt venc_formats[] = {
+ 	{ V4L2_PIX_FMT_NV12, 1, FMT_NV12 },
+ 	{ V4L2_PIX_FMT_NV21M, 2, FMT_NV21 },
+ 	{ V4L2_PIX_FMT_NV21, 1, FMT_NV21 },
++	{ V4L2_PIX_FMT_YUV420M, 3, FMT_YUV420 },
+ };
+ 
+ struct venc_dev {
+@@ -91,6 +93,10 @@ struct venc_ctx {
+ 	u32 hdr_len;
+ 	u32 frame;			/* since the last IDR */
+ 	int qp2;			/* rate control QP, in 1/2 steps */
++	int idr_qp2;			/* separate estimate for planar IDRs */
++	u64 p_target_bytes;
++	u32 p_encoded_bytes;
++	u8 p_frames;
+ 	bool force_idr;
+ 	u32 err_count;			/* consecutive avc_k_frame errors */
+ };
+@@ -118,36 +124,107 @@ static u32 venc_y_size(struct venc_ctx *ctx)
+ 	return ctx->bpl * ALIGN(ctx->height, 16);
+ }
+ 
++static u32 venc_plane_size(const struct venc_fmt *fmt, u32 ysize, unsigned int plane)
++{
++	if (fmt->planes == 1)
++		return ysize * 3 / 2;
++	if (!plane)
++		return ysize;
++	return ysize / (fmt->planes == 3 ? 4 : 2);
++}
++
+ /* ---- encoding ---- */
+ 
++static int venc_qp_min_idr(struct venc_ctx *ctx)
++{
++	return clamp(ctx->qp_i->val, ctx->qp_min->val, ctx->qp_max->val);
++}
++
+ static int venc_qp(struct venc_ctx *ctx, bool idr)
+ {
++	bool planar_idr = idr && ctx->fmt->planes == 3;
+ 	int qp;
+ 
+ 	if (ctx->rc_enable->val)
+-		qp = DIV_ROUND_CLOSEST(ctx->qp2, 2);
++		qp = DIV_ROUND_CLOSEST(planar_idr ? ctx->idr_qp2 : ctx->qp2, 2);
+ 	else
+ 		qp = idr ? ctx->qp_i->val : ctx->qp_p->val;
++	/* The GXL firmware can stall on detailed planar IDRs at low QP.
++	 * Use I_FRAME_QP as a floor, subject to the QP range controls.
++	 */
++	if (planar_idr)
++		qp = max(qp, venc_qp_min_idr(ctx));
+ 	return clamp(qp, ctx->qp_min->val, ctx->qp_max->val);
+ }
+ 
++/* Approximate the QP correction from the observed overshoot. A window
++ * of P frames can use the same estimate with a smaller maximum step.
++ */
++static int venc_qp_adjustment(u32 pct)
++{
++	if (pct >= 400)
++		return 26;
++	if (pct >= 250)
++		return 18;
++	if (pct >= 170)
++		return 10;
++	if (pct > 115)
++		return 4;
++	if (pct < 50)
++		return -8;
++	if (pct < 87)
++		return -4;
++	return 0;
++}
++
+ /*
+- * ponytail: proportional frame-level RC on a log scale (6 QP = 2x bits),
+- * no VBV model, IDRs allowed 4x the budget; the ucode's per-MB CBR tables
+- * could do finer control if ever needed.
++ * Frame-level rate control on a log scale (6 QP for roughly 2x bits).
++ * For planar input, reserve four shares for an IDR and one for each
++ * P frame within the same GOP budget. Keep the legacy path unchanged.
+  */
+ static void venc_rc_update(struct venc_ctx *ctx, u32 size, bool idr)
+ {
+-	u64 target = div_u64((u64)ctx->bitrate->val * ctx->fps_den,
+-			     8 * ctx->fps_num);
++	bool planar = ctx->fmt->planes == 3;
++	u32 gop = ctx->gop->val;
++	u64 target = div64_u64((u64)ctx->bitrate->val * ctx->fps_den,
++			       8ULL * ctx->fps_num);
+ 	u32 pct;
+ 
+-	if (!ctx->rc_enable->val || !target)
++	if (!ctx->rc_enable->val)
+ 		return;
+ 	if (idr)
+ 		target *= 4;
++	if (planar && gop)
++		target = mul_u64_u32_div(target, gop, gop + 3);
++	if (!target)
++		return;
++	if (planar) {
++		if (idr) {
++			size += ctx->hdr_len;
++		} else {
++			/* A burst can dominate the bytes even when most P frames
++			 * are small. Adjust based on the bytes across the window.
++			 */
++			ctx->p_target_bytes += target;
++			ctx->p_encoded_bytes += size;
++			if (++ctx->p_frames < RC_P_WINDOW)
++				return;
++			target = ctx->p_target_bytes;
++			size = ctx->p_encoded_bytes;
++			ctx->p_target_bytes = 0;
++			ctx->p_encoded_bytes = 0;
++			ctx->p_frames = 0;
++		}
++	}
+ 	pct = div64_u64((u64)size * 100, target);
+-	if (pct > 115)
++	if (planar && idr) {
++		ctx->idr_qp2 = clamp(ctx->idr_qp2 + venc_qp_adjustment(pct),
++				     2 * venc_qp_min_idr(ctx), 2 * ctx->qp_max->val);
++		return;
++	}
++	if (planar)
++		ctx->qp2 += clamp(venc_qp_adjustment(pct), -8, 12);
++	else if (pct > 115)
+ 		ctx->qp2 += pct > 200 ? 4 : 1;
+ 	else if (pct < 87)
+ 		ctx->qp2 -= pct < 50 ? 4 : 1;
+@@ -182,7 +259,7 @@ static void venc_work(struct work_struct *work)
+ 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
+ 	bool idr = false, last;
+ 	const u8 *bits;
+-	u32 len, y, uv, size = 0;
++	u32 len, y, uv, v = 0, size = 0;
+ 	u8 *out;
+ 	int qp, ret;
+ 
+@@ -210,7 +287,11 @@ static void venc_work(struct work_struct *work)
+ 		memcpy(ctx->hdr, bits, len);
+ 		ctx->hdr_len = len;
+ 		ctx->frame = 0;
+-		ctx->qp2 = 2 * ctx->qp_i->val;
++		ctx->qp2 = 2 * (ctx->fmt->planes == 3 ? ctx->qp_p->val : ctx->qp_i->val);
++		ctx->idr_qp2 = 2 * ctx->qp_i->val;
++		ctx->p_target_bytes = 0;
++		ctx->p_encoded_bytes = 0;
++		ctx->p_frames = 0;
+ 	}
+ 
+ 	idr = !ctx->frame || READ_ONCE(ctx->force_idr) ||
+@@ -226,9 +307,11 @@ static void venc_work(struct work_struct *work)
+ 	 * Single-plane UV follows height (not MB-aligned) rows per V4L2 spec;
+ 	 * the ysize*3/2 buffer still covers the encoder's padded UV reads.
+ 	 */
+-	uv = ctx->fmt->planes == 2 ?
++	uv = ctx->fmt->planes > 1 ?
+ 	     vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 1) :
+ 	     y + ctx->bpl * ctx->height;
++	if (ctx->fmt->planes == 3)
++		v = vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 2);
+ 	/* GXL debug (12 Nov 2026): the first-IDR wedge is per-run, and the
+ 	 * input DMA addresses are the prime suspect (the encoder's own
+ 	 * 20 MB block is always the same phys address, but ffmpeg's V4L2
+@@ -236,7 +319,7 @@ static void venc_work(struct work_struct *work)
+ 	 */
+ 	dev_dbg(ctx->vdev->dev, "frame %u: y 0x%x uv 0x%x idr %d\n",
+ 		ctx->out_seq, y, uv, idr);
+-	ret = avc_k_frame(ctx->wq, idr, ctx->fmt->hw_fmt, y, uv, qp,
++	ret = avc_k_frame(ctx->wq, idr, ctx->fmt->hw_fmt, y, uv, v, qp,
+ 			  &bits, &len);
+ 	if (ret) {
+ 		dev_err(ctx->vdev->dev, "frame %u: %d\n", ctx->out_seq, ret);
+@@ -252,7 +335,8 @@ static void venc_work(struct work_struct *work)
+ 		 * live encoder must do.
+ 		 */
+ 		WRITE_ONCE(ctx->force_idr, true);
+-		if (++ctx->err_count >= 2) {
++		ctx->err_count++;
++		if (ctx->fmt->planes == 3 || ctx->err_count >= 2) {
+ 			dev_err(ctx->vdev->dev,
+ 				"recreating encoder instance after %u consecutive errors\n",
+ 				ctx->err_count);
+@@ -335,16 +419,12 @@ static int venc_queue_setup(struct vb2_queue *vq, unsigned int *nbuffers,
+ 	struct venc_ctx *ctx = vb2_get_drv_priv(vq);
+ 	u32 ysize = venc_y_size(ctx);
+ 	unsigned int i, n;
+-	u32 want[2];
++	u32 want[3];
+ 
+ 	if (V4L2_TYPE_IS_OUTPUT(vq->type)) {
+ 		n = ctx->fmt->planes;
+-		if (n == 2) {
+-			want[0] = ysize;
+-			want[1] = ysize / 2;
+-		} else {
+-			want[0] = ysize * 3 / 2;
+-		}
++		for (i = 0; i < n; i++)
++			want[i] = venc_plane_size(ctx->fmt, ysize, i);
+ 	} else {
+ 		n = 1;
+ 		want[0] = CAP_SIZE;
+@@ -372,11 +452,12 @@ static int venc_buf_prepare(struct vb2_buffer *vb)
+ 	if (!V4L2_TYPE_IS_OUTPUT(vb->type))
+ 		return 0;
+ 	for (i = 0; i < vb->num_planes; i++) {
+-		u32 need = ctx->fmt->planes == 1 ? ysize * 3 / 2 :
+-			   i ? ysize / 2 : ysize;
++		u32 need = venc_plane_size(ctx->fmt, ysize, i);
+ 
+ 		if (vb2_plane_size(vb, i) < need)
+ 			return -EINVAL;
++		if (ctx->fmt->planes == 3 && vb->planes[i].data_offset)
++			return -EINVAL;
+ 		/* the encoder takes 32-bit physical addresses */
+ 		if (vb2_dma_contig_plane_dma_addr(vb, i) + need > SZ_4G)
+ 			return -EINVAL;
+@@ -528,7 +609,9 @@ static int venc_enum_framesizes(struct file *file, void *fh,
+ static void venc_fill_fmt(struct v4l2_pix_format_mplane *pix,
+ 			  const struct venc_fmt *fmt, u32 w, u32 h)
+ {
+-	u32 bpl = ALIGN(w, 32), ysize = bpl * ALIGN(h, 16);
++	u32 bpl = ALIGN(w, fmt && fmt->planes == 3 ? 64 : 32);
++	u32 ysize = bpl * ALIGN(h, 16);
++	unsigned int i;
+ 
+ 	pix->width = w;
+ 	pix->height = h;
+@@ -543,13 +626,9 @@ static void venc_fill_fmt(struct v4l2_pix_format_mplane *pix,
+ 	}
+ 	pix->pixelformat = fmt->fourcc;
+ 	pix->num_planes = fmt->planes;
+-	pix->plane_fmt[0].bytesperline = bpl;
+-	if (fmt->planes == 2) {
+-		pix->plane_fmt[0].sizeimage = ysize;
+-		pix->plane_fmt[1].bytesperline = bpl;
+-		pix->plane_fmt[1].sizeimage = ysize / 2;
+-	} else {
+-		pix->plane_fmt[0].sizeimage = ysize * 3 / 2;
++	for (i = 0; i < fmt->planes; i++) {
++		pix->plane_fmt[i].bytesperline = i && fmt->planes == 3 ? bpl / 2 : bpl;
++		pix->plane_fmt[i].sizeimage = venc_plane_size(fmt, ysize, i);
+ 	}
+ 	if (!pix->colorspace)
+ 		pix->colorspace = V4L2_COLORSPACE_REC709;
