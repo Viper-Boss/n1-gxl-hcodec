@@ -57,6 +57,19 @@ The browser now reports foreground presentation cadence from consecutive video c
 
 A second 1080p60 trial assigned a stable encoder input index to each DMA-BUF set so V4L2 could reuse its imports. The driver and firmware were the same. This trial averaged 39.64 fps for H.264 output and 39.60 fps for Chrome presentation. Encoder submission, including QBUF, averaged 0.164 ms. From submission to both dequeue completions took 24.81 ms. That interval includes driver scheduling and hardware processing. The two runs had different content and input timing. Reusing imports did not get this setup closer to 60 fps, so the experimental engine was reverted.
 
+### HCODEC isolation experiment · 2026-12-12
+
+On the same N1, the already verified driver lease was used for a 17.6-second synthetic test, without opening the USB capture device or streaming any video. Two deliberately complex, alternating 1080p JPEGs were predecoded once into I420 DMA-BUFs. At each encoder rate setting (30 and 60 fps, requested 3 Mbps, GOP 30), 64 frames were measured in each phase after four warm-up frames, using the same encoder instance. In the middle phase a separate VDEC context continuously decoded the same fixtures.
+
+| Encoder setting | VDEC idle before | VDEC active | VDEC idle after | Parallel minus mean idle non-key wait |
+| --- | ---: | ---: | ---: | ---: |
+| 30 fps | 34.438 ms | 34.349 ms | 34.523 ms | −0.132 ms |
+| 60 fps | 34.422 ms | 34.174 ms | 34.431 ms | −0.252 ms |
+
+Entries are median submission-to-dequeue waits for non-key frames. VDEC completed 52 independent decodes in each parallel phase. At the 60 fps setting, measured encoder work averaged 36.07–37.55 ms per frame, equivalent to 26.63–27.72 fps for these intentionally difficult fixtures. These are not capture or browser rates. Encoded byte counts considerably exceeded the requested bitrate on this artificial workload; this is not a demonstration of 3 Mbps rate control. The result does not identify a significant additional delay from VDEC under this load. The encoder alone exceeds the 16.67 ms budget, so the next optimization needs to measure hardware execution and per-frame reconfiguration independently, rather than adding more CPU JPEG workers. Different motion and texture can have very different timings; this does not establish a universal hardware ceiling.
+
+The original modules and OneKVM container identity, start time, restart count and health were checked after the experiment; the independent service returned to idle. No production change was made. [Summary](hcodec-isolation-1080p.json) · [Raw numerical records](hcodec-isolation-1080p.jsonl) · [Diagnostic source overlay and synthetic JPEGs](hcodec-isolation-source.tar.gz). The optional kernel timing trace was not enabled for these measurements.
+
 ## Synthetic chart playback comparison
 
 ![Windows Edge playing the synthetic 1080p chart sent by the N1 with WebRTC receive statistics](webrtc-chart.png)

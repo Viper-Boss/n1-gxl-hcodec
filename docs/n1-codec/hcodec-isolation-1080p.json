@@ -1,0 +1,172 @@
+{
+  "30": {
+    "fps_setting": 30,
+    "phases": {
+      "idle-before": {
+        "frames": 64,
+        "keyframes": 2,
+        "packets_bytes": 12269389,
+        "codec_time_fps": 26.53,
+        "total": {
+          "median_ms": 37.595,
+          "mean_ms": 37.698,
+          "p95_ms": 41.871
+        },
+        "submit": {
+          "median_ms": 0.234,
+          "mean_ms": 0.22,
+          "p95_ms": 0.397
+        },
+        "dequeue_wait": {
+          "median_ms": 34.423,
+          "mean_ms": 33.905,
+          "p95_ms": 35.496
+        },
+        "non_key_wait": {
+          "median_ms": 34.438,
+          "mean_ms": 34.519,
+          "p95_ms": 35.496
+        }
+      },
+      "vdec-active": {
+        "frames": 64,
+        "keyframes": 2,
+        "packets_bytes": 6992132,
+        "codec_time_fps": 27.55,
+        "total": {
+          "median_ms": 36.951,
+          "mean_ms": 36.304,
+          "p95_ms": 38.214
+        },
+        "submit": {
+          "median_ms": 0.256,
+          "mean_ms": 0.248,
+          "p95_ms": 0.354
+        },
+        "dequeue_wait": {
+          "median_ms": 34.346,
+          "mean_ms": 33.766,
+          "p95_ms": 35.128
+        },
+        "non_key_wait": {
+          "median_ms": 34.349,
+          "mean_ms": 34.395,
+          "p95_ms": 35.128
+        }
+      },
+      "idle-after": {
+        "frames": 64,
+        "keyframes": 2,
+        "packets_bytes": 6992132,
+        "codec_time_fps": 27.3,
+        "total": {
+          "median_ms": 37.21,
+          "mean_ms": 36.624,
+          "p95_ms": 39.264
+        },
+        "submit": {
+          "median_ms": 0.25,
+          "mean_ms": 0.249,
+          "p95_ms": 0.488
+        },
+        "dequeue_wait": {
+          "median_ms": 34.511,
+          "mean_ms": 34.005,
+          "p95_ms": 35.702
+        },
+        "non_key_wait": {
+          "median_ms": 34.523,
+          "mean_ms": 34.643,
+          "p95_ms": 35.702
+        }
+      }
+    },
+    "vdec_frames": 52,
+    "parallel_minus_idle_median_non_key_ms": -0.132
+  },
+  "60": {
+    "fps_setting": 60,
+    "phases": {
+      "idle-before": {
+        "frames": 64,
+        "keyframes": 2,
+        "packets_bytes": 12269542,
+        "codec_time_fps": 26.63,
+        "total": {
+          "median_ms": 37.63,
+          "mean_ms": 37.546,
+          "p95_ms": 41.197
+        },
+        "submit": {
+          "median_ms": 0.27,
+          "mean_ms": 0.293,
+          "p95_ms": 0.524
+        },
+        "dequeue_wait": {
+          "median_ms": 34.41,
+          "mean_ms": 33.814,
+          "p95_ms": 35.419
+        },
+        "non_key_wait": {
+          "median_ms": 34.422,
+          "mean_ms": 34.439,
+          "p95_ms": 35.419
+        }
+      },
+      "vdec-active": {
+        "frames": 64,
+        "keyframes": 2,
+        "packets_bytes": 6992132,
+        "codec_time_fps": 27.72,
+        "total": {
+          "median_ms": 36.751,
+          "mean_ms": 36.07,
+          "p95_ms": 38.064
+        },
+        "submit": {
+          "median_ms": 0.363,
+          "mean_ms": 0.365,
+          "p95_ms": 0.58
+        },
+        "dequeue_wait": {
+          "median_ms": 34.166,
+          "mean_ms": 33.591,
+          "p95_ms": 35.143
+        },
+        "non_key_wait": {
+          "median_ms": 34.174,
+          "mean_ms": 34.219,
+          "p95_ms": 35.143
+        }
+      },
+      "idle-after": {
+        "frames": 64,
+        "keyframes": 2,
+        "packets_bytes": 6992132,
+        "codec_time_fps": 27.33,
+        "total": {
+          "median_ms": 37.136,
+          "mean_ms": 36.588,
+          "p95_ms": 38.661
+        },
+        "submit": {
+          "median_ms": 0.256,
+          "mean_ms": 0.269,
+          "p95_ms": 0.432
+        },
+        "dequeue_wait": {
+          "median_ms": 34.417,
+          "mean_ms": 33.891,
+          "p95_ms": 35.812
+        },
+        "non_key_wait": {
+          "median_ms": 34.431,
+          "mean_ms": 34.518,
+          "p95_ms": 35.812
+        }
+      }
+    },
+    "vdec_frames": 52,
+    "parallel_minus_idle_median_non_key_ms": -0.252
+  }
+}
