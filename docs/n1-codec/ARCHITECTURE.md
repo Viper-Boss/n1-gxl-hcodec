@@ -32,6 +32,31 @@ When encoded output is near 30 fps but packetization and transmission stay at ze
 
 The bundled `systemd/on-demand.conf` now adds `RestrictAddressFamilies=AF_NETLINK` to the existing allowlist. On an older installation, stop transcoding and add the line under `[Service]` in a separate systemd drop-in. Preserve the existing IP restrictions, LAN allowlist and device isolation. Reload the systemd configuration, restart only `n1-codec.service` and refresh the console. The player distinguishes a missing candidate, a connection timeout and a connected session with no first frame. For interrupted input check that OneKVM is still in MJPEG mode.
 
+## 1080p30 decoder comparison and 1080p60 hybrid test
+
+The 30 fps runs used the same capture and Chrome playback settings in consecutive sessions. The 60 fps test was separate, with stock OneKVM in MJPEG mode. CPU is the sum of cgroup CPU time for the independent service and OneKVM, normalized to 100% per core. PSS sums proportional process memory. The exported DMA-BUF total is system-wide and can overlap with PSS.
+
+| Metric | 1080p30 CPU decode | 1080p30 Hardware decode | 1080p60 Hybrid |
+| --- | ---: | ---: | ---: |
+| Polling span after the first RTP sample | 70 s | 67 s | 46 s |
+| Mean MJPEG arrival | 30.00 fps | 29.98 fps | 57.66 fps |
+| Mean H.264 output | 29.99 fps | 29.97 fps | 40.39 fps |
+| Mean time per H.264 encode | 13.41 ms | 13.51 ms | 24.66 ms |
+| Chrome foreground presentation | 29.90 fps | 29.95 fps | 40.61 fps |
+| Combined CPU | 122.90% | 54.96% | 166.25% |
+| Combined mean PSS | 122.65 MiB | 122.13 MiB | 125.04 MiB |
+| System-wide exported DMA-BUF | 11.97 MiB | 15.94 MiB | 27.91 MiB |
+
+At 30 fps, hardware decode cut combined CPU time by 55.3%. Mean video payload fell from 56.51 Mbps MJPEG to 3.52 Mbps H.264, a 93.8% reduction. The browser's P95 frame interval was 37 ms in both 30 fps runs. Their longest observed intervals were 84.9 ms with hardware and 102.9 ms with CPU decoding. Process memory fell slightly while exported DMA-BUF grew by about 4 MiB. These counters do not establish a reduction in total physical memory.
+
+At the 60 fps setting, active UVC readback was 60 fps and arrival peaked at 60.09 fps. One interval showed 29.9 fps hardware and 26.9 fps CPU decoding. The CPU handles distinct input JPEGs. H.264 encoding averaged 24.66 ms against a 16.67 ms frame budget. Transcoding dropped 17.23 frames per second on average. The RTP send queue reported zero drops. The test ended with stock drivers and 1080p30 MJPEG restored. Sustained 1080p60 output remains unverified.
+
+The browser now reports foreground presentation cadence from consecutive video callbacks, counts skipped callbacks separately and measures no interval across a visibility change. The JPEG reader uses bounded HTTP chunk hints for preallocation and cross-checks framing against the MIME delimiter. On a synthetic N1 loopback test with 200 KiB parts, traced Python allocations peaked at 424.65 KiB, down from 520.31 KiB. Reader CPU time stayed similar. This excludes pixel decoding and DMA allocations.
+
+[30 fps decoder comparison](comparison-1080p30.json) · [60 fps hybrid measurements](hybrid-1080p60.json)
+
+A second 1080p60 trial assigned a stable encoder input index to each DMA-BUF set so V4L2 could reuse its imports. The driver and firmware were the same. This trial averaged 39.64 fps for H.264 output and 39.60 fps for Chrome presentation. Encoder submission, including QBUF, averaged 0.164 ms. From submission to both dequeue completions took 24.81 ms. That interval includes driver scheduling and hardware processing. The two runs had different content and input timing. Reusing imports did not get this setup closer to 60 fps, so the experimental engine was reverted.
+
 ## Synthetic chart playback comparison
 
 ![Windows Edge playing the synthetic 1080p chart sent by the N1 with WebRTC receive statistics](webrtc-chart.png)

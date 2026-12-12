@@ -1,0 +1,370 @@
+{
+  "date": "2026-12-12",
+  "platform": "Phicomm N1, Linux 6.18.65-ophub, OneKVM 0.2.9 MJPEG, Chrome on Windows",
+  "method": "Two consecutive live capture sessions, same 1080p30 setting. Samples at approximately one second from first positive RTP through the last running status, including incomplete windows. CPU from cgroup usage_usec deltas. PSS sums process smaps_rollup. DMA-BUF is the global exported total from debugfs. CMA free varies with other allocations. These memory counters overlap and must not be added. Content, background load and timing can vary.",
+  "software": {
+    "mode": "software",
+    "input": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "source_fps": 30.0
+    },
+    "samples": 71,
+    "first_to_last_sample_s": 69.998,
+    "startup_skipped": 31,
+    "engine": {
+      "source_fps": {
+        "mean": 30.0046,
+        "min": 28.971,
+        "median": 29.8805,
+        "max": 31.0
+      },
+      "source_mbps": {
+        "mean": 54.4991,
+        "min": 52.1328,
+        "median": 54.3611,
+        "max": 57.4153
+      },
+      "hardware_fps": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "software_fps": {
+        "mean": 29.9899,
+        "min": 28.7129,
+        "median": 29.9401,
+        "max": 30.969
+      },
+      "software_ms": {
+        "mean": 30.6246,
+        "min": 28.2049,
+        "median": 30.4074,
+        "max": 35.1022
+      },
+      "cpu_workers_active": {
+        "mean": 2,
+        "min": 2,
+        "median": 2,
+        "max": 2
+      },
+      "cpu_cores_equivalent": {
+        "mean": 0.9064,
+        "min": 0.8168,
+        "median": 0.9057,
+        "max": 1.0035
+      },
+      "encoder_input_fps": {
+        "mean": 29.9899,
+        "min": 28.7129,
+        "median": 29.9401,
+        "max": 30.969
+      },
+      "encoded_fps": {
+        "mean": 29.9906,
+        "min": 28.7129,
+        "median": 29.9401,
+        "max": 30.9381
+      },
+      "encode_ms": {
+        "mean": 13.4096,
+        "min": 13.0225,
+        "median": 13.3464,
+        "max": 14.4625
+      },
+      "h264_mbps": {
+        "mean": 3.8805,
+        "min": 1.7814,
+        "median": 3.8973,
+        "max": 5.5611
+      },
+      "encode_errors_per_second": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "drops_per_second": {
+        "mean": 0.0139,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.9901
+      },
+      "arrival_fps": {
+        "mean": 30.0035,
+        "min": 29.8936,
+        "median": 30.0044,
+        "max": 30.1017
+      },
+      "arrival_mbps": {
+        "mean": 54.4973,
+        "min": 53.6104,
+        "median": 54.0328,
+        "max": 55.8128
+      }
+    },
+    "transport": {
+      "packed_fps": {
+        "mean": 29.93,
+        "min": 26.0,
+        "median": 30.0,
+        "max": 30.0903
+      },
+      "packetization_ms": {
+        "mean": 0.1471,
+        "min": 0.1006,
+        "median": 0.1324,
+        "max": 0.285
+      },
+      "sent_fps": {
+        "mean": 29.93,
+        "min": 26.0,
+        "median": 30.0,
+        "max": 30.0903
+      },
+      "sent_packets_per_second": {
+        "mean": 435.6324,
+        "min": 360.0802,
+        "median": 425.0,
+        "max": 548.0
+      },
+      "rtp_mbps": {
+        "mean": 3.9089,
+        "min": 3.211,
+        "median": 3.8068,
+        "max": 4.9382
+      },
+      "transport_drops_per_second": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      }
+    },
+    "codec": {
+      "cpu_percent_one_core": 111.645,
+      "mean_pss_mib": 35.398,
+      "pss_samples": 71,
+      "mean_cgroup_memory_mib": 35.856
+    },
+    "one_kvm": {
+      "cpu_percent_one_core": 11.258,
+      "mean_pss_mib": 87.257,
+      "pss_samples": 71,
+      "mean_cgroup_memory_mib": 73.849
+    },
+    "combined": {
+      "cpu_percent_one_core": 122.903,
+      "mean_pss_mib": 122.654,
+      "pss_samples": 71,
+      "mean_cgroup_memory_mib": 109.705
+    },
+    "host": {
+      "mean_cpu_percent": 37.6,
+      "mean_dmabuf_mib": 11.969,
+      "min_cma_free_kib": 18720,
+      "max_temperature_c": 52.0
+    },
+    "browser_last_foreground_snapshot": {
+      "presented_fps": 29.9,
+      "p95_interval_ms": 37,
+      "max_interval_ms": 102.9,
+      "valid_intervals": 1488,
+      "missed_callbacks": 0,
+      "freezes": 0,
+      "dropped_frames": 0,
+      "packets_lost": 0
+    }
+  },
+  "hardware": {
+    "mode": "hardware",
+    "input": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 30,
+      "source_fps": 30.0
+    },
+    "samples": 68,
+    "first_to_last_sample_s": 67.002,
+    "startup_skipped": 25,
+    "engine": {
+      "source_fps": {
+        "mean": 29.9721,
+        "min": 28.8557,
+        "median": 29.9103,
+        "max": 30.969
+      },
+      "source_mbps": {
+        "mean": 56.5038,
+        "min": 54.3357,
+        "median": 56.3045,
+        "max": 58.3678
+      },
+      "hardware_fps": {
+        "mean": 29.9548,
+        "min": 28.7984,
+        "median": 29.9401,
+        "max": 31.0
+      },
+      "hardware_ms": {
+        "mean": 28.0698,
+        "min": 27.6902,
+        "median": 28.1457,
+        "max": 28.5056
+      },
+      "software_fps": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "cpu_workers_active": {
+        "mean": 0,
+        "min": 0,
+        "median": 0.0,
+        "max": 0
+      },
+      "cpu_cores_equivalent": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "encoder_input_fps": {
+        "mean": 29.9548,
+        "min": 28.7984,
+        "median": 29.9401,
+        "max": 31.0
+      },
+      "encoded_fps": {
+        "mean": 29.9719,
+        "min": 28.4872,
+        "median": 29.9401,
+        "max": 30.969
+      },
+      "encode_ms": {
+        "mean": 13.5062,
+        "min": 13.0034,
+        "median": 13.601,
+        "max": 13.8552
+      },
+      "h264_mbps": {
+        "mean": 3.515,
+        "min": 2.778,
+        "median": 3.4977,
+        "max": 4.5045
+      },
+      "encode_errors_per_second": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "drops_per_second": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "arrival_fps": {
+        "mean": 29.9747,
+        "min": 28.9658,
+        "median": 29.9987,
+        "max": 30.1388
+      },
+      "arrival_mbps": {
+        "mean": 56.5132,
+        "min": 54.3478,
+        "median": 56.5596,
+        "max": 57.5579
+      }
+    },
+    "transport": {
+      "packed_fps": {
+        "mean": 29.7205,
+        "min": 12.987,
+        "median": 30.0,
+        "max": 31.031
+      },
+      "packetization_ms": {
+        "mean": 0.2577,
+        "min": 0.1018,
+        "median": 0.2522,
+        "max": 0.5272
+      },
+      "sent_fps": {
+        "mean": 29.7205,
+        "min": 12.987,
+        "median": 30.0,
+        "max": 31.031
+      },
+      "sent_packets_per_second": {
+        "mean": 398.9241,
+        "min": 319.6803,
+        "median": 409.4094,
+        "max": 522.4775
+      },
+      "rtp_mbps": {
+        "mean": 3.5656,
+        "min": 2.883,
+        "median": 3.6767,
+        "max": 4.6864
+      },
+      "transport_drops_per_second": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      }
+    },
+    "codec": {
+      "cpu_percent_one_core": 34.673,
+      "mean_pss_mib": 34.938,
+      "pss_samples": 68,
+      "mean_cgroup_memory_mib": 35.565
+    },
+    "one_kvm": {
+      "cpu_percent_one_core": 20.282,
+      "mean_pss_mib": 87.189,
+      "pss_samples": 68,
+      "mean_cgroup_memory_mib": 73.775
+    },
+    "combined": {
+      "cpu_percent_one_core": 54.955,
+      "mean_pss_mib": 122.126,
+      "pss_samples": 68,
+      "mean_cgroup_memory_mib": 109.339
+    },
+    "host": {
+      "mean_cpu_percent": 27.449,
+      "mean_dmabuf_mib": 15.938,
+      "min_cma_free_kib": 76,
+      "max_temperature_c": 51.0
+    },
+    "browser_last_foreground_snapshot": {
+      "presented_fps": 29.95,
+      "p95_interval_ms": 37,
+      "max_interval_ms": 84.9,
+      "valid_intervals": 1390,
+      "missed_callbacks": 0,
+      "freezes": 0,
+      "dropped_frames": 0,
+      "packets_lost": 0
+    }
+  },
+  "reader_replay": {
+    "input": "200 KiB synthetic MJPEG at 60 fps in isolated HTTP loopback, 90 frames per timing run, Python allocation tracing for 16 frames including server",
+    "reader_cpu_ms_per_frame_before": [
+      4.826,
+      4.507
+    ],
+    "reader_cpu_ms_per_frame_after": [
+      4.527,
+      4.847
+    ],
+    "python_peak_kib_before": 520.31,
+    "python_peak_kib_after": 424.65
+  }
+}

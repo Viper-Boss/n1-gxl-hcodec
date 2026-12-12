@@ -1,0 +1,378 @@
+{
+  "mode": "hybrid",
+  "input": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "source_fps": 60.0
+  },
+  "samples": 47,
+  "first_to_last_sample_s": 46.0,
+  "startup_skipped": 51,
+  "engine": {
+    "source_fps": {
+      "mean": 57.6223,
+      "min": 39.801,
+      "median": 57.9421,
+      "max": 60.5159
+    },
+    "source_mbps": {
+      "mean": 121.1004,
+      "min": 81.1241,
+      "median": 121.8774,
+      "max": 127.3851
+    },
+    "hardware_fps": {
+      "mean": 29.3721,
+      "min": 26.8657,
+      "median": 29.7619,
+      "max": 30.8458
+    },
+    "hardware_ms": {
+      "mean": 28.5072,
+      "min": 27.9823,
+      "median": 28.4601,
+      "max": 29.464
+    },
+    "software_fps": {
+      "mean": 28.0803,
+      "min": 12.9353,
+      "median": 28.7698,
+      "max": 31.0
+    },
+    "software_ms": {
+      "mean": 31.9232,
+      "min": 30.3982,
+      "median": 31.6248,
+      "max": 41.7173
+    },
+    "cpu_workers_active": {
+      "mean": 2,
+      "min": 2,
+      "median": 2,
+      "max": 2
+    },
+    "cpu_cores_equivalent": {
+      "mean": 0.8693,
+      "min": 0.4202,
+      "median": 0.8787,
+      "max": 0.9434
+    },
+    "encoder_input_fps": {
+      "mean": 40.392,
+      "min": 36.7063,
+      "median": 40.715,
+      "max": 43.5213
+    },
+    "encoded_fps": {
+      "mean": 40.392,
+      "min": 36.7063,
+      "median": 40.715,
+      "max": 43.5213
+    },
+    "encode_ms": {
+      "mean": 24.6568,
+      "min": 23.3337,
+      "median": 24.6648,
+      "max": 26.7635
+    },
+    "h264_mbps": {
+      "mean": 5.0538,
+      "min": 4.5188,
+      "median": 5.127,
+      "max": 5.2605
+    },
+    "encode_errors_per_second": {
+      "mean": 0.0,
+      "min": 0.0,
+      "median": 0.0,
+      "max": 0.0
+    },
+    "drops_per_second": {
+      "mean": 17.2299,
+      "min": 3.9801,
+      "median": 17.8042,
+      "max": 22.8175
+    },
+    "arrival_fps": {
+      "mean": 57.6545,
+      "min": 41.375,
+      "median": 58.0676,
+      "max": 60.0938
+    },
+    "arrival_mbps": {
+      "mean": 121.1894,
+      "min": 85.159,
+      "median": 122.0575,
+      "max": 126.4618
+    }
+  },
+  "transport": {
+    "packed_fps": {
+      "mean": 39.7853,
+      "min": 9.0,
+      "median": 40.9182,
+      "max": 43.043
+    },
+    "packetization_ms": {
+      "mean": 0.1869,
+      "min": 0.1146,
+      "median": 0.1431,
+      "max": 0.4893
+    },
+    "sent_fps": {
+      "mean": 39.7853,
+      "min": 9.0,
+      "median": 40.9182,
+      "max": 43.043
+    },
+    "sent_packets_per_second": {
+      "mean": 562.8878,
+      "min": 166.0,
+      "median": 574.0,
+      "max": 595.0
+    },
+    "rtp_mbps": {
+      "mean": 5.0511,
+      "min": 1.5011,
+      "median": 5.1438,
+      "max": 5.3493
+    },
+    "transport_drops_per_second": {
+      "mean": 0.0,
+      "min": 0.0,
+      "median": 0.0,
+      "max": 0.0
+    }
+  },
+  "codec": {
+    "cpu_percent_one_core": 130.863,
+    "mean_pss_mib": 35.286,
+    "pss_samples": 47,
+    "mean_cgroup_memory_mib": 35.702
+  },
+  "one_kvm": {
+    "cpu_percent_one_core": 35.39,
+    "mean_pss_mib": 89.75,
+    "pss_samples": 47,
+    "mean_cgroup_memory_mib": 77.008
+  },
+  "combined": {
+    "cpu_percent_one_core": 166.253,
+    "mean_pss_mib": 125.036,
+    "pss_samples": 47,
+    "mean_cgroup_memory_mib": 112.71
+  },
+  "host": {
+    "mean_cpu_percent": 48.8,
+    "mean_dmabuf_mib": 27.906,
+    "min_cma_free_kib": 264,
+    "max_temperature_c": 54.0
+  },
+  "platform": "Phicomm N1, Linux 6.18.65-ophub, OneKVM 0.2.9 MJPEG, Chrome on Windows",
+  "method": "One live capture session with 1080p60 negotiated input. Samples at approximately one second from first positive RTP through the last running status, including incomplete windows. CPU from cgroup usage_usec deltas. PSS sums process smaps_rollup. DMA-BUF is the global exported total from debugfs. CMA free varies with other allocations. These memory counters overlap and must not be added. Content, background load and timing can vary.",
+  "browser_foreground_snapshot": {
+    "presented_fps": 40.61,
+    "p95_interval_ms": 36,
+    "max_interval_ms": 48.5,
+    "valid_intervals": 756,
+    "missed_callbacks": 0,
+    "packets_lost": 0
+  },
+  "restored_pure_mjpeg_1080p30": true,
+  "dma_import_reuse_trial": {
+    "mode": "hybrid",
+    "input": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 60,
+      "source_fps": 60.0
+    },
+    "samples": 47,
+    "first_to_last_sample_s": 46.005,
+    "startup_skipped": 59,
+    "engine": {
+      "source_fps": {
+        "mean": 55.7368,
+        "min": 35.8566,
+        "median": 56.0472,
+        "max": 59.761
+      },
+      "source_mbps": {
+        "mean": 99.5114,
+        "min": 64.3683,
+        "median": 100.56,
+        "max": 106.5281
+      },
+      "hardware_fps": {
+        "mean": 29.7953,
+        "min": 27.972,
+        "median": 29.8507,
+        "max": 30.9381
+      },
+      "hardware_ms": {
+        "mean": 27.1523,
+        "min": 26.9649,
+        "median": 27.1189,
+        "max": 27.5291
+      },
+      "software_fps": {
+        "mean": 25.9201,
+        "min": 4.9801,
+        "median": 26.8123,
+        "max": 29.9401
+      },
+      "software_ms": {
+        "mean": 31.7854,
+        "min": 29.634,
+        "median": 31.4104,
+        "max": 39.1378
+      },
+      "cpu_workers_active": {
+        "mean": 2,
+        "min": 2,
+        "median": 2,
+        "max": 2
+      },
+      "cpu_cores_equivalent": {
+        "mean": 0.8022,
+        "min": 0.1941,
+        "median": 0.8198,
+        "max": 0.9349
+      },
+      "encoder_input_fps": {
+        "mean": 39.6585,
+        "min": 33.8645,
+        "median": 38.9222,
+        "max": 46.0
+      },
+      "encoded_fps": {
+        "mean": 39.6372,
+        "min": 32.8685,
+        "median": 38.9222,
+        "max": 46.0
+      },
+      "encode_ms": {
+        "mean": 25.1624,
+        "min": 21.827,
+        "median": 25.2598,
+        "max": 27.8001
+      },
+      "encode_submit_ms": {
+        "mean": 0.164,
+        "min": 0.0997,
+        "median": 0.149,
+        "max": 0.4097
+      },
+      "encode_wait_ms": {
+        "mean": 24.8104,
+        "min": 21.506,
+        "median": 24.8986,
+        "max": 27.4409
+      },
+      "h264_mbps": {
+        "mean": 4.2266,
+        "min": 3.6055,
+        "median": 4.237,
+        "max": 4.5049
+      },
+      "encode_errors_per_second": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "drops_per_second": {
+        "mean": 16.0362,
+        "min": 0.996,
+        "median": 15.984,
+        "max": 20.9581
+      },
+      "arrival_fps": {
+        "mean": 55.7649,
+        "min": 37.4658,
+        "median": 56.1207,
+        "max": 59.0506
+      },
+      "arrival_mbps": {
+        "mean": 99.5761,
+        "min": 67.2593,
+        "median": 100.6519,
+        "max": 106.1857
+      }
+    },
+    "transport": {
+      "packed_fps": {
+        "mean": 39.0004,
+        "min": 3.0,
+        "median": 39.039,
+        "max": 46.371
+      },
+      "packetization_ms": {
+        "mean": 0.1898,
+        "min": 0.1091,
+        "median": 0.1384,
+        "max": 0.494
+      },
+      "sent_fps": {
+        "mean": 39.0004,
+        "min": 3.0,
+        "median": 39.039,
+        "max": 46.371
+      },
+      "sent_packets_per_second": {
+        "mean": 471.7455,
+        "min": 49.0,
+        "median": 481.1508,
+        "max": 513.5135
+      },
+      "rtp_mbps": {
+        "mean": 4.2086,
+        "min": 0.4279,
+        "median": 4.306,
+        "max": 4.5331
+      },
+      "transport_drops_per_second": {
+        "mean": 0.0,
+        "min": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      }
+    },
+    "codec": {
+      "cpu_percent_one_core": 119.772,
+      "mean_pss_mib": 34.738,
+      "pss_samples": 47,
+      "mean_cgroup_memory_mib": 25.558
+    },
+    "one_kvm": {
+      "cpu_percent_one_core": 31.572,
+      "mean_pss_mib": 89.996,
+      "pss_samples": 47,
+      "mean_cgroup_memory_mib": 77.075
+    },
+    "combined": {
+      "cpu_percent_one_core": 151.344,
+      "mean_pss_mib": 124.735,
+      "pss_samples": 47,
+      "mean_cgroup_memory_mib": 102.633
+    },
+    "host": {
+      "mean_cpu_percent": 42.477,
+      "mean_dmabuf_mib": 27.906,
+      "min_cma_free_kib": 7336,
+      "max_temperature_c": 54.0
+    },
+    "engine_sha256": "02fa3309467569d02997df77c6a9ab6c2edbf4ac92e21ec2f952cc6384ad402e",
+    "mode_detail": "Stable V4L2 OUTPUT index per DMA-BUF set. Identical kernel modules. Independent application reverted at the end of the run.",
+    "browser_foreground_snapshot": {
+      "presented_fps": 39.6,
+      "p95_interval_ms": 36,
+      "max_interval_ms": 55.1,
+      "valid_intervals": 745,
+      "missed_callbacks": 0,
+      "packets_lost": 0
+    },
+    "encode_wait_scope": "After QBUF and first STREAMON through completion of CAPTURE and OUTPUT dequeue. Includes kernel scheduling and device work. This is not a hardware cycle measurement."
+  }
+}
