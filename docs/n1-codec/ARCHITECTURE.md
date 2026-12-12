@@ -10,7 +10,29 @@ Stock OneKVM owns USB capture, KVM controls, and authentication. A separate serv
 
 The screenshot shows the idle monitor on the physical N1. CPU and memory come from the host. Transcoding metrics populate while the engine is running.
 
-## Playback from the N1 to the browser
+## Live 1080p30 capture to Chrome
+
+Stock OneKVM 0.2.9 was signed in on the same hostname and left in MJPEG mode. Both saved settings and active UVC readback were 1920×1080 at 30 fps. The operator selected hardware decode on the independent console, started transcoding and connected playback. From startup to idle took about 130 seconds. All 101 polls from 24.15 to 129.20 seconds showed RTP delivery. After Stop, the broker reported restoration, the stock decoder was back and the encoder module had unloaded. No live images were recorded.
+
+| Stage | Mean of the sampled rates and timings during delivery |
+| --- | --- |
+| OneKVM MJPEG over loopback | 29.94 fps, 65.43 Mbps |
+| GXL VDEC | 29.93 fps, 29.50 ms per frame, CPU decoding 0 fps |
+| DMA-BUF → HCODEC | 29.94 fps encoded, 13.83 ms per frame, 4.04 Mbps video payload |
+| WebRTC | 29.82 fps sent, 4.07 Mbps RTP, 0.295 ms per frame to packetize |
+| N1 host | Mean CPU usage 29.58% including OneKVM and other services |
+
+The [sample summary](oneKVM-webrtc-1080p30.json) uses arithmetic means of rates read roughly once a second, including the first partial second of transmission. H.264 video payload was about 93.8% smaller than MJPEG. The CPU still handles USB, loopback I/O, scheduling and networking. The independent service cgroup peaked at 31.17 MiB and measured 14.07 MiB after Stop. This excludes OneKVM and some kernel allocations. The run did not compare whole-host memory under matched load. Close redundant stock previews to avoid sending MJPEG to the same desktop in parallel.
+
+Three foreground samples in Windows Chrome showed 30.4, 29.3 and 30.4 fps presented. The final sample reported zero cumulative packet loss, frame drops and freezes. Jitter buffer residence ranged from 30.6 to 38.5 ms and RTT was 1 ms in all three samples. This short run did not establish HDMI-to-display latency, the HDMI source model, or sustained 60 fps.
+
+### Encoded frames but a black player
+
+When encoded output is near 30 fps but packetization and transmission stay at zero, check that playback was requested. The original systemd unit allowed only UNIX, IPv4 and IPv6 sockets. Local interface enumeration failed with Linux error 97. The same N1 relay and synthetic signaling returned zero host ICE candidates under the original rules and 26 with `AF_NETLINK` added, including the LAN address. The count will vary by system.
+
+The bundled `systemd/on-demand.conf` now adds `RestrictAddressFamilies=AF_NETLINK` to the existing allowlist. On an older installation, stop transcoding and add the line under `[Service]` in a separate systemd drop-in. Preserve the existing IP restrictions, LAN allowlist and device isolation. Reload the systemd configuration, restart only `n1-codec.service` and refresh the console. The player distinguishes a missing candidate, a connection timeout and a connected session with no first frame. For interrupted input check that OneKVM is still in MJPEG mode.
+
+## Synthetic chart playback comparison
 
 ![Windows Edge playing the synthetic 1080p chart sent by the N1 with WebRTC receive statistics](webrtc-chart.png)
 
@@ -46,7 +68,7 @@ The preset, stored OneKVM configuration, UVC parameters and observed arrival rat
 
 [All three runs including failures](live-1080p30.json) used a `345f:2109` USB card, 1080p30 baseline 4:2:2 JPEG and a 3 Mb/s H.264 target. Each mode ran for about 3.3 seconds. Content could change between runs. One core is 100%. The final run verified four SPS/PPS/IDR sets per mode. Hardware decode averaged 26.53 ms and hardware encode 13.63 ms, with a maximum output gap of 46.43 ms. The two processes used about 79% less CPU and 0.66 MiB less PSS than the software path. Host-wide CMA fluctuations prevent a whole-device memory savings claim.
 
-**Measurement boundary.** The local `uvc-pipe.c` harness read the idle camera directly. Timing starts at UVC dequeue and ends at receipt of a complete Annex B packet. Frames stayed in memory on the N1. The measured 95.5% payload reduction excludes protocol overhead. This test bypassed OneKVM loopback HTTP, packetization, networking and browser decoding. Direct capture and the chart playback above were separate tests. Delivery from an authenticated OneKVM session to the browser, sustained operation and the particular Mac mini HDMI source still require verification.
+**Measurement boundary.** The local `uvc-pipe.c` harness read the idle camera directly. Timing starts at UVC dequeue and ends at receipt of a complete Annex B packet. Frames stayed in memory on the N1. The measured 95.5% payload reduction excludes protocol overhead. This test bypassed OneKVM loopback HTTP, packetization, networking and browser decoding. Direct capture, synthetic chart playback and authenticated Chrome playback were three separate tests.
 
 ### What changed
 
@@ -55,7 +77,7 @@ The preset, stored OneKVM configuration, UVC parameters and observed arrival rat
 - `control.py` reads video configuration, stream mode and device parameters through authenticated GET requests. A validated JPEG is required before it requests a hardware lease. The local `hardware.py` helper checks the peer against the console's main PID and permits only fixed modes. It checks the board, versions, hashes, temperature and occupancy, swaps modules temporarily, then passes open file descriptors to the isolated service. Hardware mode needs no CPU DMA heap. The helper verifies the original formats on release and never forces removal.
 - The console retains `PrivateDevices=yes`. The startup handshake loads no modules. Under normal frame flow, about 90 seconds without an authenticated control page refresh stops the task. Check for restoration warnings when stopping. Kernel hangs can prevent userspace recovery.
 
-**Version scope.** The root driver remains the original N1 port. Apply the experimental [planar encoder patch](n1-gxl-h264-planar-input-experimental.patch) to this repository and the [decoder patch](n1-gxl-mjpeg-decoder-experimental.patch) to the matching ophub kernel tree. Each retains its source license. Measurements used engine `b347193af90b`. Deployed engine `97448899d24c` adds inherited descriptors and passed native tests, emulated ARM64 tests and an idle control handshake. Authenticated live playback through the on-demand service remains unverified. The upgrade and benchmark scripts are pinned to specific layouts, hashes and boot conditions. This system starts with the stock decoder and no encoder loaded. Keep these guards intact.
+**Version scope.** The root driver remains the original N1 port. Apply the experimental [planar encoder patch](n1-gxl-h264-planar-input-experimental.patch) to this repository and the [decoder patch](n1-gxl-mjpeg-decoder-experimental.patch) to the matching ophub kernel tree. Each retains its source license. Direct capture used engine `b347193af90b`. Deployed engine `97448899d24c` adds inherited descriptors and passed native tests, emulated ARM64 tests, an idle control handshake and the authenticated hardware playback test in Chrome above. The upgrade and benchmark scripts are pinned to specific layouts, hashes and boot conditions. This system starts with the stock decoder and no encoder loaded. Keep these guards intact.
 
 ## From HDMI to the browser
 

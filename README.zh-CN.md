@@ -4,7 +4,7 @@
 
 本项目将 [devkeviny/meson-gxl-codecs](https://github.com/devkeviny/meson-gxl-codecs) 的 HCODEC 编码驱动适配到斐讯 N1（Amlogic S905D/GXL，ARM64）。模块 `amvenc_avc.ko` 通过 V4L2 M2M 接收 NV12 图像并输出 H.264。实测环境为 Armbian `26.11.4`、Linux `6.18.65-ophub` 和 One-KVM `0.2.9`。
 
-**独立控制台已支持按需申请硬件**。1080p30 本机直采短测中，三档均输出 100/100 帧。原版 OneKVM 选择纯 MJPEG，独立页面负责 WebRTC。详见[实测数据、实验补丁与操作步骤](docs/n1-codec/ARCHITECTURE.zh-CN.md)。下文的原生 WebRTC 配置适用于单独使用编码驱动。
+**已在 Chrome 实拍播放 1080p30**。原版 OneKVM 选择纯 MJPEG，独立控制台用 GXL VDEC 硬解，经 DMA-BUF 送入 HCODEC 硬编，再由 WebRTC 发送。在约 105 秒的连续发送采样中，编码平均 29.94 fps，发送平均 29.82 fps。详见[实测数据、黑屏修复与操作步骤](docs/n1-codec/ARCHITECTURE.zh-CN.md)。下文的原生 WebRTC 配置适用于单独使用编码驱动。
 
 ![独立控制台、采集与编解码链路](docs/n1-codec/pipeline.svg)
 

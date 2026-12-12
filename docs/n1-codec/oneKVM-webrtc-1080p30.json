@@ -1,0 +1,221 @@
+{
+  "date": "2026-12-12",
+  "scope": "Authenticated stock OneKVM 0.2.9 MJPEG, N1 GXL VDEC, DMA-BUF, HCODEC, WebRTC to Chrome on Windows. No image data. Other applications and the stock preview may contribute to host/network usage.",
+  "mode": "hardware",
+  "active": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "source_fps": 30.0
+  },
+  "engine_sha256": "97448899d24cfee5828290936a5ccf92daf38210f8d84af47c4a2e4274b0fe4d",
+  "signaling_check": {
+    "input": "synthetic SPS, recvonly SDP, same N1 relay without a camera",
+    "before_host_candidates": 0,
+    "after_host_candidates": 26,
+    "after_lan_candidate": true
+  },
+  "sampling": {
+    "session_polls": 125,
+    "session_last_idle_s": 130.239,
+    "first_sent_s": 24.147,
+    "last_sent_s": 129.198,
+    "consecutive_sending_samples": 101,
+    "startup_skipped": 28,
+    "method": "Approximately once per second. Arithmetic means of reported rates during positive RTP delivery, including first partial second. Poll windows may overlap or skip engine intervals. Browser readings are snapshots, not full-run totals."
+  },
+  "metrics": {
+    "engine": {
+      "source_fps": {
+        "min": 28.0,
+        "mean": 29.9187,
+        "median": 29.8211,
+        "max": 30.969
+      },
+      "source_mbps": {
+        "min": 53.8965,
+        "mean": 65.3848,
+        "median": 67.5709,
+        "max": 71.2239
+      },
+      "hardware_fps": {
+        "min": 28.0,
+        "mean": 29.9256,
+        "median": 29.9103,
+        "max": 30.8458
+      },
+      "hardware_ms": {
+        "min": 27.8767,
+        "mean": 29.4991,
+        "median": 29.8551,
+        "max": 30.7679
+      },
+      "software_fps": {
+        "min": 0.0,
+        "mean": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "cpu_workers_active": {
+        "min": 0,
+        "mean": 0,
+        "median": 0,
+        "max": 0
+      },
+      "cpu_cores_equivalent": {
+        "min": 0.0,
+        "mean": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "encoder_input_fps": {
+        "min": 28.0,
+        "mean": 29.9256,
+        "median": 29.9103,
+        "max": 30.8458
+      },
+      "encoded_fps": {
+        "min": 28.0,
+        "mean": 29.9372,
+        "median": 29.9401,
+        "max": 30.8458
+      },
+      "encode_ms": {
+        "min": 13.3074,
+        "mean": 13.8245,
+        "median": 13.8247,
+        "max": 14.8408
+      },
+      "h264_mbps": {
+        "min": 2.3517,
+        "mean": 4.0348,
+        "median": 4.2816,
+        "max": 6.4992
+      },
+      "encode_errors_per_second": {
+        "min": 0.0,
+        "mean": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "drops_per_second": {
+        "min": 0.0,
+        "mean": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      },
+      "arrival_fps": {
+        "min": 28.8731,
+        "mean": 29.9391,
+        "median": 29.9901,
+        "max": 30.2802
+      },
+      "arrival_mbps": {
+        "min": 55.5771,
+        "mean": 65.4337,
+        "median": 68.1323,
+        "max": 69.8068
+      }
+    },
+    "transport": {
+      "packed_fps": {
+        "min": 19.9203,
+        "mean": 29.8216,
+        "median": 30.0,
+        "max": 30.1205
+      },
+      "packetization_ms": {
+        "min": 0.0757,
+        "mean": 0.295,
+        "median": 0.2976,
+        "max": 0.6167
+      },
+      "sent_fps": {
+        "min": 19.9203,
+        "mean": 29.8216,
+        "median": 30.0,
+        "max": 30.1205
+      },
+      "sent_packets_per_second": {
+        "min": 256.0,
+        "mean": 454.1113,
+        "median": 471.0,
+        "max": 719.2807
+      },
+      "rtp_mbps": {
+        "min": 2.231,
+        "mean": 4.0732,
+        "median": 4.2268,
+        "max": 6.5396
+      },
+      "transport_drops_per_second": {
+        "min": 0.0,
+        "mean": 0.0,
+        "median": 0.0,
+        "max": 0.0
+      }
+    },
+    "host": {
+      "memory_bytes": {
+        "min": 999092224,
+        "mean": 1083075594.1386,
+        "median": 1118310400,
+        "max": 1145692160
+      },
+      "memory_total_bytes": {
+        "min": 1874210816,
+        "mean": 1874210816,
+        "median": 1874210816,
+        "max": 1874210816
+      },
+      "cpu_percent": {
+        "min": 21.1823,
+        "mean": 29.5798,
+        "median": 26.9136,
+        "max": 60.2469
+      }
+    }
+  },
+  "browser_snapshots": [
+    {
+      "decoded_fps": 29.5,
+      "presented_fps": 30.4,
+      "received_mbps": 4.64,
+      "decode_ms": 0.43,
+      "jitter_buffer_ms": 38.5,
+      "rtt_ms": 1,
+      "dropped": 0,
+      "freezes": 0,
+      "packets_lost": 0
+    },
+    {
+      "decoded_fps": 29.3,
+      "presented_fps": 29.3,
+      "received_mbps": 4.14,
+      "decode_ms": 0.53,
+      "jitter_buffer_ms": 30.7,
+      "rtt_ms": 1,
+      "dropped": 0,
+      "freezes": 0,
+      "packets_lost": 0
+    },
+    {
+      "decoded_fps": 29.5,
+      "presented_fps": 30.4,
+      "received_mbps": 2.74,
+      "decode_ms": 0.39,
+      "jitter_buffer_ms": 30.6,
+      "rtt_ms": 1,
+      "dropped": 0,
+      "freezes": 0,
+      "packets_lost": 0
+    }
+  ],
+  "service_cgroup": {
+    "peak_bytes": 32686080,
+    "post_stop_bytes": 14749696,
+    "exclusions": "Other services including OneKVM and uncharged kernel DMA/CMA allocations"
+  },
+  "restored": true,
+  "limits": "No HDMI-to-display delay measurement, controlled host memory comparison, sustained 60 fps, or identified HDMI source model."
+}

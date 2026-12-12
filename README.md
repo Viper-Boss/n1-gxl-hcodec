@@ -4,7 +4,7 @@
 
 斐讯 N1（S905D/GXL）已在 Linux `6.18.65-ophub` 上完成 H.264 硬编码短测，并通过 One-KVM `0.2.9` 的硬件编码检测。中文说明包含构建、固件准备、临时加载和实机验证结果。
 
-**N1 live UVC test** · 1080p30 hardware MJPEG decode → DMA-BUF → H.264 produced 100/100 frames in a short run. [Console, measurements and experimental patches](docs/n1-codec/ARCHITECTURE.md) · [中文实测与使用说明](docs/n1-codec/ARCHITECTURE.zh-CN.md)
+**Live 1080p30 to Chrome** · Stock OneKVM MJPEG → GXL VDEC → DMA-BUF → HCODEC → WebRTC. Over 105 seconds of sampled delivery the N1 averaged 29.94 fps encoded and 29.82 fps sent. [Console, measurements and ICE fix](docs/n1-codec/ARCHITECTURE.md) · [中文实测与黑屏修复](docs/n1-codec/ARCHITECTURE.zh-CN.md)
 
 ![Independent N1 hardware video pipeline](docs/n1-codec/pipeline.svg)
 
