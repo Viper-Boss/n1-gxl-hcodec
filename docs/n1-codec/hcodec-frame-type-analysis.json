@@ -1,0 +1,852 @@
+{
+  "30": {
+    "fps_setting": 30,
+    "p_target_bytes_per_frame": 11363,
+    "measured_idr": {
+      "frames": 6,
+      "wait_median_ms": 14.244,
+      "wait_p95_ms": 15.693,
+      "wait_mean_ms": 14.464,
+      "total_median_ms": 17.118,
+      "total_p95_ms": 21.911,
+      "total_mean_ms": 17.881,
+      "packet_bytes_mean": 98851.3
+    },
+    "measured_p": {
+      "frames": 186,
+      "wait_median_ms": 34.439,
+      "wait_p95_ms": 35.649,
+      "wait_mean_ms": 34.519,
+      "total_median_ms": 37.175,
+      "total_p95_ms": 41.001,
+      "total_mean_ms": 37.488,
+      "packet_bytes_mean": 137959.9
+    },
+    "measured_p_at_predicted_ceiling": {
+      "frames": 157,
+      "wait_median_ms": 34.43,
+      "wait_p95_ms": 35.622,
+      "wait_mean_ms": 34.492,
+      "total_median_ms": 37.044,
+      "total_p95_ms": 38.769,
+      "total_mean_ms": 37.045,
+      "packet_bytes_mean": 109708.5
+    },
+    "by_phase": {
+      "idle-before": {
+        "idr": {
+          "frames": 2,
+          "wait_median_ms": 14.868,
+          "wait_p95_ms": 15.693,
+          "wait_mean_ms": 14.868,
+          "total_median_ms": 19.544,
+          "total_p95_ms": 21.911,
+          "total_mean_ms": 19.544,
+          "packet_bytes_mean": 107216
+        },
+        "p": {
+          "frames": 62,
+          "wait_median_ms": 34.438,
+          "wait_p95_ms": 35.496,
+          "wait_mean_ms": 34.519,
+          "total_median_ms": 37.635,
+          "total_p95_ms": 41.871,
+          "total_mean_ms": 38.283,
+          "packet_bytes_mean": 194434.8
+        }
+      },
+      "vdec-active": {
+        "idr": {
+          "frames": 2,
+          "wait_median_ms": 14.279,
+          "wait_p95_ms": 14.394,
+          "wait_mean_ms": 14.279,
+          "total_median_ms": 17.081,
+          "total_p95_ms": 17.203,
+          "total_mean_ms": 17.081,
+          "packet_bytes_mean": 94669
+        },
+        "p": {
+          "frames": 62,
+          "wait_median_ms": 34.349,
+          "wait_p95_ms": 35.128,
+          "wait_mean_ms": 34.395,
+          "total_median_ms": 36.965,
+          "total_p95_ms": 38.214,
+          "total_mean_ms": 36.924,
+          "packet_bytes_mean": 109722.5
+        }
+      },
+      "idle-after": {
+        "idr": {
+          "frames": 2,
+          "wait_median_ms": 14.244,
+          "wait_p95_ms": 14.26,
+          "wait_mean_ms": 14.244,
+          "total_median_ms": 17.017,
+          "total_p95_ms": 17.06,
+          "total_mean_ms": 17.017,
+          "packet_bytes_mean": 94669
+        },
+        "p": {
+          "frames": 62,
+          "wait_median_ms": 34.523,
+          "wait_p95_ms": 35.702,
+          "wait_mean_ms": 34.643,
+          "total_median_ms": 37.272,
+          "total_p95_ms": 39.264,
+          "total_mean_ms": 37.256,
+          "packet_bytes_mean": 109722.5
+        }
+      }
+    },
+    "model": {
+      "measured_p_frames_at_driver_qp_ceiling": 157,
+      "initial_p_qp": 28,
+      "ceiling": 51,
+      "first_certain_saturation": {
+        "phase": "idle-before",
+        "slot": 34
+      },
+      "windows": [
+        {
+          "phase": "idle-before",
+          "last_slot": 8,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            2928,
+            6389
+          ],
+          "next_requested_p_qp_bounds": [
+            34,
+            34
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 16,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            3141,
+            3141
+          ],
+          "next_requested_p_qp_bounds": [
+            40,
+            40
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 24,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            1963,
+            1963
+          ],
+          "next_requested_p_qp_bounds": [
+            46,
+            46
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 33,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            1246,
+            1246
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 41,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            963,
+            963
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 49,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            961,
+            961
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 57,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            961,
+            961
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 66,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            963,
+            963
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 7,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            611,
+            4072
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 15,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            962,
+            962
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 23,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            962,
+            962
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 32,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            962,
+            962
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 40,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            963,
+            963
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 48,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            962,
+            962
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 56,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            962,
+            962
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 65,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            983,
+            983
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 6,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            591,
+            4052
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 14,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            962,
+            962
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 22,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            962,
+            962
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 31,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            982,
+            982
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 39,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            963,
+            963
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 47,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            962,
+            962
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 55,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            962,
+            962
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 64,
+          "rate_target_bytes": 90904,
+          "overshoot_pct_bounds": [
+            963,
+            963
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        }
+      ]
+    }
+  },
+  "60": {
+    "fps_setting": 60,
+    "p_target_bytes_per_frame": 5681,
+    "measured_idr": {
+      "frames": 6,
+      "wait_median_ms": 14.431,
+      "wait_p95_ms": 14.7,
+      "wait_mean_ms": 14.34,
+      "total_median_ms": 17.191,
+      "total_p95_ms": 18.49,
+      "total_mean_ms": 17.154,
+      "packet_bytes_mean": 98851.3
+    },
+    "measured_p": {
+      "frames": 186,
+      "wait_median_ms": 34.348,
+      "wait_p95_ms": 35.576,
+      "wait_mean_ms": 34.392,
+      "total_median_ms": 37.13,
+      "total_p95_ms": 40.344,
+      "total_mean_ms": 37.366,
+      "packet_bytes_mean": 137960.7
+    },
+    "measured_p_at_predicted_ceiling": {
+      "frames": 157,
+      "wait_median_ms": 34.292,
+      "wait_p95_ms": 35.581,
+      "wait_mean_ms": 34.366,
+      "total_median_ms": 37.023,
+      "total_p95_ms": 38.61,
+      "total_mean_ms": 36.981,
+      "packet_bytes_mean": 109708.5
+    },
+    "by_phase": {
+      "idle-before": {
+        "idr": {
+          "frames": 2,
+          "wait_median_ms": 14.45,
+          "wait_p95_ms": 14.52,
+          "wait_mean_ms": 14.45,
+          "total_median_ms": 17.922,
+          "total_p95_ms": 18.49,
+          "total_mean_ms": 17.922,
+          "packet_bytes_mean": 107216
+        },
+        "p": {
+          "frames": 62,
+          "wait_median_ms": 34.422,
+          "wait_p95_ms": 35.419,
+          "wait_mean_ms": 34.439,
+          "total_median_ms": 37.761,
+          "total_p95_ms": 41.197,
+          "total_mean_ms": 38.179,
+          "packet_bytes_mean": 194437.3
+        }
+      },
+      "vdec-active": {
+        "idr": {
+          "frames": 2,
+          "wait_median_ms": 14.111,
+          "wait_p95_ms": 14.484,
+          "wait_mean_ms": 14.111,
+          "total_median_ms": 16.09,
+          "total_p95_ms": 16.747,
+          "total_mean_ms": 16.09,
+          "packet_bytes_mean": 94669
+        },
+        "p": {
+          "frames": 62,
+          "wait_median_ms": 34.174,
+          "wait_p95_ms": 35.143,
+          "wait_mean_ms": 34.219,
+          "total_median_ms": 36.863,
+          "total_p95_ms": 38.064,
+          "total_mean_ms": 36.714,
+          "packet_bytes_mean": 109722.5
+        }
+      },
+      "idle-after": {
+        "idr": {
+          "frames": 2,
+          "wait_median_ms": 14.461,
+          "wait_p95_ms": 14.7,
+          "wait_mean_ms": 14.461,
+          "total_median_ms": 17.451,
+          "total_p95_ms": 17.873,
+          "total_mean_ms": 17.451,
+          "packet_bytes_mean": 94669
+        },
+        "p": {
+          "frames": 62,
+          "wait_median_ms": 34.431,
+          "wait_p95_ms": 35.812,
+          "wait_mean_ms": 34.518,
+          "total_median_ms": 37.201,
+          "total_p95_ms": 38.661,
+          "total_mean_ms": 37.206,
+          "packet_bytes_mean": 109722.5
+        }
+      }
+    },
+    "model": {
+      "measured_p_frames_at_driver_qp_ceiling": 157,
+      "initial_p_qp": 28,
+      "ceiling": 51,
+      "first_certain_saturation": {
+        "phase": "idle-before",
+        "slot": 34
+      },
+      "windows": [
+        {
+          "phase": "idle-before",
+          "last_slot": 8,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            5857,
+            12779
+          ],
+          "next_requested_p_qp_bounds": [
+            34,
+            34
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 16,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            6283,
+            6283
+          ],
+          "next_requested_p_qp_bounds": [
+            40,
+            40
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 24,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            3929,
+            3929
+          ],
+          "next_requested_p_qp_bounds": [
+            46,
+            46
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 33,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            2491,
+            2491
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 41,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1927,
+            1927
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 49,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1922,
+            1922
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 57,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1924,
+            1924
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-before",
+          "last_slot": 66,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1927,
+            1927
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 7,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1223,
+            8145
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 15,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1925,
+            1925
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 23,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1925,
+            1925
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 32,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1925,
+            1925
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 40,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1927,
+            1927
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 48,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1925,
+            1925
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 56,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1925,
+            1925
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "vdec-active",
+          "last_slot": 65,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1967,
+            1967
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 6,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1184,
+            8105
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 14,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1925,
+            1925
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 22,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1926,
+            1926
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 31,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1965,
+            1965
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 39,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1927,
+            1927
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 47,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1925,
+            1925
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 55,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1925,
+            1925
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        },
+        {
+          "phase": "idle-after",
+          "last_slot": 64,
+          "rate_target_bytes": 45448,
+          "overshoot_pct_bounds": [
+            1927,
+            1927
+          ],
+          "next_requested_p_qp_bounds": [
+            51,
+            51
+          ]
+        }
+      ]
+    }
+  }
+}
