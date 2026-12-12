@@ -106,6 +106,8 @@ The preset, stored OneKVM configuration, UVC parameters and observed arrival rat
 
 ## From HDMI to the browser
 
+The USB descriptors read through sysfs advertise two formats on video streaming interface 1 of the tested `345f:2109` card. At 1920×1080, MJPEG offers 60, 50, 30, 20 and 10 fps. Uncompressed YUY2 (YUYV in Linux) offers 10 and 5 fps. The card advertises no H.264 output, so the N1 decodes MJPEG before encoding it in HCODEC. These are advertised settings. Actual frame arrival rates are in the live measurements above. The descriptor read did not open a video node. [Linux UVC descriptor definitions](https://github.com/torvalds/linux/blob/master/include/uapi/linux/usb/video.h)
+
 | Stage | Components | Data and responsibility |
 | --- | --- | --- |
 | HDMI capture | Mac mini or another HDMI source, USB UVC capture card | The card produces MJPEG. Linux `uvcvideo` provides the host video device. The tested `345f:2109` card enumerated over 480 Mb/s USB 2.0. |

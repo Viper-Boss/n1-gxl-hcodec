@@ -106,6 +106,8 @@ Windows Chrome 三次前台呈现为 30.4、29.3、30.4 fps。末次看到的累
 
 ## 从 HDMI 到浏览器
 
+从 N1 的 sysfs 读取了 `345f:2109` 的 USB 描述符。视频接口 1 公布两种格式。1920×1080 的 MJPEG 档为 60、50、30、20 和 10 fps，未压缩的 YUY2（Linux 的 YUYV）档为 10 和 5 fps。该卡未公布 H.264 输出，因而现有链路需要在 N1 上将 MJPEG 解码后再交给 HCODEC。这里的帧率来自描述符，实际到帧率见上方实测。读取描述符时没有打开视频节点。[Linux UVC 描述符定义](https://github.com/torvalds/linux/blob/master/include/uapi/linux/usb/video.h)
+
 | 环节 | 组件 | 数据与职责 |
 | --- | --- | --- |
 | HDMI 输入 | Mac mini 或其他 HDMI 源、USB UVC 采集卡 | 采集卡将 HDMI 画面转成 MJPEG，N1 的 `uvcvideo` 提供视频设备。实机样机为 `345f:2109`，枚举为 USB 2.0、480 Mb/s 总线。 |
