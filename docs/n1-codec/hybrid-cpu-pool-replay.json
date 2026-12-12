@@ -1,0 +1,306 @@
+{
+  "mix.jsonl:0.62": {
+    "private_4": {
+      "encoded": 2723.312,
+      "decode_cpu": 1384.25,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 17.263
+    },
+    "private_4_skip": {
+      "encoded": 2722.938,
+      "decode_cpu": 1383.875,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 0.375,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 17.265
+    },
+    "shared_3_skip": {
+      "encoded": 2722.938,
+      "decode_cpu": 1383.875,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 0.375,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 17.265
+    },
+    "shared_2_skip": {
+      "encoded": 2689.312,
+      "decode_cpu": 1347.625,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 37,
+      "peak_cpu_surfaces": 2,
+      "mean_encoded_gap_ms": 17.481
+    }
+  },
+  "mix.jsonl:0.82": {
+    "private_4": {
+      "encoded": 2318.938,
+      "decode_cpu": 1383.938,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 0.312,
+      "peak_cpu_surfaces": 4,
+      "mean_encoded_gap_ms": 20.288
+    },
+    "private_4_skip": {
+      "encoded": 2318.562,
+      "decode_cpu": 1052.812,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 331.938,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3.625,
+      "mean_encoded_gap_ms": 20.289
+    },
+    "shared_3_skip": {
+      "encoded": 2318.5,
+      "decode_cpu": 1051.938,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 331.812,
+      "software_pool_exhausted": 0.938,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 20.289
+    },
+    "shared_2_skip": {
+      "encoded": 2318.5,
+      "decode_cpu": 989.062,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 273.312,
+      "software_pool_exhausted": 123.062,
+      "peak_cpu_surfaces": 2,
+      "mean_encoded_gap_ms": 20.289
+    }
+  },
+  "mix.jsonl:1.0": {
+    "private_4": {
+      "encoded": 1909,
+      "decode_cpu": 1383.625,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 0.625,
+      "peak_cpu_surfaces": 4,
+      "mean_encoded_gap_ms": 24.65
+    },
+    "private_4_skip": {
+      "encoded": 1908.062,
+      "decode_cpu": 845.375,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 539.75,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3.75,
+      "mean_encoded_gap_ms": 24.659
+    },
+    "shared_3_skip": {
+      "encoded": 1908.312,
+      "decode_cpu": 847.562,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 536.312,
+      "software_pool_exhausted": 1.188,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 24.656
+    },
+    "shared_2_skip": {
+      "encoded": 1908.438,
+      "decode_cpu": 792.125,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 508.75,
+      "software_pool_exhausted": 84.562,
+      "peak_cpu_surfaces": 2,
+      "mean_encoded_gap_ms": 24.653
+    }
+  },
+  "mix.jsonl:1.18": {
+    "private_4": {
+      "encoded": 1618.562,
+      "decode_cpu": 1381.812,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 2.438,
+      "peak_cpu_surfaces": 4,
+      "mean_encoded_gap_ms": 29.079
+    },
+    "private_4_skip": {
+      "encoded": 1618.375,
+      "decode_cpu": 742.125,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 643.312,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3.5,
+      "mean_encoded_gap_ms": 29.081
+    },
+    "shared_3_skip": {
+      "encoded": 1618.125,
+      "decode_cpu": 741.438,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 643,
+      "software_pool_exhausted": 0.875,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 29.086
+    },
+    "shared_2_skip": {
+      "encoded": 1618.75,
+      "decode_cpu": 718.75,
+      "decode_hardware": 1345.312,
+      "skipped_cpu": 627.375,
+      "software_pool_exhausted": 39.125,
+      "peak_cpu_surfaces": 2,
+      "mean_encoded_gap_ms": 29.08
+    }
+  },
+  "reuse.jsonl:0.62": {
+    "private_4": {
+      "encoded": 2639.625,
+      "decode_cpu": 1329.75,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3.062,
+      "mean_encoded_gap_ms": 17.812
+    },
+    "private_4_skip": {
+      "encoded": 2639,
+      "decode_cpu": 1329.062,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 0.688,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 17.816
+    },
+    "shared_3_skip": {
+      "encoded": 2639,
+      "decode_cpu": 1329.062,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 0.688,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 17.816
+    },
+    "shared_2_skip": {
+      "encoded": 2616.812,
+      "decode_cpu": 1305.938,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 24,
+      "peak_cpu_surfaces": 2,
+      "mean_encoded_gap_ms": 17.967
+    }
+  },
+  "reuse.jsonl:0.82": {
+    "private_4": {
+      "encoded": 2277,
+      "decode_cpu": 1329.688,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 0.062,
+      "peak_cpu_surfaces": 4,
+      "mean_encoded_gap_ms": 20.662
+    },
+    "private_4_skip": {
+      "encoded": 2275.312,
+      "decode_cpu": 1035.688,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 294.312,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3.312,
+      "mean_encoded_gap_ms": 20.673
+    },
+    "shared_3_skip": {
+      "encoded": 2275.25,
+      "decode_cpu": 1035.812,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 293.75,
+      "software_pool_exhausted": 0.438,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 20.673
+    },
+    "shared_2_skip": {
+      "encoded": 2275,
+      "decode_cpu": 989.375,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 260.25,
+      "software_pool_exhausted": 80.688,
+      "peak_cpu_surfaces": 2,
+      "mean_encoded_gap_ms": 20.675
+    }
+  },
+  "reuse.jsonl:1.0": {
+    "private_4": {
+      "encoded": 1873.5,
+      "decode_cpu": 1329.562,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 0.188,
+      "peak_cpu_surfaces": 4,
+      "mean_encoded_gap_ms": 25.119
+    },
+    "private_4_skip": {
+      "encoded": 1873.438,
+      "decode_cpu": 840.438,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 489.75,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3.25,
+      "mean_encoded_gap_ms": 25.114
+    },
+    "shared_3_skip": {
+      "encoded": 1873.438,
+      "decode_cpu": 839.125,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 490.688,
+      "software_pool_exhausted": 0.375,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 25.114
+    },
+    "shared_2_skip": {
+      "encoded": 1873.438,
+      "decode_cpu": 806.438,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 462.25,
+      "software_pool_exhausted": 61.5,
+      "peak_cpu_surfaces": 2,
+      "mean_encoded_gap_ms": 25.114
+    }
+  },
+  "reuse.jsonl:1.18": {
+    "private_4": {
+      "encoded": 1589.75,
+      "decode_cpu": 1328.688,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 0,
+      "software_pool_exhausted": 1.062,
+      "peak_cpu_surfaces": 4,
+      "mean_encoded_gap_ms": 29.613
+    },
+    "private_4_skip": {
+      "encoded": 1589.125,
+      "decode_cpu": 734.562,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 595.75,
+      "software_pool_exhausted": 0,
+      "peak_cpu_surfaces": 3.312,
+      "mean_encoded_gap_ms": 29.616
+    },
+    "shared_3_skip": {
+      "encoded": 1589.188,
+      "decode_cpu": 734.812,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 595.125,
+      "software_pool_exhausted": 0.375,
+      "peak_cpu_surfaces": 3,
+      "mean_encoded_gap_ms": 29.615
+    },
+    "shared_2_skip": {
+      "encoded": 1588.688,
+      "decode_cpu": 713.625,
+      "decode_hardware": 1311.625,
+      "skipped_cpu": 579.875,
+      "software_pool_exhausted": 36.812,
+      "peak_cpu_surfaces": 2,
+      "mean_encoded_gap_ms": 29.625
+    }
+  }
+}
