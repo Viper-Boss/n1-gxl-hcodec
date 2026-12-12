@@ -8,7 +8,29 @@ Stock OneKVM owns USB capture, KVM controls, and authentication. A separate serv
 
 ![Monitoring view on the Phicomm N1](console-demand.png)
 
-The screenshot shows the monitor on the physical N1. CPU and memory come from the host. Transcoding metrics populate while the engine is running.
+The screenshot shows the idle monitor on the physical N1. CPU and memory come from the host. Transcoding metrics populate while the engine is running.
+
+## Playback from the N1 to the browser
+
+![Windows Edge playing the synthetic 1080p chart sent by the N1 with WebRTC receive statistics](webrtc-chart.png)
+
+This test covered transport and playback. The ARM64 engine on the N1 looped 24 pre-encoded H.264 access units at 1080p30. Windows Edge received the chart over LAN WebRTC. The isolated test had no camera access or OneKVM session, so the upstream fields are empty. The screenshot shows one refresh. The table summarizes separate sampling windows.
+
+| Observation point | Result |
+| --- | --- |
+| Last second on the N1 | Packetization and transmission both at 30.06 fps, 0.091 ms per frame to packetize, about 0.348 Mbps RTP |
+| Edge over 8.125 seconds | 1920×1080, 29.91 fps decoded, 30.03 fps presented, about 0.344 Mbps received |
+| Edge receive quality | Mean decode time 0.336 ms, mean jitter buffer residence 10.05 ms, connection RTT 2 ms, zero reported packet loss, frame drops and freezes |
+
+WebRTC decoder counters and browser video presentation callbacks have different sampling boundaries. The counts differed by one frame in this run. Background tabs suspend the presentation rate display. RTT measures the connection only. Measuring HDMI-to-display latency requires a separate test. Expect different bitrates on a moving desktop.
+
+### Startup and reader CPU cost
+
+After validating the first JPEG, the controller keeps draining the stream while it waits for devices and the engine. Once the local signaling socket is available it forwards fresh frames. The console reports skipped startup frames separately from runtime drops.
+
+The reader now uses larger chunks and passes on the assembled JPEG buffer. On the N1 a mock HTTP server sent padded 200 KiB synthetic JPEGs at 60 fps. The reader checked every payload in four 90-frame runs in old, new, new, old order. Mean reader thread CPU time fell from **5.73 to 4.79 ms per frame** (16.3%). Two separate 16-frame runs reported **848.22 and 520.25 KiB** peak Python allocations including the mock sender thread. The benchmark excludes pixel decoding, host memory, CMA and hardware load.
+
+[Samples and test conditions](transport-1080p30.json) · [Source and replay script](n1-codec-source.tar.gz). After unpacking, run `python3 -B compare_loopback.py` to repeat the reader benchmark offline. It contacts only its own loopback server.
 
 ## Live capture and on-demand operation · 2026-12-12
 
@@ -24,7 +46,7 @@ The preset, stored OneKVM configuration, UVC parameters and observed arrival rat
 
 [All three runs including failures](live-1080p30.json) used a `345f:2109` USB card, 1080p30 baseline 4:2:2 JPEG and a 3 Mb/s H.264 target. Each mode ran for about 3.3 seconds. Content could change between runs. One core is 100%. The final run verified four SPS/PPS/IDR sets per mode. Hardware decode averaged 26.53 ms and hardware encode 13.63 ms, with a maximum output gap of 46.43 ms. The two processes used about 79% less CPU and 0.66 MiB less PSS than the software path. Host-wide CMA fluctuations prevent a whole-device memory savings claim.
 
-**Measurement boundary.** The local `uvc-pipe.c` harness read the idle camera directly. Timing starts at UVC dequeue and ends at receipt of a complete Annex B packet. Frames stayed in memory on the N1. The measured 95.5% payload reduction excludes protocol overhead. This test bypassed OneKVM loopback HTTP, packetization, networking and browser decoding. Client delivery, sustained operation and the particular Mac mini HDMI source still require verification.
+**Measurement boundary.** The local `uvc-pipe.c` harness read the idle camera directly. Timing starts at UVC dequeue and ends at receipt of a complete Annex B packet. Frames stayed in memory on the N1. The measured 95.5% payload reduction excludes protocol overhead. This test bypassed OneKVM loopback HTTP, packetization, networking and browser decoding. Direct capture and the chart playback above were separate tests. Delivery from an authenticated OneKVM session to the browser, sustained operation and the particular Mac mini HDMI source still require verification.
 
 ### What changed
 

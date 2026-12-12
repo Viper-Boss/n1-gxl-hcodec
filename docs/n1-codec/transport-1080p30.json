@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-12",
+  "scope": "Two independent synthetic tests on a Phicomm N1. No camera capture, OneKVM video, authenticated playback or sustained load.",
+  "webrtc": {
+    "input": "Pre-encoded 1920x1080 synthetic GXL chart, 24 access units repeated at 30 fps",
+    "sha256": "70981c051d0fec1670b6e61f99a419809e02f60f2edddcb798ebf5042a0ff46c",
+    "arm64_engine_sha256": "97448899d24cfee5828290936a5ccf92daf38210f8d84af47c4a2e4274b0fe4d",
+    "browser": "Windows Edge in a fresh headless profile on the LAN",
+    "browser_window": {
+      "connected": 1,
+      "failure": 0,
+      "seconds": 8.125,
+      "width": 1920,
+      "height": 1080,
+      "h264": 1,
+      "decoded": 243,
+      "presented": 244,
+      "decoded_fps": 29.908,
+      "presentation_fps": 30.031,
+      "drops": 0,
+      "packet_loss": 0,
+      "freezes": 0,
+      "mbps": 0.344,
+      "decode_ms": 0.336,
+      "buffer_ms": 10.045,
+      "rtt_ms": 2,
+      "stats_ok": 1
+    },
+    "n1_last_second": {
+      "packed_fps": 30.060120240480963,
+      "packetization_ms": 0.09133333333333332,
+      "sent_fps": 30.060120240480963,
+      "sent_packets_per_second": 66.13226452905812,
+      "rtp_mbps": 0.34763927855711424,
+      "transport_drops_per_second": 0
+    },
+    "notes": "RTT is the last selected ICE candidate pair value. Presentation and decoder counters use different callback boundaries. Not a glass-to-glass latency test."
+  },
+  "mjpeg_loopback": {
+    "input": "Mock chunked HTTP server, a padded 200 KiB synthetic 640x360 JPEG per part at 60 fps. 90 parts per timed run. The parser thread verifies the body on each read.",
+    "runs": [
+      {
+        "version": "before",
+        "seconds": 1.496,
+        "cpu_ms_per_frame": 5.541,
+        "single_core_pct": 33.33
+      },
+      {
+        "version": "after",
+        "seconds": 1.496,
+        "cpu_ms_per_frame": 4.979,
+        "single_core_pct": 29.95
+      },
+      {
+        "version": "after",
+        "seconds": 1.495,
+        "cpu_ms_per_frame": 4.61,
+        "single_core_pct": 27.76
+      },
+      {
+        "version": "before",
+        "seconds": 1.497,
+        "cpu_ms_per_frame": 5.918,
+        "single_core_pct": 35.58
+      }
+    ],
+    "python_traced_peak_kib_16_parts": {
+      "before": 848.22,
+      "after": 520.25
+    },
+    "notes": "tracemalloc covers the Python process with the mock HTTP server in a second thread. CPU uses only reader thread time. No pixel decode, DMA buffers or video encoding."
+  }
+}
