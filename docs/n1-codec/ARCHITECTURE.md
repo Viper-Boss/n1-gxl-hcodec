@@ -2,6 +2,10 @@
 
 [中文](ARCHITECTURE.zh-CN.md) · [Independent service source bundle](n1-codec-source.tar.gz)
 
+**[Adaptive luma and 30-minute Chrome capture test](ADAPTIVE-60.md)** · [Candidate patch](hcodec-adaptive-luma.patch) · [Timeline](hcodec-adaptive-30min.svg)
+
+On 2026-12-20, the direct 1080p60 experiment averaged 57.22 fps presented in Chrome and 59.81 fps in the last 20 minutes. The report covers lower frame rates and quality in the first ten minutes. Filtering defaults to off. OneKVM and the installed service remain unchanged.
+
 Stock OneKVM owns USB capture, KVM controls, and authentication. A separate service on the N1 takes the compressed MJPEG already available over loopback, transcodes it with the GXL hardware, and sends H.264 to a viewer over WebRTC. The control panel and transcoder have their own deployment lifecycle.
 
 ![Independent N1 video pipeline and module responsibilities](pipeline.svg)

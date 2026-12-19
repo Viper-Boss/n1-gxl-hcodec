@@ -2,6 +2,10 @@
 
 [English](ARCHITECTURE.md) · [独立服务源码包](n1-codec-source.tar.gz)
 
+**[自适应亮度校正与 30 分钟 Chrome 实拍](ADAPTIVE-60.zh-CN.md)** · [候选补丁](hcodec-adaptive-luma.patch) · [分时曲线](hcodec-adaptive-30min.svg)
+
+2026-12-20，1080p60 独立直采实验的 Chrome 全程呈现均值为 57.22 fps，最后 20 分钟为 59.81 fps。前十分钟的低帧率与画质下降详见报告。滤波候选默认关闭，本轮不改变 OneKVM 或已安装的服务。
+
 这套设计让原版 OneKVM 继续负责 USB 采集、键盘鼠标控制和登录。N1 上另一个进程通过回环地址取得已压缩的 MJPEG 帧，用 GXL 芯片转成 H.264，再通过 WebRTC 发送给观看端。视频发送、解码档位、性能监控和 OneKVM 分别更新。
 
 ![N1 独立转码链路和各模块职责](pipeline.svg)

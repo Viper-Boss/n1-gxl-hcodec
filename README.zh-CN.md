@@ -12,7 +12,8 @@
 | --- | --- |
 | 1080p30 硬解与硬编 | Chrome 已实拍播放。约 105 秒的发送采样中，编码平均 29.94 fps，发送平均 29.82 fps。 |
 | 1080p30 软硬解对照 | OneKVM 与独立服务合计 CPU 开销下降 55.3%。MJPEG 输入净载荷平均 56.51 Mbps，H.264 输出平均 3.52 Mbps。 |
-| 1080p60 MJPEG 输入 | 两轮混合档测试的 H.264 平均输出分别为 40.39 和 39.64 fps。持续输出 60 fps 仍待验证。 |
+| 1080p60 MJPEG 输入 | 早期 OneKVM MJPEG 混合档两轮 H.264 输出均值分别为 40.39 和 39.64 fps。 |
+| 1080p60 独立直采，edge4 候选 | [30 分钟 WebRTC 实拍与曲线](docs/n1-codec/ADAPTIVE-60.zh-CN.md)。Chrome 平均呈现 **57.22 fps**，后 20 分钟 59.81 fps。低于 45 fps 的编码区间约 230 秒，未达到全程稳定 60 fps。 |
 | 内存 | 混合档候选的 1080p 软解缓冲分配请求减少 2.99 MiB。整机物理内存降幅仍待实测。 |
 
 [控制台截图、原理与完整实测数据](docs/n1-codec/ARCHITECTURE.zh-CN.md) · [Architecture and measurements in English](docs/n1-codec/ARCHITECTURE.md)

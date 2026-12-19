@@ -12,7 +12,8 @@ Stock OneKVM 0.2.9 supplies MJPEG to the independent service. GXL VDEC decodes t
 | --- | --- |
 | 1080p30 hardware decode and encode | Over 105 seconds of sampled delivery, the N1 averaged 29.94 fps encoded and 29.82 fps sent. |
 | 1080p30 hardware versus software JPEG decode | The combined OneKVM and independent-service CPU time fell by 55.3%. Video payload averaged 56.51 Mbps for MJPEG input and 3.52 Mbps for H.264 output. |
-| 1080p60 MJPEG input | Two hybrid runs averaged 40.39 and 39.64 fps of H.264 output. Sustained 60 fps remains unverified. |
+| 1080p60 MJPEG input | Earlier OneKVM MJPEG hybrid runs averaged 40.39 and 39.64 fps of H.264 output. |
+| Direct 1080p60 capture, edge4 candidate | [30-minute WebRTC test and chart](docs/n1-codec/ADAPTIVE-60.md). Chrome presented **57.22 fps** overall and 59.81 fps in the last 20 minutes. Encoding fell below 45 fps for about 230 seconds. Sustained 60 fps remains unverified. |
 | Memory | The experimental hybrid buffer pool requests 2.99 MiB less memory at 1080p. A reduction in total physical memory still needs a device measurement. |
 
 [Architecture, console screenshot and measurements](docs/n1-codec/ARCHITECTURE.md) · [中文原理、界面与实测](docs/n1-codec/ARCHITECTURE.zh-CN.md)
