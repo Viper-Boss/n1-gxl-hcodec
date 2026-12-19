@@ -1,0 +1,375 @@
+{
+  "loopback": {
+    "frames": 72,
+    "pts_ok": true,
+    "mismatches": {},
+    "min_margin_yuv": [
+      96.0,
+      48.0,
+      48.0
+    ],
+    "key_flags": [
+      1,
+      61
+    ],
+    "h264_bytes": 220629,
+    "h264_sha256": "e785de35163eca8ac95da4163b22d3246a5502a697e05ec605465e8b4fdaff1f",
+    "fu_a_packets": 232,
+    "loopback_only": true,
+    "packets": 239,
+    "payload_bytes": 220727,
+    "queue_drops": 0,
+    "rtp_gaps": 0,
+    "stap_a_packets": 2,
+    "timestamp_errors": 0,
+    "identical_nal_units": 77
+  },
+  "controls_byte_identical": true,
+  "hardware_test": false,
+  "synthetic": true,
+  "jpeg": "libyuv",
+  "h264": "x264",
+  "verifier": "FFmpeg",
+  "fixture_sha256": "02aeab585253fe78f09c68e736ff57a1e610278d55b4064d5bc9849c3c545268",
+  "results": {
+    "copy-off": {
+      "shared": false,
+      "gate_ms": null,
+      "early": 0,
+      "depth": 1,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {},
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220626,
+      "h264_sha256": "563b4a6220246c05357008fe2c0311dc7b851b78f6b8cf0f9132fd735f1094a1",
+      "accepted": true
+    },
+    "copy-0": {
+      "shared": false,
+      "gate_ms": 0,
+      "early": 71,
+      "depth": 2,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {},
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220626,
+      "h264_sha256": "563b4a6220246c05357008fe2c0311dc7b851b78f6b8cf0f9132fd735f1094a1",
+      "accepted": true
+    },
+    "copy-25": {
+      "shared": false,
+      "gate_ms": 25,
+      "early": 70,
+      "depth": 2,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {},
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220626,
+      "h264_sha256": "563b4a6220246c05357008fe2c0311dc7b851b78f6b8cf0f9132fd735f1094a1",
+      "accepted": true
+    },
+    "shared-off": {
+      "shared": true,
+      "gate_ms": null,
+      "early": 0,
+      "depth": 1,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {},
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220626,
+      "h264_sha256": "563b4a6220246c05357008fe2c0311dc7b851b78f6b8cf0f9132fd735f1094a1",
+      "accepted": true
+    },
+    "shared-0": {
+      "shared": true,
+      "gate_ms": 0,
+      "early": 71,
+      "depth": 2,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {},
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220626,
+      "h264_sha256": "563b4a6220246c05357008fe2c0311dc7b851b78f6b8cf0f9132fd735f1094a1",
+      "accepted": true
+    },
+    "shared-25": {
+      "shared": true,
+      "gate_ms": 25,
+      "early": 70,
+      "depth": 2,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {},
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220626,
+      "h264_sha256": "563b4a6220246c05357008fe2c0311dc7b851b78f6b8cf0f9132fd735f1094a1",
+      "accepted": true
+    },
+    "swap": {
+      "shared": true,
+      "gate_ms": 0,
+      "early": 71,
+      "depth": 2,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {
+        "Y": [
+          [
+            13,
+            14
+          ],
+          [
+            14,
+            13
+          ]
+        ],
+        "U": [
+          [
+            13,
+            14
+          ],
+          [
+            14,
+            13
+          ]
+        ],
+        "V": [
+          [
+            13,
+            14
+          ],
+          [
+            14,
+            13
+          ]
+        ]
+      },
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220694,
+      "h264_sha256": "83d07285b8930b697ea357de94c4ae524dd1b62d5d0cf6370beb6dbd05d20eea",
+      "accepted": false
+    },
+    "duplicate": {
+      "shared": true,
+      "gate_ms": 0,
+      "early": 71,
+      "depth": 2,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {
+        "Y": [
+          [
+            13,
+            12
+          ]
+        ],
+        "U": [
+          [
+            13,
+            12
+          ]
+        ],
+        "V": [
+          [
+            13,
+            12
+          ]
+        ]
+      },
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 219446,
+      "h264_sha256": "6c5efafa82bb9abd2358035c460083609509bc8c9fd95fc8cce7c83c664cbe07",
+      "accepted": false
+    },
+    "stale_y": {
+      "shared": true,
+      "gate_ms": 0,
+      "early": 71,
+      "depth": 2,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {
+        "Y": [
+          [
+            13,
+            12
+          ]
+        ]
+      },
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220145,
+      "h264_sha256": "5899fa38617f58ebb9909861f9f65609510c722050d9f5c5f05e1d32befa4f61",
+      "accepted": false
+    },
+    "stale_u": {
+      "shared": true,
+      "gate_ms": 0,
+      "early": 71,
+      "depth": 2,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {
+        "U": [
+          [
+            13,
+            12
+          ]
+        ]
+      },
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220276,
+      "h264_sha256": "13ead6aacdc0cd31203d62db20ad41ff37bc55154d1f5478edce15d991c26bfd",
+      "accepted": false
+    },
+    "stale_v": {
+      "shared": true,
+      "gate_ms": 0,
+      "early": 71,
+      "depth": 2,
+      "released": 72,
+      "jpeg_bytes": 3579561,
+      "frames": 72,
+      "pts_ok": true,
+      "mismatches": {
+        "V": [
+          [
+            13,
+            12
+          ]
+        ]
+      },
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        61
+      ],
+      "h264_bytes": 220276,
+      "h264_sha256": "9af8aca2bd21a4c5abdb02e178ec7ad9f6c4e69261dce74909a72466af466bfd",
+      "accepted": false
+    }
+  },
+  "repeat_identical": true,
+  "dependencies": {
+    "libyuv": "libyuv.so.0.0.1922",
+    "x264": "2:0.165.3222+gitb35605ac-3build1",
+    "FFmpeg": "7.1",
+    "Pillow": "12.3.0",
+    "NumPy": "2.5.3"
+  },
+  "files_sha256": {
+    "n1-codec-source.tar.gz": "2429c6bdff359ad843fff1d350c2e5eaa63ee27368d3b4210e14f8de13883bdd",
+    "uvc-direct.patch": "6fde969249f611590a1d1adfeec22094006a8e65f8763f7af397f108f78fbeb1",
+    "uvc-shared-input.patch": "b6ba3deb1d9ae88ea2d70c89755e2977f7e8054b4e4c5a4ddf0c3b2bb5631cc7",
+    "uvc-ahead.patch": "555abc7f39dd9916355be47e025de02004a42131efccb6356259124d806625ec",
+    "uvc-pixel-order-tests.tar.gz": "79c7e44ff5d6037a321c03040de166e83799c7134e237b54394c3e80adc9aceb"
+  }
+}

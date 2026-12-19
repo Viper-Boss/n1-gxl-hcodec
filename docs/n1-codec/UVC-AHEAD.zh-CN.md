@@ -2,6 +2,8 @@
 
 [English](UVC-AHEAD.md) · [候选补丁](uvc-ahead.patch) · [离线测试和模型源码](uvc-ahead-tests.tar.gz) · [完整推演](uvc-ahead-model.json) · [测试记录](uvc-ahead-offline.txt)
 
+**[画面顺序与 WebRTC 回环验证](UVC-PIXEL-ORDER.zh-CN.md)** · 软件编解码、模拟设备，含六组对照和五组错帧注入。
+
 **默认关闭，尚未在 N1 运行。** 这份引擎补丁让下一张 JPEG 有机会在上一帧像素出队前送进 ESParser。普通 MMAP 复制和 [DMA-BUF 共享输入](UVC-SHARED.zh-CN.md)都可独立测试。未更改内核、固件、OneKVM 或控制台。实际工作建议仍参考 [1080p30 直采实测](UVC-DIRECT.zh-CN.md)。
 
 ## 为什么值得试，能节省多少

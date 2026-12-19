@@ -2,6 +2,8 @@
 
 [中文](UVC-AHEAD.zh-CN.md) · [Patch](uvc-ahead.patch) · [Offline tests and model](uvc-ahead-tests.tar.gz) · [Model output](uvc-ahead-model.json) · [Test log](uvc-ahead-offline.txt)
 
+**[Pixel order and WebRTC replay](UVC-PIXEL-ORDER.md)** · Six software controls and five injected faults, with an emulated device backend.
+
 **Off by default. No N1 run yet.** This engine experiment can submit the next JPEG to ESParser before the previous picture leaves VDEC. The original MMAP copy and [shared input](UVC-SHARED.md) can be tested separately. The kernel, firmware, OneKVM and console are unchanged. See the previous [1080p30 direct capture results](UVC-DIRECT.md) for hardware evidence.
 
 ## Motivation and limits
