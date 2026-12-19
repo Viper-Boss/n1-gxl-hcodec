@@ -2,6 +2,8 @@
 
 [English](UVC-CONSOLE.md) · [控制台补丁](uvc-direct-console.patch) · [引擎补丁](uvc-direct.patch) · [上轮实拍](UVC-DIRECT.zh-CN.md)
 
+[后续候选 · 停止回收与离线 WebRTC 联测](UVC-STOP.zh-CN.md)
+
 **当前状态为本地验证通过，尚未部署或完成实机联测。** 这份补丁给独立控制台增加输入开关，沿用原来的三档解码模式。默认仍使用 OneKVM 的 MJPEG 流。上轮 29.99 fps 是独立直采引擎在 Chrome 上的短测结果，控制台接入后的帧率、内存和回滚行为仍需在 N1 上复核。
 
 ![直采选项的桌面预览，来自本地模拟接口，无实拍画面](uvc-direct-ui-1400.png)

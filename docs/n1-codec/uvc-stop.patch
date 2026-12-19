@@ -1,0 +1,392 @@
+diff --git a/control.py b/control.py
+--- a/control.py
++++ b/control.py
+@@ -96,6 +96,7 @@
+         self.encoded_count = 0
+         self.process = None
+         self.stop_requested = False
++        self.direct_stopped = False
+         self.metrics = {}
+         self.transport = {}
+         self.transport_path = None
+@@ -157,6 +158,7 @@
+                 return 409, "已有转码任务。请先停止该任务，再切换模式。"
+             self.session = session
+             self.direct = direct
++            self.direct_stopped = False
+             self.last_encoded = self.encoded_count = 0
+             self.startup_skipped = None
+             self.owner_seen = monotonic()
+@@ -202,7 +204,7 @@
+                 return 403, "请使用启动任务时的登录会话。"
+             self.stop_requested = True
+             self.state = "stopping"
+-            if self.process and self.process.poll() is None:
++            if not self.direct and self.process and self.process.poll() is None:
+                 self.process.terminate()
+             return 202, "正在停止独立转码。"
+ 
+@@ -252,6 +254,7 @@
+         handles = []
+         acquired = False
+         restore_error = False
++        drain_error = False
+         try:
+             nodes = [args.decoder, args.encoder, args.heap]
+             if not args.on_demand:
+@@ -284,7 +287,7 @@
+                         peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                         handles = acquire(peer, "uvc" if direct else mode, nodes)
+                         acquired = True
+-                    inputs = ([f"--uvc={nodes[3]}"] if direct else
++                    inputs = ([f"--uvc={nodes[3]}", "--uvc-stop-stdin"] if direct else
+                               [f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}"])
+                     command = [str(args.engine), *nodes[:2], str(point["width"]),
+                                str(point["height"]), str(point["fps"]), str(args.kbps), f"--mode={mode}",
+@@ -294,7 +297,7 @@
+                         if self.stop_requested:
+                             return
+                         process = self.process = subprocess.Popen(
+-                            command, stdin=subprocess.DEVNULL if direct else subprocess.PIPE,
++                            command, stdin=subprocess.PIPE,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             pass_fds=tuple(handles)
+                         )
+@@ -337,6 +340,13 @@
+             error = "独立转码连接已关闭。请检查采集源、硬件节点和进程权限。"
+         finally:
+             if process:
++                if direct and process.poll() is None:
++                    # One private pipe per child. Closing the writer requests a frame-boundary stop.
++                    try:
++                        process.stdin.close()
++                        process.wait(timeout=2.5)
++                    except (OSError, subprocess.TimeoutExpired):
++                        drain_error = True
+                 if process.poll() is None:
+                     process.terminate()
+                     try:
+@@ -346,6 +356,8 @@
+                         process.wait()
+                 for reader in readers:
+                     reader.join()
++                if direct and (process.returncode != 0 or not self.direct_stopped):
++                    drain_error = True
+                 for pipe in (process.stdin, process.stderr):
+                     try:
+                         if pipe is not None:
+@@ -378,8 +390,10 @@
+                 self.arrival = {}
+                 self.transport = {}
+                 self.error = None if self.stop_requested else error
++                if drain_error:
++                    self.error = ((self.error or "") + "未确认直采引擎正常回收缓冲，请检查日志。")
+                 if restore_error:
+-                    self.error = "未确认驱动恢复。请检查 N1 硬件服务日志。"
++                    self.error = (self.error or "") + "未确认驱动恢复。请检查 N1 硬件服务日志。"
+                 self.state = "error" if self.error else "idle"
+ 
+     def _read_statistics(self, stderr):
+@@ -388,7 +402,10 @@
+         for line in stderr:
+             try:
+                 current = json.loads(line)
+-                if "rtp_sample_ms" in current:
++                if current == {"uvc_stopped": True} and current["uvc_stopped"] is True:
++                    with self.lock:
++                        self.direct_stopped = True
++                elif "rtp_sample_ms" in current:
+                     rates = transport_rates(last_transport_sample, current) if last_transport_sample else {}
+                     last_transport_sample = current
+                     with self.lock:
+diff --git a/test_direct.py b/test_direct.py
+--- a/test_direct.py
++++ b/test_direct.py
+@@ -194,7 +194,7 @@
+                     os.close(fd)
+ 
+     def test_direct_lifecycle(self):
+-        for exit_case in ("stop", "no_restore", "early_exit", "lease_lost"):
++        for exit_case in ("stop", "no_restore", "early_exit", "lease_lost", "no_ack", "bad_exit", "stuck"):
+             with self.subTest(exit_case=exit_case):
+                 self.run_engine(exit_case)
+ 
+@@ -223,8 +223,15 @@
+ for fd in sys.argv[2:]: os.fstat(int(fd))
+ pathlib.Path(sys.argv[1]).touch()
+ print('{"sample_ms":1000,"h264_frames":30}', file=sys.stderr, flush=True)
+-time.sleep(8)
++assert sys.stdin.buffer.read(1) == b""
+ """
++                if exit_case == "stuck":
++                    code += "time.sleep(8)"
++                elif exit_case != "no_ack":
++                    code += """print('{"uvc_stopped":true}', file=sys.stderr, flush=True)
++"""
++                if exit_case == "bad_exit":
++                    code += "raise SystemExit(1)"
+                 if exit_case == "early_exit":
+                     code = "raise SystemExit(1)"
+                 return original([sys.executable, "-IB", "-c", code, cmd[-1].split("=", 1)[1],
+@@ -239,7 +246,7 @@
+                 while e.state == "starting" and monotonic() < until:
+                     sleep(.01)
+                 try:
+-                    if exit_case in ("stop", "no_restore"):
++                    if exit_case not in ("early_exit", "lease_lost"):
+                         self.assertEqual(e.state, "running")
+                         self.assertEqual(e.status()["active_capture"]["fps"], 30)
+                         self.assertTrue(e.status()["direct_active"])
+@@ -254,10 +261,13 @@
+                     self.assertEqual(e.state, "idle" if exit_case == "stop" else "error")
+                     if exit_case in ("no_restore", "lease_lost"):
+                         self.assertIn("\u672a\u786e\u8ba4", e.error)
++                    if exit_case in ("no_ack", "bad_exit", "stuck"):
++                        self.assertIn("回收", e.error)
+                     upstream.assert_not_called()
+                     cmd, kw = cmdlog[0]
+                     uvc, dec, enc = kw["pass_fds"]
+-                    self.assertEqual(kw["stdin"], subprocess.DEVNULL)
++                    self.assertEqual(kw["stdin"], subprocess.PIPE)
++                    self.assertIn("--uvc-stop-stdin", cmd)
+                     self.assertEqual(cmd[1:6], [f"fd:{dec}", f"fd:{enc}", "1920", "1080", "30"])
+                     self.assertIn(f"--uvc=fd:{uvc}", cmd)
+                     self.assertIn("--mode=hardware", cmd)
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -142,6 +142,7 @@
+         pub(super) full_range: bool,
+         pub(super) cpu_workers: usize,
+         pub(super) camera: Option<PathBuf>,
++        pub(super) stop_on_eof: bool,
+         pub(super) capture_limit: u64,
+         pub(super) mmap_test: Option<crate::direct::MmapTest>,
+         pub(super) shared_input: bool,
+@@ -273,7 +274,7 @@
+     }
+ 
+     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2]";
++        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin]";
+         let args: Vec<_> = std::env::args_os().skip(1).collect();
+         if args.len() == 5 && args[0] == "--probe" {
+             return probe(&args[1..]);
+@@ -324,6 +325,7 @@
+             full_range: false,
+             cpu_workers: 2,
+             camera: None,
++            stop_on_eof: false,
+             capture_limit: 0,
+             mmap_test: None,
+             shared_input: false,
+@@ -354,6 +356,11 @@
+                     return Err("duplicate MMAP test".into());
+                 }
+                 options.mmap_test = Some(crate::direct::MmapTest::parse(name)?);
++            } else if flag == "--uvc-stop-stdin" {
++                if options.stop_on_eof {
++                    return Err("duplicate stop pipe".into());
++                }
++                options.stop_on_eof = true;
+             } else if flag == "--uvc-latest" {
+                 if options.latest {
+                     return Err("duplicate latest flag".into());
+@@ -457,6 +464,17 @@
+         }
+         if !(1..=4).contains(&options.cpu_workers) {
+             return Err("cpu-workers must be between 1 and 4".into());
++        }
++
++        if options.stop_on_eof {
++            use std::os::unix::fs::FileTypeExt;
++            if options.camera.is_none()
++                || fps != 30
++                || options.capture_limit != 0
++                || !std::fs::metadata("/proc/self/fd/0")?.file_type().is_fifo()
++            {
++                return Err("stop pipe requires inherited hardware UVC 1080p30, no frame limit and a pipe on stdin".into());
++            }
+         }
+ 
+         let mailbox = Arc::new(Mailbox::default());
+@@ -531,6 +549,14 @@
+             }
+         }
+         report(&metrics, &mailbox, started.elapsed());
++        if options.stop_on_eof {
++            drop(codec);
++            // Recheck for lease failures reported during the final worker joins.
++            if !matches!(mailbox.work(false)?, Work::End) {
++                return Err("unexpected work after direct drain".into());
++            }
++            eprintln!(r#"{{"uvc_stopped":true}}"#);
++        }
+         if let Some(g) = &metrics.refresh {
+             eprintln!(
+                 "GOP {} {} {}",
+diff --git a/engine/src/parallel.rs b/engine/src/parallel.rs
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -203,7 +203,22 @@
+                 camera.cleanup_notice = Some(mailbox.clone());
+                 let mut rejected = 0;
+                 while !camera.finished() && matches!(stop.try_recv(), Err(TryRecvError::Empty)) {
++                    match camera.stop_requested() {
++                        Ok(true) => break,
++                        Ok(false) => {}
++                        Err(err) => {
++                            mailbox.finish_after_drain(err);
++                            break;
++                        }
++                    }
+                     let mut result = decoder.capture(&mut camera, &metrics);
++                    if camera.stop_on_eof {
++                        if let Ok(Some(frame)) = &mut result {
++                            if let FrameStorage::Hardware { _lease, .. } = &mut frame.storage {
++                                _lease.notify = Some(mailbox.clone());
++                            }
++                        }
++                    }
+                     if matches!(result, Ok(None)) {
+                         rejected += 1;
+                         if rejected >= MAX_CONSECUTIVE_FRAME_ERRORS {
+diff --git a/engine/src/mailbox.rs b/engine/src/mailbox.rs
+--- a/engine/src/mailbox.rs
++++ b/engine/src/mailbox.rs
+@@ -9,6 +9,7 @@
+     encoder_ready: bool,
+     closed: bool,
+     failure: Option<io::Error>,
++    drain_error: Option<io::Error>,
+     dropped: u64,
+ }
+ 
+@@ -43,6 +44,15 @@
+         self.changed.notify_one();
+     }
+ 
++    // Called only by the managed camera producer once it has stopped submitting.
++    // Leave already decoded frames available to the encoder until all leases return.
++    pub fn finish_after_drain(&self, error: io::Error) {
++        let mut state = self.state.lock().unwrap();
++        state.closed = true;
++        state.drain_error.get_or_insert(error);
++        self.changed.notify_one();
++    }
++
+     pub fn output_ready(&self) {
+         let mut state = self.state.lock().unwrap();
+         state.encoder_ready = true;
+@@ -62,6 +72,9 @@
+                 return Ok(Work::Input(frame));
+             }
+             if state.closed && !pending_outputs {
++                if let Some(error) = state.drain_error.take() {
++                    return Err(error);
++                }
+                 return Ok(Work::End);
+             }
+             state = self.changed.wait(state).unwrap();
+@@ -76,6 +89,16 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++
++    #[test]
++    fn camera_error_is_preserved_through_drain_and_normal_finish() {
++        let frames = Mailbox::default();
++        frames.output_ready();
++        frames.finish_after_drain(io::Error::other("stop failed"));
++        frames.finish(None);
++        assert!(matches!(frames.work(true), Ok(Work::Output)));
++        assert!(matches!(frames.work(false), Err(e) if e.to_string() == "stop failed"));
++    }
+ 
+     #[test]
+     fn prioritizes_completed_output_and_keeps_only_the_latest_capture() {
+diff --git a/engine/src/direct.rs b/engine/src/direct.rs
+--- a/engine/src/direct.rs
++++ b/engine/src/direct.rs
+@@ -89,6 +89,7 @@
+     skipped: u64,
+     pending: Option<(i64, usize, u32)>,
+     shared: Option<Pool>,
++    pub(super) stop_on_eof: bool,
+     mmap_test: Option<MmapTest>,
+     pub(super) cleanup_notice: Option<std::sync::Arc<crate::mailbox::Mailbox>>,
+     deferred: bool,
+@@ -179,8 +180,10 @@
+                 MemoryConsistency::empty(),
+             )
+             .map_err(error)?;
++            if options.mmap_test.is_some() || options.stop_on_eof {
++                cleanup.0 = Some(&file);
++            }
+             if options.mmap_test.is_some() {
+-                cleanup.0 = Some(&file);
+                 if n != requested as usize {
+                     return Err(error("MMAP test buffer count mismatch"));
+                 }
+@@ -198,6 +201,7 @@
+         cleanup.0 = None;
+         drop(cleanup);
+         Ok(Self {
++            stop_on_eof: options.stop_on_eof,
+             mmap_test: options.mmap_test,
+             cleanup_notice: None,
+             deferred: matches!(options.mmap_test, Some(MmapTest::Defer2 | MmapTest::Defer3)),
+@@ -275,6 +279,32 @@
+         self.limit != 0 && self.count >= self.limit
+     }
+ 
++    // The controller never writes data. Only a clean hangup requests a drain.
++    pub(super) fn stop_requested(&self) -> std::io::Result<bool> {
++        if !self.stop_on_eof {
++            return Ok(false);
++        }
++        let mut pipe = libc::pollfd {
++            fd: libc::STDIN_FILENO,
++            events: libc::POLLIN,
++            revents: 0,
++        };
++        loop {
++            // SAFETY: one initialized descriptor lives for the whole poll call.
++            match unsafe { libc::poll(&mut pipe, 1, 0) } {
++                0 => return Ok(false),
++                1 if pipe.revents == libc::POLLHUP => return Ok(true),
++                -1 => {
++                    let err = std::io::Error::last_os_error();
++                    if err.kind() != std::io::ErrorKind::Interrupted {
++                        return Err(err);
++                    }
++                }
++                _ => return Err(std::io::Error::other("invalid stop pipe event")),
++            }
++        }
++    }
++
+     fn memory(&self) -> MemoryType {
+         if self.shared.is_some() {
+             MemoryType::DmaBuf
+@@ -577,11 +607,18 @@
+                 u8::from(self.deferred),
+                 self.replaced_bytes
+             );
++        }
++        if self.mmap_test.is_some() || self.stop_on_eof {
+             self.maps.clear();
+             let released = release_maps(&self.file);
+-            if !stopped || !released {
++            if !stopped || !released || (self.stop_on_eof && self.submitted != self.returned) {
+                 if let Some(mailbox) = &self.cleanup_notice {
+-                    mailbox.finish(Some(std::io::Error::other("UVC MMAP cleanup failed")));
++                    let err = std::io::Error::other("UVC MMAP cleanup failed");
++                    if self.stop_on_eof {
++                        mailbox.finish_after_drain(err);
++                    } else {
++                        mailbox.finish(Some(err));
++                    }
+                 }
+             }
+         }
