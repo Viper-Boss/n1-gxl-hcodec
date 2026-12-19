@@ -138,6 +138,29 @@ Relative to four held slots with polling, reserving one slot saved 25.13 ms per 
 
 An initial run stopped on incomplete recycle pairing and restored the original driver. Bounding each match by the next dequeue of that slot excluded ambiguous teardown returns. The complete rerun took 26.32 seconds. The stock decoder was restored, the temporary encoder unloaded, and probes and staging files removed. OneKVM 0.2.9 passed its health check with the same container ID, start time and restart count. Both changes are published as candidates.
 
+### Live 1080p60 capture comparison · 2026-12-19
+
+**Neither candidate produced a consistent frame-rate gain under live capture.** The Phicomm N1 read 1920×1080 MJPEG 4:2:2 directly from USB device `345f:2109`. Hardware decoding averaged 59.91 fps in and 31.14 fps out. Hybrid decoding averaged 59.86 fps in and 41.66 fps out. The 16 phases received 4,800 frames and produced 2,922 H.264 frames. UVC sequence gaps, invalid frames and encoder errors were all zero. Input counts measure delivered frames. Image uniqueness was not tested.
+
+| Decode | Candidate | MJPEG kB/frame | H.264 fps | Latency P50 / P95 (ms) | Process CPU | Host CPU | Transcode drops |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hardware | Baseline | 301.9 | 32.55 | 71.28 / 83.82 | 29.15% | 23.41% | 45.83% |
+| Hardware | Reserve only | 347.2 | 30.26 | 74.93 / 87.13 | 33.52% | 21.13% | 49.67% |
+| Hardware | Wake only | 338.4 | 30.61 | 77.18 / 84.13 | 33.71% | 22.28% | 49.00% |
+| Hardware | Both | 327.7 | 31.13 | 77.49 / 83.74 | 33.06% | 20.80% | 48.17% |
+| Hybrid | Baseline | 342.3 | 41.87 | 90.48 / 104.21 | 112.34% | 35.05% | 29.83% |
+| Hybrid | Reserve only | 347.7 | 42.01 | 89.27 / 104.95 | 111.71% | 34.81% | 29.50% |
+| Hybrid | Wake only | 335.5 | 41.09 | 91.04 / 104.36 | 109.40% | 33.57% | 31.00% |
+| Hybrid | Both | 327.4 | 41.68 | 89.28 / 103.77 | 109.71% | 32.47% | 30.00% |
+
+**Input complexity matters.** The first hardware baseline averaged 257.2 kB per JPEG and 34.69 fps out. Its second pass averaged 346.5 kB and 30.40 fps. Mean input sizes across all eight reverse-order phases were closer, at 343.7–348.5 kB per frame. In that pass, hardware baseline → both gave 30.40 → 30.32 fps, 74.96 → 82.09 ms P50 and 152 → 151 packets. Hybrid gave 41.65 → 42.09 fps, 90.83 → 88.60 ms and 209 → 213 packets. Short samples with changing content limit attribution of small differences to either patch.
+
+**Where frames dropped.** The maximum number of outstanding userspace surfaces sampled before a hardware decode was three. All reservation phases reported zero `reserve_drops`. The full ring forced in the preceding experiment was absent at these sample points. All 1,156 hardware-mode losses occurred at scheduling. VDEC averaged 32.34 ms and HCODEC averaged 14.61 ms. In hybrid mode, VDEC decoded 1,160 frames and two CPU workers decoded 1,230. The pipeline emitted 1,678. Of the 722 losses, five were at scheduling, five at decode and 712 at the ready queue where a newer frame superseded a pending one or a late timestamp was discarded. Hybrid HCODEC averaged 24.03 ms per frame, close to the output interval at 41.66 fps. Encoder wait, completion order across decoders and ready-frame replacement are the next useful measurements.
+
+**Method.** The same candidate module and engine independently toggled [slot reservation](vdec-reserve-one.patch) and [immediate wakeup](vdec-recycle-wake.patch) under natural load. Both were off for baseline. Each combination in each mode ran for 300 input frames in forward order and another 300 in reverse, including startup and drain. HCODEC used a 60 fps setting, requested 3 Mbps, GOP 60 and DMA import reuse. Rates pool first-to-last completion intervals across passes. Latency spans UVC dequeue to availability of the corresponding H.264 packet at the engine. Each percentile averages the two phase percentiles. Process CPU sums capture and engine user and kernel time divided by elapsed time, with 100% representing one core. Host CPU uses four-core /proc/stat totals including other services, counting I/O wait as idle. Transcode drop rate is one minus encoded frames divided by valid captured frames.
+
+**Reproduction and restoration.** Run `python3 summarize_live.py vdec-live60.jsonl` from the [live diagnostic archive](vdec-live60-source.tar.gz) on the [16 phase records](vdec-live60.jsonl). Extract the [service sources](n1-codec-source.tar.gz), [preceding benchmark overlay](vdec-wake-bench-source.tar.gz) and live overlay in that order. Follow the preceding module and engine build procedure. Build capture with `aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -static -o uvc-pipe uvc-pipe.c`. This diagnostic engine emits only timestamps, sizes and keyframe flags on its output pipe. The isolated run held the hardware lock for the test and completed in 87.94 seconds. Video stayed in memory on the N1. The runner restored 1080p30 and the stock decoder, and unloaded the temporary encoder. Staging files were removed. OneKVM 0.2.9 passed its health check with matching container identity, start time and restart count. Measurements end at local H.264 output.
+
 ### HCODEC isolation experiment · 2026-12-12
 
 On the same N1, the already verified driver lease was used for a 17.6-second synthetic test, without opening the USB capture device or streaming any video. Two deliberately complex, alternating 1080p JPEGs were predecoded once into I420 DMA-BUFs. At each encoder rate setting (30 and 60 fps, requested 3 Mbps, GOP 30), 64 frames were measured in each phase after four warm-up frames, using the same encoder instance. In the middle phase a separate VDEC context continuously decoded the same fixtures.
