@@ -2,6 +2,8 @@
 
 [中文](UVC-LATEST.zh-CN.md) · [Engine patch](uvc-latest.patch) · [Test sources](uvc-latest-tests.tar.gz) · [Per-frame data](uvc-latest-stress.json) · [Picture order checks](UVC-PIXEL-ORDER.md)
 
+[Next stage: on-demand H.264 fragmentation for WebRTC](RTP-STREAM.md)
+
 **Offline candidate, off by default.** Interactive viewers may prefer a fresher picture when the encoder falls behind. This option skips more intermediate pictures to reduce queueing. Leave it off if continuity matters more. The original path can also skip pictures under pressure. No changes were deployed to the N1, OneKVM, the 3390 console, kernel or firmware.
 
 ![Emulated queue wait P95, pictures encoded out of 72 and peak surfaces held for each load.](uvc-latest.svg)

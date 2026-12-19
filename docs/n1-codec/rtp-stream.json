@@ -1,0 +1,420 @@
+{
+  "synthetic": true,
+  "n1_hardware": false,
+  "sender": "WSL x86_64 release dry run",
+  "order": [
+    "original",
+    "stream"
+  ],
+  "heap": [
+    "calls",
+    "requested_bytes",
+    "peak_live_bytes"
+  ],
+  "trials": 12,
+  "repeats": 80,
+  "runs": {
+    "60": {
+      "nal_units": 77,
+      "source": {
+        "frames": 72,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          61
+        ],
+        "h264_bytes": 220626,
+        "h264_sha256": "563b4a6220246c05357008fe2c0311dc7b851b78f6b8cf0f9132fd735f1094a1"
+      },
+      "received": {
+        "frames": 72,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          61
+        ],
+        "h264_bytes": 220629,
+        "h264_sha256": "e785de35163eca8ac95da4163b22d3246a5502a697e05ec605465e8b4fdaff1f"
+      },
+      "loopback": {
+        "frames": 72,
+        "fu_a_packets": 232,
+        "loopback_only": true,
+        "packets": 239,
+        "payload_bytes": 220727,
+        "queue_drops": 0,
+        "rtp_gaps": 0,
+        "stap_a_packets": 2,
+        "timestamp_errors": 0
+      },
+      "replay": {
+        "case": "replay",
+        "frames": 72,
+        "heap": [
+          [
+            386,
+            260952,
+            57518
+          ],
+          [
+            246,
+            219064,
+            1150
+          ]
+        ],
+        "lazy": 68,
+        "packets": 239,
+        "paired_ns": [
+          [
+            104691,
+            27839
+          ],
+          [
+            107449,
+            29396
+          ],
+          [
+            108108,
+            26993
+          ],
+          [
+            102930,
+            26588
+          ],
+          [
+            103506,
+            26726
+          ],
+          [
+            102897,
+            26409
+          ],
+          [
+            102136,
+            28008
+          ],
+          [
+            104778,
+            27046
+          ],
+          [
+            105022,
+            26587
+          ],
+          [
+            108019,
+            26566
+          ],
+          [
+            102805,
+            26716
+          ],
+          [
+            106353,
+            26401
+          ]
+        ],
+        "median_ns": [
+          104734.5,
+          26721.0
+        ]
+      },
+      "single_64k": {
+        "case": "single_64k",
+        "frames": 1,
+        "heap": [
+          [
+            64,
+            76115,
+            74195
+          ],
+          [
+            58,
+            65651,
+            1150
+          ]
+        ],
+        "lazy": 1,
+        "packets": 58,
+        "paired_ns": [
+          [
+            16297,
+            5491
+          ],
+          [
+            16019,
+            5234
+          ],
+          [
+            16584,
+            5320
+          ],
+          [
+            16738,
+            5277
+          ],
+          [
+            16172,
+            5275
+          ],
+          [
+            16309,
+            5406
+          ],
+          [
+            16153,
+            5294
+          ],
+          [
+            16050,
+            5379
+          ],
+          [
+            16148,
+            5414
+          ],
+          [
+            16187,
+            5236
+          ],
+          [
+            16087,
+            5351
+          ],
+          [
+            16202,
+            5691
+          ]
+        ],
+        "median_ns": [
+          16179.5,
+          5335.5
+        ]
+      }
+    },
+    "30": {
+      "nal_units": 79,
+      "source": {
+        "frames": 72,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          31,
+          61
+        ],
+        "h264_bytes": 280170,
+        "h264_sha256": "e568230c107112015878822213d765ac7673b7ae1a88ce94af2fc861a567c9f0"
+      },
+      "received": {
+        "frames": 72,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          31,
+          61
+        ],
+        "h264_bytes": 280174,
+        "h264_sha256": "d9f03e39fe9e05ee2bcd753a0c93f9a270512c26e1070056c542e71bf442339c"
+      },
+      "loopback": {
+        "frames": 72,
+        "fu_a_packets": 253,
+        "loopback_only": true,
+        "packets": 288,
+        "payload_bytes": 280338,
+        "queue_drops": 0,
+        "rtp_gaps": 0,
+        "stap_a_packets": 3,
+        "timestamp_errors": 0
+      },
+      "replay": {
+        "case": "replay",
+        "frames": 72,
+        "heap": [
+          [
+            414,
+            312512,
+            80603
+          ],
+          [
+            324,
+            267616,
+            1150
+          ]
+        ],
+        "lazy": 41,
+        "packets": 288,
+        "paired_ns": [
+          [
+            157033,
+            38876
+          ],
+          [
+            159738,
+            38720
+          ],
+          [
+            152700,
+            39154
+          ],
+          [
+            150448,
+            40171
+          ],
+          [
+            150359,
+            38690
+          ],
+          [
+            153141,
+            39839
+          ],
+          [
+            151950,
+            38696
+          ],
+          [
+            151449,
+            38845
+          ],
+          [
+            149281,
+            38864
+          ],
+          [
+            152947,
+            39100
+          ],
+          [
+            151729,
+            38459
+          ],
+          [
+            153360,
+            38806
+          ]
+        ],
+        "median_ns": [
+          152325.0,
+          38854.5
+        ]
+      },
+      "single_64k": {
+        "case": "single_64k",
+        "frames": 1,
+        "heap": [
+          [
+            64,
+            76115,
+            74195
+          ],
+          [
+            58,
+            65651,
+            1150
+          ]
+        ],
+        "lazy": 1,
+        "packets": 58,
+        "paired_ns": [
+          [
+            15981,
+            5797
+          ],
+          [
+            15796,
+            5552
+          ],
+          [
+            15772,
+            5745
+          ],
+          [
+            15802,
+            5532
+          ],
+          [
+            15843,
+            5629
+          ],
+          [
+            15901,
+            5639
+          ],
+          [
+            16107,
+            5670
+          ],
+          [
+            15728,
+            5631
+          ],
+          [
+            15910,
+            5627
+          ],
+          [
+            16017,
+            5274
+          ],
+          [
+            15786,
+            5204
+          ],
+          [
+            16120,
+            5099
+          ]
+        ],
+        "median_ns": [
+          15872.0,
+          5628.0
+        ]
+      }
+    }
+  },
+  "sha256": {
+    "rtp-stream.patch": "b5c5923717b3e0894b2334fed0c2fb69e962c78e939dc3c0ba50c36b2cf83d2f",
+    "rtp-stream-tests.tar.gz": "75d2bb629b322c6c6ffbdb199b8e1c5223b2cb398a5728ac72ac96a44c673284",
+    "uvc-pixel-order-tests.tar.gz": "79c7e44ff5d6037a321c03040de166e83799c7134e237b54394c3e80adc9aceb",
+    "uvc-latest-tests.tar.gz": "274e5286f4bee40517c8efe4bf6a06336bc72876d3014e3ebb700c4626dc250e"
+  },
+  "build": {
+    "rtp-stream": {
+      "native": 22,
+      "arm64_qemu": 22,
+      "loopback": 1,
+      "arm64_build_id": "12ca4fc0a8c5443993d9e316d50a95cfce1aa503"
+    },
+    "webrtc-output": {
+      "native": 18,
+      "arm64_qemu": 18,
+      "loopback": 1,
+      "arm64_build_id": "d774abde451808a8c4c977fb77bc93a7b0e2d091"
+    }
+  }
+}

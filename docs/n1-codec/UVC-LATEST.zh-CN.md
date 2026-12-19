@@ -2,6 +2,8 @@
 
 [English](UVC-LATEST.md) · [候选补丁](uvc-latest.patch) · [测试源码](uvc-latest-tests.tar.gz) · [逐帧记录](uvc-latest-stress.json) · [画面顺序验证](UVC-PIXEL-ORDER.zh-CN.md)
 
+[下一段链路 · H.264 到 WebRTC 的按需分包](RTP-STREAM.zh-CN.md)
+
 **仅离线验证，默认关闭。** 在互动操作中，如果编码器已经落后，优先显示最新画面可以减少等待。代价是跳过一部分中间帧。如果更看重保留中间画面，请保持关闭。原路径在拥塞时也会跳帧。该补丁没有上机，没有更改 OneKVM、3390 控制台、内核或固件。
 
 ![软件模拟对照。每组输入 72 帧，分别显示编码前等待 P95、输出帧数和峰值占用槽数。](uvc-latest.svg)
