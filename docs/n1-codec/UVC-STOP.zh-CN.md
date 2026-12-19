@@ -2,6 +2,8 @@
 
 [English](UVC-STOP.md) · [控制台与界面图](UVC-CONSOLE.zh-CN.md) · [候选补丁](uvc-stop.patch) · [离线测试源码](uvc-stop-tests.tar.gz) · [本次数据](uvc-stop.json)
 
+[后续候选 · 独立控制台限时共享输入与对照数据](UVC-BRIDGE.zh-CN.md)
+
 **离线候选，未部署。** 本轮验证了 3390 独立控制台和 Rust 引擎之间的停止流程。没有连接 N1、读采集卡、加载驱动或改动 OneKVM。直采开关默认关闭，仍限手动选择硬件档、独占 1920×1080 MJPEG 30 fps。常规输入继续使用 OneKVM 的 MJPEG 流。
 
 ## 数据怎么走

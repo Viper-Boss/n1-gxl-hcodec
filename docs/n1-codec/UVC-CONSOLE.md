@@ -2,6 +2,8 @@
 
 [中文](UVC-CONSOLE.zh-CN.md) · [Console patch](uvc-direct-console.patch) · [Engine patch](uvc-direct.patch) · [Earlier live capture](UVC-DIRECT.md)
 
+[New candidate: timed shared input in the independent console](UVC-BRIDGE.md)
+
 [Follow-up: controlled shutdown and offline WebRTC integration](UVC-STOP.md)
 
 **Tested locally. Deployment and integrated N1 testing are pending.** This candidate adds an input switch to the three existing decode modes. OneKVM MJPEG remains the default. The earlier Chrome result of 29.99 fps was a short standalone engine test. Console performance, memory use and restoration still need device verification.

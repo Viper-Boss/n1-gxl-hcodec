@@ -2,6 +2,8 @@
 
 [English](UVC-SHARED.md) · [候选补丁](uvc-shared-input.patch) · [离线测试与日志](uvc-shared-tests.tar.gz) · [内存预算与历史数据](uvc-shared-budget.json)
 
+[后续候选 · 独立控制台限时共享输入与对照数据](UVC-BRIDGE.zh-CN.md)
+
 [MMAP 对照 · 在 VDEC 提交前只复制选中的 JPEG](UVC-DEFER.zh-CN.md)
 
 **[VDEC 提前提交一帧](UVC-AHEAD.zh-CN.md)** · 默认关闭的独立实验，含离线队列测试和延迟推演。

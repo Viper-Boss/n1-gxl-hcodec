@@ -2,6 +2,8 @@
 
 [中文](UVC-SHARED.zh-CN.md) · [Candidate patch](uvc-shared-input.patch) · [Offline tests and results](uvc-shared-tests.tar.gz) · [Memory model and historical measurements](uvc-shared-budget.json)
 
+[New candidate: timed shared input in the independent console](UVC-BRIDGE.md)
+
 [MMAP alternative: defer copying until VDEC submission](UVC-DEFER.md)
 
 **[One-frame lookahead for VDEC](UVC-AHEAD.md)** · Optional engine experiment with a queueing model and offline tests.

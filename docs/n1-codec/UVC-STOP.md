@@ -2,6 +2,8 @@
 
 [中文](UVC-STOP.zh-CN.md) · [Console and screenshots](UVC-CONSOLE.md) · [Candidate patch](uvc-stop.patch) · [Offline test sources](uvc-stop-tests.tar.gz) · [Run data](uvc-stop.json)
 
+[New candidate: timed shared input in the independent console](UVC-BRIDGE.md)
+
 **Offline candidate, pending deployment.** This tests the shutdown path between the independent console on port 3390 and the Rust engine. No N1 connection, camera access, driver operations or OneKVM changes occurred. Direct capture stays off by default. It requires manual selection of hardware mode and exclusive access to 1920×1080 MJPEG at 30 fps. OneKVM MJPEG remains the usual input.
 
 ## Data path

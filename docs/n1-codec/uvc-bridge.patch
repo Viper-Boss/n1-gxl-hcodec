@@ -1,0 +1,640 @@
+diff --git a/control.py b/control.py
+--- a/control.py
++++ b/control.py
+@@ -27,7 +27,7 @@
+ ROOT = Path(__file__).resolve().parent
+ MAX_SIGNAL = 65536
+ LEASE_PATH = "/run/n1-codec-hardware.sock"
+-REQUESTS = {"uvc": (b"U", (3, 0, 1)), "hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
++REQUESTS = {"shared": (b"D", (3, 0, 1)), "uvc": (b"U", (3, 0, 1)), "hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
+ STATIC = {
+     "/": ("index.html", "text/html; charset=utf-8"),
+     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+@@ -91,6 +91,12 @@
+         self.session = None
+         self.direct_enabled = bool(args.enable_engine and getattr(args, "on_demand", False)
+                                    and getattr(args, "direct_uvc", False))
++        seconds = getattr(args, "shared_trial_seconds", 0)
++        if seconds and (not self.direct_enabled or type(seconds) is not int or not 5 <= seconds <= 90):
++            raise ValueError("shared trial requires direct mode and 5..90 seconds")
++        self.shared_seconds = seconds
++        self.shared = False
++        self.jpeg_input = {}
+         self.direct = False
+         self.last_encoded = 0
+         self.encoded_count = 0
+@@ -127,6 +133,8 @@
+                 "capture": {"width": self.args.width, "height": self.args.height, "fps": self.args.fps},
+                 "active_capture": self.active_capture,
+                 "direct_enabled": self.direct_enabled, "direct_active": self.direct,
++                "shared_trial_seconds": self.shared_seconds, "shared_active": self.shared,
++                "jpeg_input": self.jpeg_input,
+                 "startup_skipped": self.startup_skipped,
+                 "cpu_workers": self.args.workers,
+             }
+@@ -136,7 +144,9 @@
+             direct = self.direct
+         return capture_source_info(self.args.one_kvm_port, session, direct=direct)
+ 
+-    def start(self, mode, session, direct=False):
++    def start(self, mode, session, direct=False, shared=False):
++        if shared and (not direct or not self.shared_seconds):
++            return 409, "共享缓冲试验需要启用限时测试与采集卡直连。"
+         if direct and (not self.direct_enabled or mode != "hardware"):
+             return 409, "直采仅在启用独立硬件服务的硬件解码档可用。"
+         with self.lock:
+@@ -158,6 +168,8 @@
+                 return 409, "已有转码任务。请先停止该任务，再切换模式。"
+             self.session = session
+             self.direct = direct
++            self.shared = shared
++            self.jpeg_input = {}
+             self.direct_stopped = False
+             self.last_encoded = self.encoded_count = 0
+             self.startup_skipped = None
+@@ -168,7 +180,7 @@
+             self.metrics = {}
+             self.transport = {}
+             self.stop_requested = False
+-        threading.Thread(target=self._run, args=(session, mode, direct), daemon=True).start()
++        threading.Thread(target=self._run, args=(session, mode, direct, shared), daemon=True).start()
+         return 202, "正在连接采集源。"
+ 
+     def seen(self, session):
+@@ -244,7 +256,16 @@
+                 recheck = monotonic() + 15
+         raise SourceError("直采已退出，请检查输入信号、帧率和硬件状态。")
+ 
+-    def _run(self, session, mode, direct=False):
++    def _expire_shared(self, child):
++        # A late callback must never stop a subsequent run.
++        with self.lock:
++            if self.process is child and self.shared and child.poll() is None:
++                self.stop_requested = True
++                self.state = "stopping"
++                child.stdin.close()
++
++    def _run(self, session, mode, direct=False, shared=False):
++        timer = None
+         args = self.args
+         process = None
+         readers = []
+@@ -285,10 +306,13 @@
+                             if self.stop_requested:
+                                 return
+                         peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+-                        handles = acquire(peer, "uvc" if direct else mode, nodes)
++                        request = "shared" if shared else "uvc" if direct else mode
++                        handles = acquire(peer, request, nodes)
+                         acquired = True
+                     inputs = ([f"--uvc={nodes[3]}", "--uvc-stop-stdin"] if direct else
+                               [f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}"])
++                    if shared:
++                        inputs.extend(["--uvc-shared", "--capture-limit=3600"])
+                     command = [str(args.engine), *nodes[:2], str(point["width"]),
+                                str(point["height"]), str(point["fps"]), str(args.kbps), f"--mode={mode}",
+                                *inputs,
+@@ -301,6 +325,10 @@
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             pass_fds=tuple(handles)
+                         )
++                    if shared:
++                        timer = threading.Timer(self.shared_seconds, self._expire_shared, (process,))
++                        timer.daemon = True
++                        timer.start()
+                     for fd in handles:
+                         os.close(fd)
+                     handles.clear()
+@@ -322,6 +350,9 @@
+                 with self.lock:
+                     if self.stop_requested:
+                         return
++                    if shared and (self.jpeg_input.get("jpeg_shared") is not True
++                                   or self.jpeg_input.get("jpeg_copied") != 0):
++                        raise SourceError("未确认 DMA-BUF 共享输入，已停止。")
+                     self.startup_skipped = skipped
+                     self.transport_path = path
+                     self.active_capture = point
+@@ -339,6 +370,8 @@
+         except (OSError, HTTPException, subprocess.TimeoutExpired):
+             error = "独立转码连接已关闭。请检查采集源、硬件节点和进程权限。"
+         finally:
++            if timer:
++                timer.cancel()
+             if process:
+                 if direct and process.poll() is None:
+                     # One private pipe per child. Closing the writer requests a frame-boundary stop.
+@@ -382,6 +415,8 @@
+                 self.usage = {}
+                 self.process_sample = None
+                 self.direct = False
++                self.shared = False
++                self.jpeg_input = {}
+                 self.active_capture = None
+                 self.startup_skipped = None
+                 self.transport_path = None
+@@ -405,6 +440,12 @@
+                 if current == {"uvc_stopped": True} and current["uvc_stopped"] is True:
+                     with self.lock:
+                         self.direct_stopped = True
++                elif isinstance(current, dict) and type(current.get("jpeg_shared")) is bool:
++                    keys = ("jpeg_copied", "jpeg_submitted", "jpeg_returns", "jpeg_gaps")
++                    if all(type(current.get(k)) is int and current[k] >= 0 for k in keys):
++                        with self.lock:
++                            if self.direct:
++                                self.jpeg_input = {k: current[k] for k in (*keys, "jpeg_shared")}
+                 elif "rtp_sample_ms" in current:
+                     rates = transport_rates(last_transport_sample, current) if last_transport_sample else {}
+                     last_transport_sample = current
+@@ -494,17 +535,25 @@
+             status, response = self.server.engine.offer(session, offer)
+             return self._json(status, response)
+         if self.path == "/api/stop":
++            # Consume the small JSON body before closing the HTTP/1.0 connection.
++            # Unread request bytes can reset the socket before the client reads the reply.
++            try:
++                if self.headers.get("Content-Length", "0") != "0" and self._read_json(64) != {}:
++                    raise ValueError
++            except (ValueError, TypeError, OSError):
++                return self._json(400, {"message": "停止请求格式错误。"})
+             status, message = self.server.engine.stop(session)
+         else:
+             try:
+                 request = self._read_json(64)
+                 mode = request["mode"]
+                 direct = request.get("direct", False)
+-                if mode not in MODES or type(direct) is not bool:
++                shared = request.get("shared", False)
++                if mode not in MODES or type(direct) is not bool or type(shared) is not bool:
+                     raise ValueError
+             except (ValueError, KeyError, TypeError, OSError):
+                 return self._json(400, {"message": "请选择有效的解码模式。"})
+-            status, message = self.server.engine.start(mode, session, direct)
++            status, message = self.server.engine.start(mode, session, direct, shared)
+         self._json(status, {"message": message})
+ 
+     def _read_json(self, max_length):
+@@ -555,6 +604,8 @@
+     cli.add_argument("--one-kvm-port", type=int, default=3389)
+     cli.add_argument("--enable-engine", action="store_true")
+     cli.add_argument("--on-demand", action="store_true")
++    cli.add_argument("--shared-trial-seconds", type=int, default=0,
++                     help="Expose a manual DMA-BUF direct trial for 5..90 seconds (default off)")
+     cli.add_argument("--direct-uvc", action="store_true", help="Offer exclusive 1080p30 hardware capture")
+     cli.add_argument("--engine", type=Path, default=ROOT / "n1-codec-engine-arm64")
+     cli.add_argument("--decoder", default="/dev/video0")
+@@ -568,6 +619,8 @@
+     args = cli.parse_args()
+     if args.direct_uvc and not (args.enable_engine and args.on_demand):
+         cli.error("--direct-uvc requires --enable-engine --on-demand")
++    if args.shared_trial_seconds and (not args.direct_uvc or not 5 <= args.shared_trial_seconds <= 90):
++        cli.error("--shared-trial-seconds requires --direct-uvc and 5..90 seconds")
+     if args.on_demand and not handshake():
+         raise SystemExit("Local codec broker unavailable")
+     with ControlServer((args.bind, args.port), Handler, args.allow_cidr) as http:
+diff --git a/hardware.py b/hardware.py
+--- a/hardware.py
++++ b/hardware.py
+@@ -16,7 +16,7 @@
+ PARAMS = RELEASE / "encoder.parameters"
+ D, E, H = "/dev/video0", "/dev/video3", "/dev/dma_heap/linux,cma"
+ UVC = "/dev/video1"
+-NODES = {b"U": (D, E), b"H": (D, E), b"S": (E, H), b"M": (D, E, H)}
++NODES = {b"D": (D, E), b"U": (D, E), b"H": (D, E), b"S": (E, H), b"M": (D, E, H)}
+ HASHES = {
+     DEC: "736a83bf918f053efdfafe58e86b4798093f7314a4e9013486bf3af2bb54b4c2",
+     ENC: "f7bfb85aec40bb744b5c74101a4dc541f1605fa2baa4dec1f048edef522b442c",
+@@ -76,7 +76,7 @@
+     raise RuntimeError("codec still busy")
+ 
+ 
+-def reserve_camera():
++def reserve_camera(shared=False):
+     # Fixed aarch64 Linux UAPI. No VIDIOC_S_FMT, S_PARM or STREAMON here.
+     check = subprocess.run(["fuser", UVC, "/dev/video2"], capture_output=True, timeout=3)
+     require(check.returncode == 1 and not check.stderr and not check.stdout, "camera busy or unknown")
+@@ -97,9 +97,16 @@
+         fcntl.ioctl(fd, 0xc0cc5615, parm)  # VIDIOC_G_PARM
+         num, den = struct.unpack_from("II", parm, 12)
+         require(num > 0 and den == 30 * num, "requires 30 fps")
+-        request = bytearray(struct.pack("5I", 2, 1, 1, 0, 0))
++        if shared:
++            size = struct.unpack_from("I", fmt, 28)[0]
++            require(0 < size <= 4 << 20, "unsupported MJPEG size")
++        # Reserve in the same memory mode the engine will use. Do not switch
++        # ownership or release the queue between this check and FD transfer.
++        request = bytearray(struct.pack("5I", 2, 1, 4 if shared else 1, 0, 0))
+         fcntl.ioctl(fd, 0xc0145608, request)  # VIDIOC_REQBUFS, VIDEO_CAPTURE, MMAP
+-        require(2 <= struct.unpack_from("I", request)[0] <= 4, "unexpected camera buffers")
++        count, kind, memory = struct.unpack_from("III", request)
++        require(kind == 1 and memory == (4 if shared else 1), "wrong camera queue")
++        require(count == 2 if shared else 2 <= count <= 4, "unexpected camera buffers")
+         return fd
+     except BaseException:
+         os.close(fd)
+@@ -112,9 +119,9 @@
+     decoder = encoder = removed = False
+     handles = []
+     try:
+-        if mode == b"U":
++        if mode in (b"U", b"D"):
+             try:
+-                handles.append(reserve_camera())
++                handles.append(reserve_camera(shared=mode == b"D"))
+             except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                 peer.sendall(b"B")
+                 return
+diff --git a/test_direct.py b/test_direct.py
+--- a/test_direct.py
++++ b/test_direct.py
+@@ -19,11 +19,11 @@
+ from mjpeg_source import SourceAuthError, SourceError, capture_source_info
+ 
+ 
+-def engine():
++def engine(seconds=0):
+     return control.EngineRun(SimpleNamespace(
+         enable_engine=True, on_demand=True, direct_uvc=True, width=1920, height=1080,
+         fps=60, workers=2, one_kvm_port=1, decoder="d", encoder="e", heap="h",
+-        engine="dummy", kbps=3000))
++        engine="dummy", kbps=3000, shared_trial_seconds=seconds))
+ 
+ 
+ class GateTests(unittest.TestCase):
+@@ -55,16 +55,39 @@
+             self.assertEqual(e.start("hardware", "owner", True)[0], 409)
+             self.assertIsNone(e.session)
+ 
++    def test_trial_gate(self):
++        with patch("control.capture_source_info") as source:
++            self.assertEqual(engine().start("hardware", "x", True, True)[0], 409)
++            for seconds in (4, 91, -1, 6.5):
++                with self.assertRaises(ValueError):
++                    engine(seconds)
++            for mode, direct in (("hardware", False), ("software", True), ("hybrid", True)):
++                self.assertEqual(engine(90).start(mode, "x", direct, True)[0], 409)
++            source.assert_not_called()
++
++    def test_timer_cannot_stop_next_run(self):
++        e = engine(5)
++        e.shared = True
++        child = Mock()
++        child.poll.return_value = None
++        e.process = child
++        e._expire_shared(Mock())
++        self.assertFalse(e.stop_requested)
++        child.stdin.close.assert_not_called()
++        e._expire_shared(child)
++        self.assertTrue(e.stop_requested)
++        child.stdin.close.assert_called_once_with()
++
+     def test_http_gate(self):
+         with control.ControlServer(("127.0.0.1", 0), control.Handler) as server:
+             server.origin = f"http://127.0.0.1:{server.server_port}"
+             server.engine = engine()
+             t = threading.Thread(target=server.serve_forever, daemon=True)
+             t.start()
+-            def send(flag, origin=server.origin, cookie="one_kvm_session=demo"):
++            def send(flag, origin=server.origin, cookie="one_kvm_session=demo", shared=False):
+                 conn = HTTPConnection("127.0.0.1", server.server_port, timeout=2)
+                 try:
+-                    conn.request("POST", "/api/start", json.dumps(dict(mode="hardware", direct=flag)),
++                    conn.request("POST", "/api/start", json.dumps(dict(mode="hardware", direct=flag, shared=shared)),
+                                  headers={"Content-Type": "application/json", "Origin": origin, "Cookie": cookie})
+                     return conn.getresponse().status
+                 finally:
+@@ -75,9 +98,24 @@
+                     self.assertEqual(send(True, cookie=""), 401)
+                     self.assertEqual(send(1), 400)
+                     self.assertEqual(send("true"), 400)
++                    self.assertEqual(send(True, shared=1), 400)
+                     launch.assert_not_called()
+                     self.assertEqual(send(True), 202)
+-                    launch.assert_called_once_with("hardware", "demo", True)
++                    launch.assert_called_once_with("hardware", "demo", True, False)
++                    self.assertEqual(send(True, shared=True), 202)
++                    launch.assert_called_with("hardware", "demo", True, True)
++                with patch.object(server.engine, "stop", return_value=(202, "test")) as stop:
++                    for body, code in ((None, 202), ("{}", 202), ("1", 400), ("{", 400)):
++                        conn = HTTPConnection("127.0.0.1", server.server_port, timeout=2)
++                        try:
++                            conn.request("POST", "/api/stop", body, headers={"Origin":server.origin,
++                                         "Content-Type":"application/json","Cookie":"one_kvm_session=demo"})
++                            reply = conn.getresponse()
++                            self.assertEqual(reply.status, code)
++                            self.assertIn("message", json.loads(reply.read()))
++                        finally:
++                            conn.close()
++                    self.assertEqual(stop.call_count, 2)
+             finally:
+                 server.shutdown()
+                 t.join(2)
+@@ -134,6 +172,27 @@
+             hardware.lease(peer, b"U")
+             cmd.assert_not_called()
+             peer.sendall.assert_called_once_with(b"B")
++
++    def test_shared_reservation_rejects_mismatches(self):
++        import hardware
++        for size, count, memory in ((1<<20, 2, 4), (0, 2, 4), (1<<23, 2, 4),
++                                    (1<<20, 3, 4), (1<<20, 2, 1)):
++            def ioctl(fd, op, buf):
++                if op == 0xc0d05604:
++                    struct.pack_into("II4s", buf, 8, 1920, 1080, b"MJPG")
++                    struct.pack_into("I", buf, 28, size)
++                elif op == 0xc0cc5615:
++                    struct.pack_into("II", buf, 12, 1, 30)
++                else:
++                    self.assertEqual(op, 0xc0145608)
++                    self.assertEqual(struct.unpack("5I", buf), (2, 1, 4, 0, 0))
++                    struct.pack_into("III", buf, 0, count, 1, memory)
++            with patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"")),                     patch("hardware.UVC", "/dev/null"), patch("hardware.fcntl.ioctl", ioctl),                     patch("hardware.Path.read_text", return_value="1:3"),                     patch("hardware.Path.resolve", return_value=Path("/uvcvideo")):
++                if size == 1<<20 and count == 2 and memory == 4:
++                    os.close(hardware.reserve_camera(True))
++                else:
++                    with self.assertRaises(RuntimeError):
++                        hardware.reserve_camera(True)
+ 
+     def test_reserve_format_cadence_exclusivity(self):
+         import hardware
+@@ -165,6 +224,10 @@
+                 self.assertEqual(len(calls), 1 if fmt != b"MJPG" else 2 if fps != 30 else 3)
+ 
+     def test_camera_handoff_and_rollback(self):
++        for mode in (b"U", b"D"):
++            self.check_handoff(mode)
++
++    def check_handoff(self, mode):
+         import hardware
+         op = os.open
+         def open_node(path, flags):
+@@ -177,11 +240,12 @@
+         with left, right, patch("hardware.preflight", return_value="baseline"), \
+                 patch("hardware.PARAMS"), patch("hardware.baseline", return_value="baseline"), \
+                 patch("hardware.command", cmd), patch("hardware.os.open", side_effect=open_node), \
+-                patch("hardware.reserve_camera", side_effect=lambda: op("/dev/full", os.O_RDWR)), \
++                patch("hardware.reserve_camera", side_effect=lambda shared: op("/dev/full", os.O_RDWR)) as reserve, \
+                 patch("hardware.name", side_effect=lambda i: "meson-video-decoder" if i == 0 else "meson-venc-h264"), \
+                 patch("hardware.unload", side_effect=lambda mod: calls.append(("unload", mod))):
+             right.shutdown(socket.SHUT_WR)
+-            hardware.lease(left, b"U")
++            hardware.lease(left, mode)
++            reserve.assert_called_once_with(shared=mode == b"D")
+             reply, handles, _, _ = socket.recv_fds(right, 1, 3)
+             try:
+                 self.assertEqual(reply, b"K")
+diff --git a/test_direct_ui.py b/test_direct_ui.py
+--- a/test_direct_ui.py
++++ b/test_direct_ui.py
+@@ -17,29 +17,43 @@
+ window.addEventListener('load', () => {
+   const check = (ok) => { if(!ok) throw Error("fixture check failed") };
+   const card = byId('direct');
++  const share = byId("shared");
+   const modes = byId('controls').elements.mode;
+   check(!card.disabled && !card.checked && !byId("direct-row").hidden);
+   card.click();
+   check(card.checked && byId("capture").textContent.endsWith("30 fps"));
++  check(byId("shared-row").hidden && share.disabled);
++  fixture.shared_trial_seconds = 30;
++  render(fixture);
++  check(!byId("shared-row").hidden && !share.disabled && !share.checked);
++  share.click();
++  check(share.checked);
+   modes[2].click();
++  check(!share.checked && share.disabled && byId("shared-row").hidden);
+   check(!card.checked && card.disabled);
+   modes[1].click();
+   check(!card.disabled && !card.checked);
+   card.click();
++  share.click();
+   byId('start').click();
+-  check(requests.length===1 && requests[0].direct===true && requests[0].mode==='hardware');
+-  render({...fixture,state:'running',mode:'hardware',direct_active:true,
++  check(requests.length===1 && requests[0].shared===true && requests[0].direct===true && requests[0].mode==='hardware');
++  render({...fixture,state:'running',mode:'hardware',direct_active:true,shared_active:true,
++    jpeg_input:{jpeg_shared:true,jpeg_copied:0,jpeg_submitted:1048576,jpeg_returns:30,jpeg_gaps:0},
+     active_capture:{width:1920,height:1080,fps:30},process:{cpu_percent:12.5,pss_bytes:15728640},
+     engine:{source_mbps:50,h264_mbps:2.5}});
++  check(share.disabled && share.checked && !byId("jpeg-input").hidden);
++  check(byId("jpeg-input").textContent.includes("0.00 MiB"));
+   check(card.disabled && card.checked && byId("stop").disabled===false);
+   check(byId("process-cpu").textContent.includes('12.5') && byId("process-pss").textContent.includes('15.00'));
+   check(byId("reduction").textContent.includes('95.0'));
+   render(fixture);
+   check(!card.checked && !card.disabled);
++  check(!share.checked && byId("shared-row").hidden && byId("jpeg-input").hidden);
+   render({...fixture,direct_enabled:false});
+   check(byId('direct-row').hidden);
+   render(fixture);
+   card.click();
++  share.click();
+   check(document.documentElement.scrollWidth<=window.innerWidth);
+   document.body.dataset.passed = "yes";
+   if (window!==parent && innerWidth===390) parent.postMessage("ok","*");
+diff --git a/test_uvc_abi.c b/test_uvc_abi.c
+--- a/test_uvc_abi.c
++++ b/test_uvc_abi.c
+@@ -5,3 +5,4 @@
+ _Static_assert(VIDIOC_G_PARM == 0xc0cc5615 && offsetof(struct v4l2_streamparm, parm.capture.timeperframe) == 12, "cadence");
+ _Static_assert(VIDIOC_REQBUFS == 0xc0145608 && sizeof(struct v4l2_requestbuffers) == 20, "buffers");
+ _Static_assert(V4L2_BUF_TYPE_VIDEO_CAPTURE == 1 && V4L2_MEMORY_MMAP == 1, "type");
++_Static_assert(V4L2_MEMORY_DMABUF == 4 && offsetof(struct v4l2_format, fmt.pix.sizeimage) == 28, "import");
+diff --git a/web/app.js b/web/app.js
+--- a/web/app.js
++++ b/web/app.js
+@@ -91,6 +91,7 @@
+ 
+ let lastStatus;
+ const direct = byId("direct");
++const shared = byId("shared");
+ function updateRoute(status) {
+   const busy = active.includes(status.state);
+   const hardware = byId("controls").elements.mode.value === "hardware";
+@@ -99,7 +100,22 @@
+   if (busy) direct.checked = !!status.direct_active;
+   else if (direct.disabled || lastStatus?.direct_active) direct.checked = false;
+   const selected = busy ? status.direct_active : direct.checked;
+-  byId("route").textContent = selected ? "USB → VDEC" : "经 OneKVM";
++  const allowShared = selected && status.shared_trial_seconds > 0;
++  byId("shared-row").hidden = !allowShared;
++  byId("shared-duration").textContent = status.shared_trial_seconds || "";
++  shared.disabled = busy || !allowShared;
++  if (busy) shared.checked = !!status.shared_active;
++  else if (!allowShared || lastStatus?.direct_active) shared.checked = false;
++  const useShared = busy ? status.shared_active : shared.checked;
++  const inp = status.jpeg_input;
++  const detail = byId("jpeg-input");
++  detail.hidden = !(busy && selected && inp && typeof inp.jpeg_shared === "boolean");
++  detail.textContent = detail.hidden ? "" :
++    (inp.jpeg_shared ? "DMA-BUF 共享" : "MMAP 复制") +
++    " · 累计复制 " + format(inp.jpeg_copied / 1048576, "MiB", 2) +
++    " · 已提交 " + format(inp.jpeg_submitted / 1048576, "MiB", 2) +
++    " · 输入归还 " + inp.jpeg_returns + " 帧 · 采集序号缺口 " + inp.jpeg_gaps;
++  byId("route").textContent = selected ? (useShared ? "共享输入" : "MMAP 输入") : "经 OneKVM";
+   byId("source-summary").textContent = status.source_label ||
+     (selected ? "USB 直采 → VDEC → DMA-BUF → HCODEC → WebRTC" : "OneKVM 采集 → MJPEG 解码 → H.264 硬编码");
+   const target = status.active_capture || (selected ? {width:1920, height:1080, fps:30} : status.capture);
+@@ -134,6 +150,8 @@
+   if (status.error) message.textContent = status.error;
+   else if (sourceLabel) message.textContent = "当前仅回放编码样本。";
+   else if (!status.enabled) message.textContent = "监控已开启，独立转码尚未启用。";
++  else if (state === "running" && status.shared_active)
++    message.textContent = "共享输入试验中，点击「连接播放」查看画面。到时自动停止，也可手动停止。";
+   else if (state === "running") message.textContent = "转码中，点击「连接播放」查看画面。离开控制页约 90 秒后自动停止。";
+   else if (state === "stopping") message.textContent = "正在释放设备并检查原驱动。";
+   byId("cpu").textContent = format(host.cpu_percent, "%", 0);
+@@ -385,7 +403,8 @@
+ byId("controls").addEventListener("submit", (event) => {
+   event.preventDefault();
+   const mode = new FormData(event.currentTarget).get("mode");
+-  submit("start", {mode, direct: !direct.disabled && direct.checked});
++  submit("start", {mode, direct: !direct.disabled && direct.checked,
++    shared: !shared.disabled && shared.checked});
+ });
+ byId("controls").addEventListener("change", () => { if (lastStatus) updateRoute(lastStatus); });
+ stop.addEventListener("click", () => submit("stop", {}));
+diff --git a/web/index.html b/web/index.html
+--- a/web/index.html
++++ b/web/index.html
+@@ -54,6 +54,12 @@
+           <span><strong>采集卡直连</strong><small>仅限硬件解码 · 1080p30 MJPEG。请先关闭 OneKVM 画面预览。直连期间独占采集卡，停止后释放。</small></span>
+           <span class="route" id="route">经 OneKVM</span>
+         </label>
++        <label class="direct" id="shared-row" hidden>
++          <input type="checkbox" id="shared" autocomplete="off">
++          <span><strong>共享 MJPEG 缓冲 · 限时试验</strong><small>采集卡与 VDEC 共用 DMA-BUF，减少压缩帧复制。导入失败会停止，启动后最多运行 <b id="shared-duration"></b> 秒。</small></span>
++          <span class="route">DMA-BUF</span>
++        </label>
++        <p id="jpeg-input" hidden></p>
+         <div class="actions">
+           <button id="start" disabled type="submit">启动转码</button>
+           <button id="stop" disabled type="button">停止</button>
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -470,10 +470,14 @@
+             use std::os::unix::fs::FileTypeExt;
+             if options.camera.is_none()
+                 || fps != 30
+-                || options.capture_limit != 0
++                || (!options.shared_input && options.capture_limit != 0)
++                || options.latest
++                || interval.is_some()
++                || options.ahead_ms.is_some()
++                || options.mmap_test.is_some()
+                 || !std::fs::metadata("/proc/self/fd/0")?.file_type().is_fifo()
+             {
+-                return Err("stop pipe requires inherited hardware UVC 1080p30, no frame limit and a pipe on stdin".into());
++                return Err("stop pipe requires inherited hardware UVC 1080p30, plain MMAP without a limit or bounded shared input, and a pipe on stdin".into());
+             }
+         }
+ 
+diff --git a/engine/src/direct.rs b/engine/src/direct.rs
+--- a/engine/src/direct.rs
++++ b/engine/src/direct.rs
+@@ -305,6 +305,19 @@
+         }
+     }
+ 
++    fn report_input(&self) {
++        if self.stop_on_eof {
++            eprintln!(
++                r#"{{"jpeg_shared":{},"jpeg_copied":{},"jpeg_submitted":{},"jpeg_returns":{},"jpeg_gaps":{}}}"#,
++                self.shared.is_some(),
++                self.copied_bytes,
++                self.submitted_bytes,
++                self.returned,
++                self.gaps
++            );
++        }
++    }
++
+     fn memory(&self) -> MemoryType {
+         if self.shared.is_some() {
+             MemoryType::DmaBuf
+@@ -320,6 +333,9 @@
+             pool.queue(&self.file, index)?;
+         }
+         self.returned += 1;
++        if self.returned == 1 || self.returned % 30 == 0 {
++            self.report_input();
++        }
+         Ok(())
+     }
+ 
+@@ -551,19 +567,18 @@
+ impl Drop for ImportGuard<'_> {
+     fn drop(&mut self) {
+         if let Some(file) = self.0 {
+-            let detached = matches!(
+-                ioctl::reqbufs::<usize>(
+-                    file,
+-                    UVC,
+-                    MemoryType::DmaBuf,
+-                    0,
+-                    MemoryConsistency::empty(),
+-                ),
+-                Ok(0)
+-            );
+-            eprintln!("DETACH {}", u8::from(detached));
+-        }
+-    }
++            detach_imports(file);
++        }
++    }
++}
++
++fn detach_imports(file: &File) -> bool {
++    let detached = matches!(
++        ioctl::reqbufs::<usize>(file, UVC, MemoryType::DmaBuf, 0, MemoryConsistency::empty()),
++        Ok(0)
++    );
++    eprintln!("DETACH {}", u8::from(detached));
++    detached
+ }
+ 
+ struct MmapCleanup<'a>(Option<&'a File>);
+@@ -608,23 +623,29 @@
+                 self.replaced_bytes
+             );
+         }
+-        if self.mmap_test.is_some() || self.stop_on_eof {
++        // An imported queue must be detached while the exported slots are alive.
++        // Never issue an MMAP release against a DMA-BUF queue.
++        let released = if self.shared.is_some() {
++            detach_imports(&self.file)
++        } else if self.mmap_test.is_some() || self.stop_on_eof {
+             self.maps.clear();
+-            let released = release_maps(&self.file);
+-            if !stopped || !released || (self.stop_on_eof && self.submitted != self.returned) {
+-                if let Some(mailbox) = &self.cleanup_notice {
+-                    let err = std::io::Error::other("UVC MMAP cleanup failed");
+-                    if self.stop_on_eof {
+-                        mailbox.finish_after_drain(err);
+-                    } else {
+-                        mailbox.finish(Some(err));
+-                    }
++            release_maps(&self.file)
++        } else {
++            true
++        };
++        if (self.stop_on_eof || self.mmap_test.is_some())
++            && (!stopped || !released || (self.stop_on_eof && self.submitted != self.returned))
++        {
++            if let Some(mailbox) = &self.cleanup_notice {
++                let err = std::io::Error::other("UVC queue cleanup failed");
++                if self.stop_on_eof {
++                    mailbox.finish_after_drain(err);
++                } else {
++                    mailbox.finish(Some(err));
+                 }
+             }
+         }
+-        if self.shared.is_some() {
+-            drop(ImportGuard(Some(&self.file)));
+-        }
++        self.report_input();
+         eprintln!(
+             "INPUT {} {} {} {} {} {}",
+             u8::from(self.shared.is_some()),

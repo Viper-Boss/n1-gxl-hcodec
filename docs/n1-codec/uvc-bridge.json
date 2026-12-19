@@ -1,0 +1,247 @@
+{
+  "scope": "offline, synthetic MJPEG, mock V4L2, x264, localhost WebRTC",
+  "cases": {
+    "copy_paced": {
+      "copied_bytes": 5075886,
+      "submitted_bytes": 5025892,
+      "captured": 102,
+      "submitted": 101,
+      "returned": 101,
+      "encoded": 101,
+      "active_leases": 0,
+      "streamoff_ok": true,
+      "reqbufs_zero_ok": true,
+      "engine_ack": true,
+      "child_exit": 0,
+      "mock_restore_after_exit": true,
+      "console_state": "idle",
+      "key_ids": [
+        1,
+        31,
+        61,
+        91
+      ]
+    },
+    "copy_stop_error": {
+      "copied_bytes": 1939482,
+      "submitted_bytes": 1889848,
+      "captured": 39,
+      "submitted": 38,
+      "returned": 38,
+      "encoded": 38,
+      "active_leases": 0,
+      "streamoff_ok": false,
+      "reqbufs_zero_ok": true,
+      "engine_ack": false,
+      "child_exit": 1,
+      "mock_restore_after_exit": true,
+      "console_state": "error",
+      "key_ids": [
+        1,
+        31
+      ]
+    },
+    "copy_release_error": {
+      "copied_bytes": 1939482,
+      "submitted_bytes": 1889848,
+      "captured": 39,
+      "submitted": 38,
+      "returned": 38,
+      "encoded": 38,
+      "active_leases": 0,
+      "streamoff_ok": true,
+      "reqbufs_zero_ok": false,
+      "engine_ack": false,
+      "child_exit": 1,
+      "mock_restore_after_exit": true,
+      "console_state": "error",
+      "key_ids": [
+        1,
+        31
+      ]
+    },
+    "copy_bad_pipe": {
+      "copied_bytes": 1641593,
+      "submitted_bytes": 1591960,
+      "captured": 33,
+      "submitted": 32,
+      "returned": 32,
+      "encoded": 32,
+      "active_leases": 0,
+      "streamoff_ok": true,
+      "reqbufs_zero_ok": true,
+      "engine_ack": false,
+      "child_exit": 1,
+      "mock_restore_after_exit": true,
+      "console_state": "error",
+      "key_ids": [
+        1,
+        31
+      ]
+    },
+    "shared_paced": {
+      "copied_bytes": 0,
+      "submitted_bytes": 5025892,
+      "captured": 102,
+      "submitted": 101,
+      "returned": 101,
+      "encoded": 101,
+      "active_leases": 0,
+      "streamoff_ok": true,
+      "reqbufs_zero_ok": true,
+      "engine_ack": true,
+      "child_exit": 0,
+      "mock_restore_after_exit": true,
+      "console_state": "idle",
+      "key_ids": [
+        1,
+        31,
+        61,
+        91
+      ]
+    },
+    "shared_stop_error": {
+      "copied_bytes": 0,
+      "submitted_bytes": 1889848,
+      "captured": 39,
+      "submitted": 38,
+      "returned": 38,
+      "encoded": 38,
+      "active_leases": 0,
+      "streamoff_ok": false,
+      "reqbufs_zero_ok": true,
+      "engine_ack": false,
+      "child_exit": 1,
+      "mock_restore_after_exit": true,
+      "console_state": "error",
+      "key_ids": [
+        1,
+        31
+      ]
+    },
+    "shared_release_error": {
+      "copied_bytes": 0,
+      "submitted_bytes": 1889848,
+      "captured": 39,
+      "submitted": 38,
+      "returned": 38,
+      "encoded": 38,
+      "active_leases": 0,
+      "streamoff_ok": true,
+      "reqbufs_zero_ok": false,
+      "engine_ack": false,
+      "child_exit": 1,
+      "mock_restore_after_exit": true,
+      "console_state": "error",
+      "key_ids": [
+        1,
+        31
+      ]
+    },
+    "shared_bad_pipe": {
+      "copied_bytes": 0,
+      "submitted_bytes": 1591960,
+      "captured": 33,
+      "submitted": 32,
+      "returned": 32,
+      "encoded": 32,
+      "active_leases": 0,
+      "streamoff_ok": true,
+      "reqbufs_zero_ok": true,
+      "engine_ack": false,
+      "child_exit": 1,
+      "mock_restore_after_exit": true,
+      "console_state": "error",
+      "key_ids": [
+        1,
+        31
+      ]
+    },
+    "shared_expiry": {
+      "copied_bytes": 0,
+      "submitted_bytes": 7672690,
+      "captured": 155,
+      "submitted": 154,
+      "returned": 154,
+      "encoded": 154,
+      "active_leases": 0,
+      "streamoff_ok": true,
+      "reqbufs_zero_ok": true,
+      "engine_ack": true,
+      "child_exit": 0,
+      "mock_restore_after_exit": true,
+      "console_state": "idle",
+      "key_ids": [
+        1,
+        31,
+        61,
+        91,
+        121,
+        151
+      ]
+    },
+    "shared_short_queue": {
+      "console_state": "error",
+      "engine_ack": false,
+      "detached": true
+    },
+    "shared_start_error": {
+      "console_state": "error",
+      "engine_ack": false,
+      "detached": true
+    },
+    "shared_import_error": {
+      "console_state": "error",
+      "engine_ack": false,
+      "detached": false
+    },
+    "shared_sync_error": {
+      "console_state": "error",
+      "engine_ack": false,
+      "detached": true
+    }
+  },
+  "receiver": {
+    "copy": {
+      "frames": 36,
+      "mismatches": {},
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        31
+      ],
+      "h264_bytes": 186364,
+      "h264_sha256": "7e02719505f7c951c45eedafc0640c4a6f05dc36a78ba7e2c7d99dfb71de5347",
+      "first_id": 61,
+      "last_id": 96,
+      "relative_rtp_ticks_ok": true,
+      "packets": 183,
+      "reordered": 0
+    },
+    "shared": {
+      "frames": 36,
+      "mismatches": {},
+      "min_margin_yuv": [
+        96.0,
+        48.0,
+        48.0
+      ],
+      "key_flags": [
+        1,
+        31
+      ],
+      "h264_bytes": 186364,
+      "h264_sha256": "7e02719505f7c951c45eedafc0640c4a6f05dc36a78ba7e2c7d99dfb71de5347",
+      "first_id": 61,
+      "last_id": 96,
+      "relative_rtp_ticks_ok": true,
+      "packets": 183,
+      "reordered": 1
+    }
+  },
+  "fixture_sha256": "f15879941503f13c0ca96cd80fb20f4e14c47180d762281c3954a4c16614d73a"
+}
