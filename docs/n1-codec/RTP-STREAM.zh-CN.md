@@ -2,6 +2,8 @@
 
 [English](RTP-STREAM.md) · [候选补丁](rtp-stream.patch) · [回归测试源码](rtp-stream-tests.tar.gz) · [逐轮数据](rtp-stream.json) · [上游队列对照](UVC-LATEST.zh-CN.md)
 
+[按需请求关键帧与 WebRTC 画面恢复](UVC-REFRESH.zh-CN.md)
+
 **仅离线验证，编译选项默认关闭。** 在 WSL 的两组 1080p 合成码流上，每帧分包平均节省约 1.1 至 1.6 微秒。最明显的收益出现在大关键帧的临时内存占用。两条路径输出相同的 RTP 包，带宽没有因此下降。此候选不改变采集、VDEC、HCODEC、OneKVM 或 3390 控制台。
 
 ## 哪一段发生了变化

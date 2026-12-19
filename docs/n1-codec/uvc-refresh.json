@@ -1,0 +1,1079 @@
+{
+  "emulated": true,
+  "n1_candidate_run": false,
+  "prior_n1_direct": {
+    "30": {
+      "outputs": 480,
+      "bytes": 4552597,
+      "keys": 16,
+      "key_bytes": 907496,
+      "pct": 19.934
+    },
+    "60": {
+      "outputs": 599,
+      "bytes": 3489798,
+      "keys": 10,
+      "key_bytes": 429474,
+      "pct": 12.307
+    }
+  },
+  "paired": {
+    "slow": {
+      "samples_us": [
+        429320,
+        429355,
+        428576,
+        429481,
+        428192
+      ],
+      "median_us": 429320
+    },
+    "fast": {
+      "samples_us": [
+        61129,
+        60990,
+        60792,
+        60858,
+        60614
+      ],
+      "median_us": 60858
+    }
+  },
+  "trials": [
+    {
+      "slow": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            4,
+            37845
+          ],
+          [
+            22,
+            48243
+          ]
+        ],
+        "force_positions": [
+          1,
+          4,
+          22
+        ],
+        "frames": 72,
+        "h264_bytes": 232689,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 507172,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            19
+          ],
+          "packets": 148,
+          "peak_pending": 1,
+          "pli_count": 8,
+          "recovery_us": 429320,
+          "reordered": 2
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            19
+          ],
+          "h264_bytes": 145490,
+          "h264_sha256": "28d6b7580347061170228a611db2e5249ba3ac0b1bb0f1536f4f515a91a0081e"
+        }
+      },
+      "fast": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            5,
+            38076
+          ],
+          [
+            10,
+            40391
+          ]
+        ],
+        "force_positions": [
+          1,
+          5,
+          10
+        ],
+        "frames": 72,
+        "h264_bytes": 216686,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 140727,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            6
+          ],
+          "packets": 137,
+          "peak_pending": 0,
+          "pli_count": 8,
+          "recovery_us": 61129,
+          "reordered": 0
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            6
+          ],
+          "h264_bytes": 129921,
+          "h264_sha256": "05099007d564735d03b885b1ab223b71700ed2708dcc39ae5236d209c23e6e0b"
+        }
+      }
+    },
+    {
+      "fast": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            5,
+            38076
+          ],
+          [
+            10,
+            40391
+          ]
+        ],
+        "force_positions": [
+          1,
+          5,
+          10
+        ],
+        "frames": 72,
+        "h264_bytes": 216686,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 140696,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            6
+          ],
+          "packets": 137,
+          "peak_pending": 0,
+          "pli_count": 8,
+          "recovery_us": 60990,
+          "reordered": 0
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            6
+          ],
+          "h264_bytes": 129921,
+          "h264_sha256": "05099007d564735d03b885b1ab223b71700ed2708dcc39ae5236d209c23e6e0b"
+        }
+      },
+      "slow": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            5,
+            38076
+          ],
+          [
+            23,
+            47932
+          ]
+        ],
+        "force_positions": [
+          1,
+          5,
+          23
+        ],
+        "frames": 72,
+        "h264_bytes": 243870,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 508150,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            19
+          ],
+          "packets": 149,
+          "peak_pending": 0,
+          "pli_count": 8,
+          "recovery_us": 429355,
+          "reordered": 0
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            19
+          ],
+          "h264_bytes": 148049,
+          "h264_sha256": "7870a43a22a679213539656950df7884ff6f577b3a6f1150b7c2974fea6ec8a5"
+        }
+      }
+    },
+    {
+      "slow": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            5,
+            38076
+          ],
+          [
+            23,
+            47932
+          ]
+        ],
+        "force_positions": [
+          1,
+          5,
+          23
+        ],
+        "frames": 72,
+        "h264_bytes": 243870,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 506978,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            19
+          ],
+          "packets": 149,
+          "peak_pending": 0,
+          "pli_count": 8,
+          "recovery_us": 428576,
+          "reordered": 0
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            19
+          ],
+          "h264_bytes": 148049,
+          "h264_sha256": "7870a43a22a679213539656950df7884ff6f577b3a6f1150b7c2974fea6ec8a5"
+        }
+      },
+      "fast": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            5,
+            38076
+          ],
+          [
+            10,
+            40391
+          ]
+        ],
+        "force_positions": [
+          1,
+          5,
+          10
+        ],
+        "frames": 72,
+        "h264_bytes": 216686,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 140715,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            6
+          ],
+          "packets": 137,
+          "peak_pending": 0,
+          "pli_count": 8,
+          "recovery_us": 60792,
+          "reordered": 0
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            6
+          ],
+          "h264_bytes": 129921,
+          "h264_sha256": "05099007d564735d03b885b1ab223b71700ed2708dcc39ae5236d209c23e6e0b"
+        }
+      }
+    },
+    {
+      "fast": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            5,
+            38076
+          ],
+          [
+            10,
+            40391
+          ]
+        ],
+        "force_positions": [
+          1,
+          5,
+          10
+        ],
+        "frames": 72,
+        "h264_bytes": 216686,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 141317,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            6
+          ],
+          "packets": 137,
+          "peak_pending": 0,
+          "pli_count": 8,
+          "recovery_us": 60858,
+          "reordered": 0
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            6
+          ],
+          "h264_bytes": 129921,
+          "h264_sha256": "05099007d564735d03b885b1ab223b71700ed2708dcc39ae5236d209c23e6e0b"
+        }
+      },
+      "slow": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            5,
+            38076
+          ],
+          [
+            23,
+            47932
+          ]
+        ],
+        "force_positions": [
+          1,
+          5,
+          23
+        ],
+        "frames": 72,
+        "h264_bytes": 243870,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 507349,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            19
+          ],
+          "packets": 149,
+          "peak_pending": 0,
+          "pli_count": 8,
+          "recovery_us": 429481,
+          "reordered": 0
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            19
+          ],
+          "h264_bytes": 148049,
+          "h264_sha256": "7870a43a22a679213539656950df7884ff6f577b3a6f1150b7c2974fea6ec8a5"
+        }
+      }
+    },
+    {
+      "slow": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            5,
+            38076
+          ],
+          [
+            23,
+            47932
+          ]
+        ],
+        "force_positions": [
+          1,
+          5,
+          23
+        ],
+        "frames": 72,
+        "h264_bytes": 243870,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 506687,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            19
+          ],
+          "packets": 149,
+          "peak_pending": 0,
+          "pli_count": 8,
+          "recovery_us": 428192,
+          "reordered": 0
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            19
+          ],
+          "h264_bytes": 148049,
+          "h264_sha256": "7870a43a22a679213539656950df7884ff6f577b3a6f1150b7c2974fea6ec8a5"
+        }
+      },
+      "fast": {
+        "keys": [
+          [
+            1,
+            38378
+          ],
+          [
+            5,
+            38076
+          ],
+          [
+            10,
+            40391
+          ]
+        ],
+        "force_positions": [
+          1,
+          5,
+          10
+        ],
+        "frames": 72,
+        "h264_bytes": 216686,
+        "interval": 120,
+        "requests": [
+          [
+            120,
+            2,
+            2
+          ]
+        ],
+        "between_optional_forces_us": 140696,
+        "receiver": {
+          "after_frame": 4,
+          "frames": 36,
+          "key_positions": [
+            1,
+            6
+          ],
+          "packets": 137,
+          "peak_pending": 0,
+          "pli_count": 8,
+          "recovery_us": 60614,
+          "reordered": 0
+        },
+        "verified": {
+          "frames": 36,
+          "pts_ok": true,
+          "mismatches": {},
+          "min_margin_yuv": [
+            96.0,
+            48.0,
+            48.0
+          ],
+          "key_flags": [
+            1,
+            6
+          ],
+          "h264_bytes": 129921,
+          "h264_sha256": "05099007d564735d03b885b1ab223b71700ed2708dcc39ae5236d209c23e6e0b"
+        }
+      }
+    }
+  ],
+  "fixture_sha256": "f15879941503f13c0ca96cd80fb20f4e14c47180d762281c3954a4c16614d73a",
+  "cases": {
+    "30-0": {
+      "keys": [
+        [
+          1,
+          38377
+        ],
+        [
+          31,
+          69369
+        ],
+        [
+          61,
+          71268
+        ],
+        [
+          91,
+          73506
+        ],
+        [
+          121,
+          73531
+        ],
+        [
+          151,
+          73568
+        ],
+        [
+          181,
+          73586
+        ],
+        [
+          211,
+          73545
+        ]
+      ],
+      "force_positions": [
+        1
+      ],
+      "frames": 240,
+      "h264_bytes": 818066,
+      "interval": 30,
+      "requests": [],
+      "verified": {
+        "frames": 240,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          31,
+          61,
+          91,
+          121,
+          151,
+          181,
+          211
+        ],
+        "h264_bytes": 818066,
+        "h264_sha256": "ddd0db6b5bb40399b5fa346975775382e82757082a858b385930be3faa06eb09"
+      }
+    },
+    "30-1": {
+      "keys": [
+        [
+          1,
+          38377
+        ],
+        [
+          31,
+          69369
+        ],
+        [
+          61,
+          71268
+        ],
+        [
+          91,
+          73506
+        ],
+        [
+          121,
+          73531
+        ],
+        [
+          151,
+          73568
+        ],
+        [
+          181,
+          73586
+        ],
+        [
+          211,
+          73545
+        ]
+      ],
+      "force_positions": [
+        1
+      ],
+      "frames": 240,
+      "h264_bytes": 818066,
+      "interval": 30,
+      "requests": [
+        [
+          30,
+          0,
+          0
+        ]
+      ],
+      "verified": {
+        "frames": 240,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          31,
+          61,
+          91,
+          121,
+          151,
+          181,
+          211
+        ],
+        "h264_bytes": 818066,
+        "h264_sha256": "ddd0db6b5bb40399b5fa346975775382e82757082a858b385930be3faa06eb09"
+      },
+      "psnr_y_db": 52.445
+    },
+    "30-2": {
+      "keys": [
+        [
+          1,
+          38377
+        ],
+        [
+          61,
+          71269
+        ],
+        [
+          121,
+          73531
+        ],
+        [
+          181,
+          73587
+        ]
+      ],
+      "force_positions": [
+        1
+      ],
+      "frames": 240,
+      "h264_bytes": 530385,
+      "interval": 60,
+      "requests": [
+        [
+          60,
+          0,
+          0
+        ]
+      ],
+      "verified": {
+        "frames": 240,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          61,
+          121,
+          181
+        ],
+        "h264_bytes": 530385,
+        "h264_sha256": "63b615858e1da551b397f276af5f11b7b84d59ce2b30cbecf8e7b2564b03e9e0"
+      },
+      "psnr_y_db": 52.423,
+      "reduction_pct": 35.166
+    },
+    "60-0": {
+      "keys": [
+        [
+          1,
+          38376
+        ],
+        [
+          61,
+          50349
+        ],
+        [
+          121,
+          68765
+        ],
+        [
+          181,
+          68804
+        ]
+      ],
+      "force_positions": [
+        1
+      ],
+      "frames": 240,
+      "h264_bytes": 544760,
+      "interval": 60,
+      "requests": [],
+      "verified": {
+        "frames": 240,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          61,
+          121,
+          181
+        ],
+        "h264_bytes": 544760,
+        "h264_sha256": "12b7854f1fbdfde9b7fc9ea268c02a5fc7c9103f70767267e073a0ba19f9c597"
+      }
+    },
+    "60-1": {
+      "keys": [
+        [
+          1,
+          38376
+        ],
+        [
+          61,
+          50349
+        ],
+        [
+          121,
+          68765
+        ],
+        [
+          181,
+          68804
+        ]
+      ],
+      "force_positions": [
+        1
+      ],
+      "frames": 240,
+      "h264_bytes": 544760,
+      "interval": 60,
+      "requests": [
+        [
+          60,
+          0,
+          0
+        ]
+      ],
+      "verified": {
+        "frames": 240,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          61,
+          121,
+          181
+        ],
+        "h264_bytes": 544760,
+        "h264_sha256": "12b7854f1fbdfde9b7fc9ea268c02a5fc7c9103f70767267e073a0ba19f9c597"
+      },
+      "psnr_y_db": 52.229
+    },
+    "60-2": {
+      "keys": [
+        [
+          1,
+          38378
+        ],
+        [
+          121,
+          68766
+        ]
+      ],
+      "force_positions": [
+        1
+      ],
+      "frames": 240,
+      "h264_bytes": 458478,
+      "interval": 120,
+      "requests": [
+        [
+          120,
+          0,
+          0
+        ]
+      ],
+      "verified": {
+        "frames": 240,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          121
+        ],
+        "h264_bytes": 458478,
+        "h264_sha256": "13d0fe47a58f5a665b77d1e71bc9fab77e907795be68c6a50ee8f23529932748"
+      },
+      "psnr_y_db": 52.257,
+      "reduction_pct": 15.839
+    },
+    "peer": {
+      "keys": [
+        [
+          1,
+          38378
+        ],
+        [
+          5,
+          38076
+        ],
+        [
+          10,
+          40391
+        ]
+      ],
+      "force_positions": [
+        1,
+        5,
+        10
+      ],
+      "frames": 72,
+      "h264_bytes": 216686,
+      "interval": 120,
+      "requests": [
+        [
+          120,
+          2,
+          2
+        ]
+      ],
+      "between_optional_forces_us": 140539,
+      "receiver": {
+        "after_frame": 4,
+        "frames": 36,
+        "key_positions": [
+          1,
+          6
+        ],
+        "packets": 137,
+        "peak_pending": 0,
+        "pli_count": 8,
+        "recovery_us": 60951,
+        "reordered": 0
+      },
+      "verified": {
+        "frames": 36,
+        "pts_ok": true,
+        "mismatches": {},
+        "min_margin_yuv": [
+          96.0,
+          48.0,
+          48.0
+        ],
+        "key_flags": [
+          1,
+          6
+        ],
+        "h264_bytes": 129921,
+        "h264_sha256": "05099007d564735d03b885b1ab223b71700ed2708dcc39ae5236d209c23e6e0b"
+      }
+    }
+  },
+  "sha256": {
+    "uvc-refresh.patch": "8e23d7f34ccf28804a654118ee3993f5be9c1e84fcb98db3fb37d12e8f705622",
+    "uvc-refresh-tests.tar.gz": "22fe0fda5c75e47df4606d88de59b586c652b87e085097256cc27faa8b666eb0",
+    "uvc-defer.patch": "dd0cb9c9857e3aad090b27dea14860e0a8ce4e2b9f34c85539f2b6daa3ee9ad0",
+    "uvc-latest-tests.tar.gz": "274e5286f4bee40517c8efe4bf6a06336bc72876d3014e3ebb700c4626dc250e",
+    "uvc-direct-v2.jsonl.gz": "c9c24b780ffd507f855300d282b7610716a5d8dcb53360902a55caac4dc4a4cf"
+  },
+  "build": {
+    "rtp-stream": {
+      "native": 26,
+      "arm64_qemu": 26,
+      "loopback": 1,
+      "arm64_build_id": "757c8ed390c0889d962902a08fbb11156c57a2fc"
+    },
+    "webrtc-output": {
+      "native": 22,
+      "arm64_qemu": 22,
+      "loopback": 1,
+      "arm64_build_id": "e6bf56427b035ff004c0c3e91a23a80672c53655"
+    }
+  }
+}

@@ -1,0 +1,515 @@
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -15,6 +15,8 @@
+ mod mjpeg_v4l2;
+ #[cfg(target_os = "linux")]
+ mod parallel;
++#[cfg(target_os = "linux")]
++mod refresh;
+ #[cfg(target_os = "linux")]
+ mod shared_input;
+ #[cfg(target_os = "linux")]
+@@ -173,6 +175,7 @@
+ 
+     #[derive(Default)]
+     pub struct Metrics {
++        pub refresh: Option<Arc<crate::refresh::Refresh>>,
+         pub decode: Stage,
+         pub cpu_decode: Stage,
+         pub encode: Stage,
+@@ -270,7 +273,7 @@
+     }
+ 
+     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3]";
++        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2]";
+         let args: Vec<_> = std::env::args_os().skip(1).collect();
+         if args.len() == 5 && args[0] == "--probe" {
+             return probe(&args[1..]);
+@@ -329,6 +332,7 @@
+         };
+         #[cfg(feature = "webrtc-output")]
+         let mut socket = None::<PathBuf>;
++        let mut interval = None;
+         for flag in &args[6..] {
+             let flag = flag.to_str().ok_or(USAGE)?;
+             #[cfg(feature = "webrtc-output")]
+@@ -336,7 +340,16 @@
+                 socket = Some(path.into());
+                 continue;
+             }
+-            if let Some(name) = flag.strip_prefix("--uvc-mmap=") {
++            if let Some(value) = flag.strip_prefix("--uvc-gop-sec=") {
++                if interval.is_some() {
++                    return Err("duplicate GOP interval".into());
++                }
++                interval = Some(match value {
++                    "1" => 1,
++                    "2" => 2,
++                    _ => return Err("expected GOP interval 1 or 2".into()),
++                });
++            } else if let Some(name) = flag.strip_prefix("--uvc-mmap=") {
+                 if options.mmap_test.is_some() {
+                     return Err("duplicate MMAP test".into());
+                 }
+@@ -373,6 +386,20 @@
+                 return Err(USAGE.into());
+             }
+         }
++        if interval.is_some()
++            && (options.mode != Mode::Hardware
++                || !matches!(fps, 30 | 60)
++                || (size.width, size.height) != (1920, 1080)
++                || !(1..=1200).contains(&options.capture_limit)
++                || !options
++                    .camera
++                    .as_ref()
++                    .is_some_and(|p| p.to_string_lossy().starts_with("fd:")))
++        {
++            return Err(
++                "GOP test requires inherited hardware UVC 1080p30/60 and limit 1..1200".into(),
++            );
++        }
+         if options.mmap_test.is_some()
+             && (options.shared_input
+                 || options.mode != Mode::Hardware
+@@ -433,12 +460,18 @@
+         }
+ 
+         let mailbox = Arc::new(Mailbox::default());
+-        let metrics = Arc::new(Metrics::default());
++        let metrics = Arc::new(Metrics {
++            refresh: interval.map(|s| Arc::new(crate::refresh::Refresh::new(s))),
++            ..Default::default()
++        });
+         let decoder = (options.mode != Mode::Software).then_some(options.decoder.as_path());
+         let mut codec =
+             ParallelMjpegH264::open(&options, decoder, mailbox.clone(), metrics.clone())?;
+         #[cfg(feature = "webrtc-output")]
+-        let mut transport = socket.as_deref().map(Transport::bind).transpose()?;
++        let mut transport = socket
++            .as_deref()
++            .map(|path| Transport::with_refresh(path, metrics.refresh.clone()))
++            .transpose()?;
+         if options.camera.is_none() {
+             let read_mailbox = mailbox.clone();
+             let read_metrics = metrics.clone();
+@@ -498,6 +531,14 @@
+             }
+         }
+         report(&metrics, &mailbox, started.elapsed());
++        if let Some(g) = &metrics.refresh {
++            eprintln!(
++                "GOP {} {} {}",
++                fps * g.seconds,
++                g.requested.load(Ordering::Relaxed),
++                g.forced.load(Ordering::Relaxed)
++            );
++        }
+         Ok(())
+     }
+ }
+diff --git a/engine/src/parallel.rs b/engine/src/parallel.rs
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -394,6 +394,7 @@
+             .name("v4l2-h264-encoder".into())
+             .spawn(move || {
+                 let mut want_key = true;
++                let mut last_request = crate::refresh::Gate::default();
+                 let mut failures = 0;
+                 let recv = || match &input {
+                     None => pending.recv().ok(),
+@@ -404,8 +405,20 @@
+                         metrics.submitted.fetch_add(1, Ordering::Relaxed);
+                     }
+                     let started = Instant::now();
+-                    let mut result =
+-                        encoder.encode_planes(frame.planes(), frame.bytes, frame.pts, want_key);
++                    let refresh = !want_key
++                        && metrics
++                            .refresh
++                            .as_ref()
++                            .is_some_and(|g| g.take(&mut last_request, started));
++                    let mut result = encoder.encode_planes(
++                        frame.planes(),
++                        frame.bytes,
++                        frame.pts,
++                        want_key || refresh,
++                    );
++                    if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
++                        result = Err(error("HCODEC ignored requested keyframe"));
++                    }
+                     match result {
+                         Ok(Some(_)) => {
+                             metrics.encode.record(started.elapsed());
+@@ -502,7 +515,7 @@
+             options.size,
+             options.fps,
+             options.kbps,
+-            options.fps,
++            options.fps * metrics.refresh.as_ref().map_or(1, |g| g.seconds),
+             options.full_range,
+         )?;
+         let (send, results) = channel();
+diff --git a/engine/src/webrtc_output.rs b/engine/src/webrtc_output.rs
+--- a/engine/src/webrtc_output.rs
++++ b/engine/src/webrtc_output.rs
+@@ -28,7 +28,10 @@
+ use webrtc::track::track_local::TrackLocalWriter;
+ 
+ use crate::h264_color::next_start_code;
++use crate::refresh::Refresh;
+ use crate::EncodedFrame;
++use std::sync::atomic::AtomicBool;
++use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
+ 
+ const MAX_SIGNAL: u64 = 65536;
+ const RTP_PAYLOAD: usize = 1150;
+@@ -41,6 +44,7 @@
+     config: watch::Sender<Option<VideoConfig>>,
+     skipped: Arc<AtomicU64>,
+     wait_for_key: bool,
++    refresh: Option<Arc<Refresh>>,
+ }
+ 
+ #[derive(Clone, PartialEq, Eq)]
+@@ -79,6 +83,11 @@
+ 
+ impl Transport {
+     pub(crate) fn bind(path: &Path) -> io::Result<Self> {
++        Self::with_refresh(path, None)
++    }
++
++    pub(crate) fn with_refresh(path: &Path, refresh: Option<Arc<Refresh>>) -> io::Result<Self> {
++        let receiver_refresh = refresh.clone();
+         let socket = std::os::unix::net::UnixListener::bind(path)?;
+         socket.set_nonblocking(true)?;
+         let runtime = tokio::runtime::Builder::new_current_thread()
+@@ -93,7 +102,16 @@
+             .spawn(move || {
+                 runtime.block_on(async move {
+                     match UnixListener::from_std(socket) {
+-                        Ok(listener) => run(listener, config_rx, encoded, receiver_skipped).await,
++                        Ok(listener) => {
++                            run(
++                                listener,
++                                config_rx,
++                                encoded,
++                                receiver_skipped,
++                                receiver_refresh,
++                            )
++                            .await
++                        }
+                         Err(error) => eprintln!("WebRTC socket failed: {error}"),
+                     }
+                 });
+@@ -103,6 +121,7 @@
+             config,
+             skipped,
+             wait_for_key: true,
++            refresh,
+         })
+     }
+ 
+@@ -125,12 +144,23 @@
+         }
+         self.wait_for_key = self.frames.try_send(frame).is_err();
+         if self.wait_for_key {
++            if let Some(g) = &self.refresh {
++                g.request();
++            }
+             self.skipped.fetch_add(1, Relaxed);
+         }
+     }
+ }
+ 
++fn accepts_pli(packet: &dyn webrtc::rtcp::packet::Packet, ssrc: u32) -> bool {
++    packet
++        .as_any()
++        .downcast_ref::<PictureLossIndication>()
++        .is_some_and(|p| p.media_ssrc == ssrc)
++}
++
+ struct Viewer {
++    pli: Arc<AtomicBool>,
+     connection: RTCPeerConnection,
+     track: Arc<TrackLocalStaticRTP>,
+ }
+@@ -138,6 +168,7 @@
+ async fn create_viewer(
+     config: VideoConfig,
+     offer: RTCSessionDescription,
++    feedback: bool,
+ ) -> TransportResult<(Viewer, RTCSessionDescription)> {
+     let capability = config.rtp_capability();
+     let mut media = MediaEngine::default();
+@@ -163,9 +194,29 @@
+         "h264".into(),
+         "n1".into(),
+     ));
++    let pli = Arc::new(AtomicBool::new(false));
+     let result = async {
+         let sender = connection.add_track(track.clone()).await?;
+-        tokio::spawn(async move { while sender.read_rtcp().await.is_ok() {} });
++        let notice = pli.clone();
++        tokio::spawn(async move {
++            while let Ok((packets, _)) = sender.read_rtcp().await {
++                if feedback
++                    && packets
++                        .iter()
++                        .any(|p| p.as_any().is::<PictureLossIndication>())
++                {
++                    let params = sender.get_parameters().await;
++                    if params
++                        .encodings
++                        .iter()
++                        .any(|e| packets.iter().any(|p| accepts_pli(p.as_ref(), e.ssrc)))
++                    {
++                        // Viewer-local flag. A superseded peer cannot refresh its successor.
++                        notice.store(true, Relaxed);
++                    }
++                }
++            }
++        });
+         connection.set_remote_description(offer).await?;
+         let answer = connection.create_answer(None).await?;
+         let mut gathering = connection.gathering_complete_promise().await;
+@@ -186,7 +237,14 @@
+     }
+     .await;
+     match result {
+-        Ok(local) => Ok((Viewer { connection, track }, local)),
++        Ok(local) => Ok((
++            Viewer {
++                connection,
++                track,
++                pli,
++            },
++            local,
++        )),
+         Err(error) => {
+             let _ = connection.close().await;
+             Err(error)
+@@ -198,6 +256,7 @@
+     mut socket: UnixStream,
+     mut config: watch::Receiver<Option<VideoConfig>>,
+     viewer: Arc<Mutex<Option<Arc<Viewer>>>>,
++    feedback: bool,
+ ) -> TransportResult<()> {
+     let mut request = Vec::new();
+     timeout(
+@@ -217,7 +276,7 @@
+         .and_then(Result::ok)
+         .and_then(|value| value.clone());
+     let reply = if let Some(settings) = settings {
+-        match create_viewer(settings, offer).await {
++        match create_viewer(settings, offer, feedback).await {
+             Ok((candidate, answer)) => {
+                 let previous = viewer.lock().await.replace(Arc::new(candidate));
+                 if let Some(previous) = previous {
+@@ -354,6 +413,41 @@
+             next[0].header.sequence_number,
+             first.last().unwrap().header.sequence_number.wrapping_add(1)
+         );
++    }
++
++    #[test]
++    fn feedback_only_for_our_media_stream() {
++        let pli = PictureLossIndication {
++            sender_ssrc: 42,
++            media_ssrc: 9,
++        };
++        assert!(accepts_pli(&pli, 9));
++        assert!(!accepts_pli(&pli, 42));
++    }
++
++    #[test]
++    fn backpressure_requests_a_fresh_key_and_suppresses_dependents() {
++        let (frames, mut rx) = mpsc::channel(1);
++        let (config, _) = watch::channel(None);
++        let g = Arc::new(Refresh::new(2));
++        let mut t = Transport {
++            frames,
++            config,
++            skipped: Arc::new(AtomicU64::new(0)),
++            wait_for_key: true,
++            refresh: Some(g.clone()),
++        };
++        t.push(frame(0));
++        t.push(frame(1));
++        assert_eq!(rx.try_recv().unwrap().pts, 0);
++        let mut dependent = frame(2);
++        dependent.key = 0;
++        t.push(dependent);
++        assert!(rx.try_recv().is_err());
++        assert_eq!(g.requested.load(Relaxed), 1);
++        assert_eq!(t.skipped.load(Relaxed), 2);
++        t.push(frame(3));
++        assert_eq!(rx.try_recv().unwrap().pts, 3);
+     }
+ 
+     #[tokio::test]
+@@ -447,12 +541,16 @@
+     config: watch::Receiver<Option<VideoConfig>>,
+     mut frames: mpsc::Receiver<EncodedFrame>,
+     skipped: Arc<AtomicU64>,
++    refresh: Option<Arc<Refresh>>,
+ ) {
++    let feedback = refresh.is_some();
+     let viewer = Arc::new(Mutex::new(None::<Arc<Viewer>>));
+     let signal_viewer = viewer.clone();
+     let signaling = tokio::spawn(async move {
+         while let Ok((socket, _)) = listener.accept().await {
+-            if let Err(error) = signal(socket, config.clone(), signal_viewer.clone()).await {
++            if let Err(error) =
++                signal(socket, config.clone(), signal_viewer.clone(), feedback).await
++            {
+                 eprintln!("WebRTC signaling failed: {error}");
+             }
+         }
+@@ -460,6 +558,7 @@
+     let mut packetizer = Packetizer::new();
+     let mut active_viewer: Option<Arc<Viewer>> = None;
+     let mut await_idr = true;
++    let mut asked = false;
+     let mut counters = Counters::default();
+     let started = Instant::now();
+     let mut report = tokio::time::interval(Duration::from_secs(1));
+@@ -471,12 +570,21 @@
+                 let Some(current) = current else { continue };
+                 if current.connection.connection_state() != RTCPeerConnectionState::Connected {
+                     await_idr = true;
++                    asked = false;
+                     continue;
+                 }
+                 if !active_viewer.as_ref().is_some_and(|old| Arc::ptr_eq(old, &current)) {
+                     active_viewer = Some(current.clone());
+                     packetizer = Packetizer::new();
+                     await_idr = true;
++                    asked = false;
++                }
++                if let Some(g) = &refresh {
++                    let lost = current.pli.swap(false, Relaxed);
++                    if frame.key == 0 && (lost || (await_idr && !asked)) {
++                        g.request();
++                        asked = true;
++                    }
+                 }
+                 if await_idr && frame.key == 0 {
+                     continue;
+@@ -486,13 +594,26 @@
+                 let prepared = packetizer.prepare(&frame);
+                 #[cfg(not(feature = "rtp-stream"))]
+                 let prepared = packetizer.packets(&frame);
+-                let Ok(packets) = prepared else { continue };
++                let Ok(packets) = prepared else {
++                    if let Some(g) = &refresh {
++                        await_idr = true;
++                        asked = true;
++                        g.request();
++                    }
++                    continue;
++                };
+                 if packets.is_empty() {
++                    if let Some(g) = &refresh {
++                        await_idr = true;
++                        asked = true;
++                        g.request();
++                    }
+                     continue;
+                 }
+                 counters.payload_us += time.elapsed().as_micros() as u64;
+                 counters.frames += 1;
+                 await_idr = false;
++                asked = false;
+                 #[cfg(feature = "rtp-stream")]
+                 let packets = {
+                     let mut batch = packets;
+@@ -508,6 +629,7 @@
+                     let sent = current.track.write_rtp(&packet).await;
+                     if !matches!(sent, Ok(n) if n > 0) {
+                         await_idr = true;
++                        if let Some(g) = &refresh { g.request(); asked = true; }
+                         break;
+                     }
+                     counters.packets += 1;
+diff --git a/engine/src/refresh.rs b/engine/src/refresh.rs
+new file mode 100644
+--- /dev/null
++++ b/engine/src/refresh.rs
+@@ -0,0 +1,73 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++//! Explicit, short direct-camera sessions only. Keep recovery IDRs independent
++//! from the rate limiter for optional receiver requests.
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
++use std::time::{Duration, Instant};
++
++pub(crate) struct Refresh {
++    pub seconds: u32,
++    pending: AtomicBool,
++    pub requested: AtomicU64,
++    pub forced: AtomicU64,
++}
++
++// One extra early refresh after the first request of a short session.
++// The first optional request usually provides the viewer's join frame.
++#[derive(Default)]
++pub(crate) struct Gate {
++    last: Option<Instant>,
++    count: u64,
++}
++
++impl Refresh {
++    pub fn new(seconds: u32) -> Self {
++        Self {
++            seconds,
++            pending: AtomicBool::new(false),
++            requested: AtomicU64::new(0),
++            forced: AtomicU64::new(0),
++        }
++    }
++
++    pub fn request(&self) {
++        self.requested.fetch_add(1, Relaxed);
++        self.pending.store(true, Relaxed);
++    }
++
++    // A single encoder owns last. Preserve one pending request during cooldown.
++    pub fn take(&self, gate: &mut Gate, now: Instant) -> bool {
++        let minimum = if gate.count == 1 { 120 } else { 500 };
++        if gate
++            .last
++            .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(minimum))
++            || !self.pending.swap(false, Relaxed)
++        {
++            return false;
++        }
++        gate.last = Some(now);
++        gate.count += 1;
++        self.forced.fetch_add(1, Relaxed);
++        true
++    }
++}
++
++#[test]
++fn requests_coalesce_and_survive_cooldown() {
++    let r = Refresh::new(2);
++    let mut last = Gate::default();
++    let t = Instant::now();
++    assert!(!r.take(&mut last, t));
++    for _ in 0..100 {
++        r.request();
++    }
++    assert!(r.take(&mut last, t));
++    assert!(!r.take(&mut last, t + Duration::from_millis(119)));
++    r.request();
++    assert!(!r.take(&mut last, t + Duration::from_millis(119)));
++    assert!(r.take(&mut last, t + Duration::from_millis(120)));
++    r.request();
++    assert!(!r.take(&mut last, t + Duration::from_millis(619)));
++    assert!(r.take(&mut last, t + Duration::from_millis(620)));
++    assert!(!r.take(&mut last, t + Duration::from_secs(2)));
++    assert_eq!(r.forced.load(Relaxed), 3);
++}

@@ -2,6 +2,8 @@
 
 [中文](RTP-STREAM.zh-CN.md) · [Candidate patch](rtp-stream.patch) · [Test sources](rtp-stream-tests.tar.gz) · [Trial data](rtp-stream.json) · [Upstream queue comparison](UVC-LATEST.md)
 
+[On-demand keyframes and WebRTC loss feedback](UVC-REFRESH.md)
+
 **Offline candidate, disabled at build time by default.** Across two synthetic 1080p streams on WSL, packetization took about 1.1 to 1.6 microseconds less per picture. The largest reduction in temporary heap use came from fragmenting large keyframes on demand. RTP packets were identical, so this change saved no bandwidth. Capture, VDEC, HCODEC, OneKVM and the 3390 console are unchanged.
 
 ## Where it works
