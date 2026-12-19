@@ -1,0 +1,97 @@
+--- a/drivers/staging/media/meson/vdec/vdec.c
++++ b/drivers/staging/media/meson/vdec/vdec.c
+@@ -35,6 +35,15 @@
+ #define SIZE_VIFIFO SZ_16M
+ #define VDEC_INACTIVE_TIMEOUT_MS 1000
+ 
++static bool mjpeg_recycle_wake;
++module_param(mjpeg_recycle_wake, bool, 0400);
++MODULE_PARM_DESC(mjpeg_recycle_wake, "Wake the MJPEG recycle worker on capture return");
++
++static bool vdec_wake_on_return(struct amvdec_session *sess)
++{
++	return mjpeg_recycle_wake && sess->fmt_out->pixfmt == V4L2_PIX_FMT_MJPEG;
++}
++
+ static u32 get_output_size(const struct amvdec_codec_ops *codec_ops,
+ 			   u32 width, u32 height)
+ {
+@@ -111,9 +120,13 @@
+ 	struct amvdec_core *core = sess->core;
+ 	struct amvdec_codec_ops *codec_ops = sess->fmt_out->codec_ops;
+ 	struct amvdec_buffer *tmp, *n;
++	bool wake = vdec_wake_on_return(sess);
++	bool retry;
+ 
+ 	while (!kthread_should_stop()) {
+ 		mutex_lock(&sess->bufs_recycle_lock);
++		if (wake)
++			atomic_set(&sess->recycle_pending, 0);
+ 		list_for_each_entry_safe(tmp, n, &sess->bufs_recycle, list) {
+ 			if (!codec_ops->can_recycle(core))
+ 				break;
+@@ -122,9 +135,22 @@
+ 			list_del(&tmp->list);
+ 			kfree(tmp);
+ 		}
++		retry = !list_empty(&sess->bufs_recycle);
+ 		mutex_unlock(&sess->bufs_recycle_lock);
+ 
+-		usleep_range(5000, 10000);
++		if (!wake) {
++			usleep_range(5000, 10000);
++			continue;
++		}
++
++		/* A busy mailbox may clear without another QBUF to wake us. */
++		if (retry)
++			wait_event_interruptible_hrtimeout(sess->recycle_wait,
++				kthread_should_stop() || atomic_read(&sess->recycle_pending),
++				ms_to_ktime(5));
++		else
++			wait_event_interruptible(sess->recycle_wait,
++				kthread_should_stop() || atomic_read(&sess->recycle_pending));
+ 	}
+ 
+ 	return 0;
+@@ -296,7 +322,11 @@
+ 
+ 	mutex_lock(&sess->bufs_recycle_lock);
+ 	list_add_tail(&new_buf->list, &sess->bufs_recycle);
++	if (vdec_wake_on_return(sess))
++		atomic_set(&sess->recycle_pending, 1);
+ 	mutex_unlock(&sess->bufs_recycle_lock);
++	if (vdec_wake_on_return(sess))
++		wake_up_interruptible(&sess->recycle_wait);
+ }
+ 
+ static void vdec_m2m_device_run(void *priv)
+@@ -1394,6 +1424,8 @@
+ 
+ 	INIT_LIST_HEAD(&sess->timestamps);
+ 	INIT_LIST_HEAD(&sess->bufs_recycle);
++	init_waitqueue_head(&sess->recycle_wait);
++	atomic_set(&sess->recycle_pending, 0);
+ 	INIT_WORK(&sess->esparser_queue_work, esparser_queue_all_src);
+ 	atomic_set(&sess->m2m_job_running, AMVDEC_M2M_JOB_IDLE);
+ 	mutex_init(&sess->lock);
+--- a/drivers/staging/media/meson/vdec/vdec.h
++++ b/drivers/staging/media/meson/vdec/vdec.h
+@@ -316,6 +316,8 @@
+  * @vififo_context_valid: whether the saved VIFIFO registers are valid
+  * @bufs_recycle: list of buffers that need to be recycled
+  * @bufs_recycle_lock: lock for the bufs_recycle list
++ * @recycle_wait: wait queue for MJPEG capture returns
++ * @recycle_pending: a producer queued a return since the last drain
+  * @recycle_thread: task struct for the recycling thread
+  * @timestamps: chronological list of src timestamps
+  * @ts_spinlock: spinlock for the timestamps list
+@@ -381,6 +383,8 @@
+ 
+ 	struct list_head bufs_recycle;
+ 	struct mutex bufs_recycle_lock; /* bufs_recycle list lock */
++	wait_queue_head_t recycle_wait;
++	atomic_t recycle_pending;
+ 	struct task_struct *recycle_thread;
+ 
+ 	struct list_head timestamps;

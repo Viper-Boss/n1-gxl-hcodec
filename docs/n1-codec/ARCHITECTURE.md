@@ -113,6 +113,31 @@ The successful maintenance run took 19.90 seconds. An earlier attempt stopped at
 
 For reproduction, extract [the service source archive](n1-codec-source.tar.gz) and overlay the diagnostic archive at its root. The overlay includes the exact JPEGs, their generator, the trace tests and the ARM64 build helper used in this run. `run_complexity.py` expects the verified N1 broker installation from this experiment. It checks the broker, executable, fixtures, drivers and firmware, takes the production hardware lock, and restores the original module before releasing it.
 
+### Reserving a slot and waking the recycle worker · 2026-12-19
+
+**Under sustained slot pressure, reserving one VDEC slot produced the largest gain.** On the Phicomm N1, this change alone raised synthetic H.264 output from 16.69 to 28.48 fps. Adding immediate wakeup brought output to 28.73 fps. Two short passes give limited evidence for a sustained gain of that last 0.25 fps.
+
+| Held slot limit and recycling | Decode P50 / P95 (ms) | Return to recycle P50 / P95 (ms) | Same-frame JPEG to H.264 P50 (ms) | Decode fps | H.264 fps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Four, polling | 59.83 / 60.83 | 6.86 / 9.07 | 258.85 | 16.67 | 16.69 |
+| Three, polling | 34.69 / 35.80 | 5.33 / 9.10 | 124.01 | 28.43 | 28.48 |
+| Four, immediate wake | 53.24 / 55.75 | 0.14 / 0.30 | 236.78 | 18.63 | 18.63 |
+| Three, immediate wake | 34.66 / 35.48 | 0.13 / 0.28 | 123.75 | 28.66 | 28.73 |
+
+Relative to four held slots with polling, reserving one slot saved 25.13 ms per decode, wakeup alone saved 6.59 ms, and the combination saved 25.17 ms. Both four-slot cases reused the slot just returned in 80/80 frames. Both three-slot cases did so in 0/80. A spare surface lets the decoder overlap work with the previous slot's return, explaining why the savings do not add up. Even with both changes the parser-return-to-IRQ interval was about 32.06 ms, above the 16.67 ms interval for 60 fps.
+
+**Timing boundaries.** All cases allocated four capture surfaces and started a new VDEC submission alongside HCODEC processing the oldest held DMA-BUF. Each phase prefilled four frames. Reserve mode returned the fourth at prefill. The harness then retained each replacement after both the new decode and the earlier encode completed. This deliberately sustained a three- or four-frame backlog. Decode spans iteration submission to decoded dequeue. Return spans QBUF initiation to the recycle callback entry. Same-frame time tracks the original JPEG submission through the corresponding H.264 packet, including the artificial queue. The combined saving of 135.10 ms in this measure includes a shorter queue and faster turnover. Capture, OneKVM, transport and browser latency are outside this test.
+
+**Controls.** All phases used the same 315,597-byte 1920×1080 Q55 4:2:2 JPEG. The sampled VDEC clock was 666.67 MHz. HCODEC settings were 60 fps, requested 3 Mbps, GOP 30 and initial QP 32. The same candidate module ran the four cases in table order and then in reverse. Each phase measured 40 frames after eight warm-up frames, for 320 measurements. Each P50 and P95 entry averages the corresponding two phase percentiles. Rates divide 80 actual completions by the two elapsed intervals combined, starting at the last warm-up completion. The optional JPEG preparation probe remained unaligned. All required decode, recycle and encode timings were present.
+
+**Candidate patches and reproduction.**
+
+- Apply the [reserve-one patch](vdec-reserve-one.patch) at the root of the extracted [service source](n1-codec-source.tar.gz). The hardware worker retains at most three decoded surfaces. At capacity it returns the newly decoded, unsubmitted frame and counts a drop. Encoder-owned frames follow the existing lifetime rules. The isolated patch passed native and ARM64 tests. The pressure harness used the same slot accounting. Live drop rate and saturation frequency remain unmeasured.
+- Apply the [wakeup patch](vdec-recycle-wake.patch) after the [MJPEG patch](n1-gxl-mjpeg-decoder-experimental.patch) on the [ophub kernel revision](https://github.com/ophub/linux-6.18.y/commit/2d02d0ce29a1672d9326f865dd9be8006cd03e91). The module parameter `mjpeg_recycle_wake` defaults to 0. Setting it to 1 wakes the worker on MJPEG capture returns and retains a 5 ms timeout for a busy firmware mailbox. The N1 build used the matching 6.18.65-ophub headers and passed MODPOST, architecture, dependency and version checks.
+- Recompute the [eight phase records](vdec-wake-bench.jsonl) with `python3 summary.py vdec-wake-bench.jsonl` from the [diagnostic archive](vdec-wake-bench-source.tar.gz). Extract this overlay at the root of a fresh service source tree for the benchmark including the reservation logic. The kernel build helper expects the patched `vdec/` sources, the ARM GCC 15.3 toolchain and a readable reference module. The hardware runner checks the specific deployed broker and firmware and takes the hardware lock.
+
+An initial run stopped on incomplete recycle pairing and restored the original driver. Bounding each match by the next dequeue of that slot excluded ambiguous teardown returns. The complete rerun took 26.32 seconds. The stock decoder was restored, the temporary encoder unloaded, and probes and staging files removed. OneKVM 0.2.9 passed its health check with the same container ID, start time and restart count. Both changes are published as candidates.
+
 ### HCODEC isolation experiment · 2026-12-12
 
 On the same N1, the already verified driver lease was used for a 17.6-second synthetic test, without opening the USB capture device or streaming any video. Two deliberately complex, alternating 1080p JPEGs were predecoded once into I420 DMA-BUFs. At each encoder rate setting (30 and 60 fps, requested 3 Mbps, GOP 30), 64 frames were measured in each phase after four warm-up frames, using the same encoder instance. In the middle phase a separate VDEC context continuously decoded the same fixtures.

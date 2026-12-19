@@ -1,0 +1,97 @@
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -21,9 +21,37 @@
+ 
+ const BUFFERS_PER_CPU_WORKER: usize = 2;
+ 
++/// Only the decode worker issues tokens. Other threads can only drop them.
++pub(super) struct CaptureWindow {
++    owner: Arc<()>,
++    capacity: usize,
++}
++
++pub(super) struct CaptureToken {
++    _owner: Arc<()>,
++}
++
++impl CaptureWindow {
++    pub(super) fn new(slots: usize, reserve_one: bool) -> Self {
++        Self {
++            owner: Arc::new(()),
++            capacity: slots.saturating_sub(usize::from(reserve_one)),
++        }
++    }
++
++    pub(super) fn retain(&mut self) -> Option<CaptureToken> {
++        let held = Arc::strong_count(&self.owner) - 1;
++        (held < self.capacity).then(|| CaptureToken {
++            _owner: self.owner.clone(),
++        })
++    }
++}
++
+ struct CaptureLease {
+     device: Arc<File>,
+     index: u32,
++    // Dropped after the capture buffer has been queued back to the driver.
++    token: Option<CaptureToken>,
+ }
+ 
+ impl Drop for CaptureLease {
+@@ -99,6 +127,7 @@
+                 let lease = CaptureLease {
+                     device: device.clone(),
+                     index,
++                    token: None,
+                 };
+                 let dma = planes
+                     .get(index as usize)
+@@ -161,6 +190,10 @@
+         let busy = Arc::new(AtomicBool::new(false));
+         let worker_busy = busy.clone();
+         let hardware = matches!(decoder, Decoder::Hardware { .. });
++        let mut window = match &decoder {
++            Decoder::Hardware { planes, .. } => Some(CaptureWindow::new(planes.len(), true)),
++            Decoder::Software { .. } => None,
++        };
+         let thread = Builder::new()
+             .name(if hardware {
+                 "gxl-vdec".into()
+@@ -190,6 +223,16 @@
+                                 wall.elapsed(),
+                                 thread_cpu_us().saturating_sub(cpu),
+                             );
++                        }
++                    }
++                    // At saturation return only the newly decoded, unsubmitted
++                    // frame. Never reclaim a surface already sent to HCODEC.
++                    if let (Some(window), Ok(Some(decoded))) = (&mut window, &mut result) {
++                        if let FrameStorage::Hardware { _lease, .. } = &mut decoded.storage {
++                            _lease.token = window.retain();
++                            if _lease.token.is_none() {
++                                result = Ok(None);
++                            }
+                         }
+                     }
+                     let failed = result.is_err();
+@@ -539,6 +582,20 @@
+     use super::*;
+ 
+     #[test]
++    fn reserve_reopens_only_when_a_capture_lease_is_released() {
++        let mut window = CaptureWindow::new(4, true);
++        let mut held: Vec<_> = (0..3).map(|_| window.retain().unwrap()).collect();
++        assert!(window.retain().is_none());
++        drop(held.pop());
++        held.push(window.retain().unwrap());
++        assert!(window.retain().is_none());
++        let mut control = CaptureWindow::new(4, false);
++        let all: Vec<_> = (0..4).map(|_| control.retain().unwrap()).collect();
++        assert!(control.retain().is_none());
++        drop(all);
++    }
++
++    #[test]
+     fn hardware_only_allows_one_pending_frame_and_never_uses_cpu() {
+         let (jobs, input) = sync_channel(1);
+         let worker = Worker {
