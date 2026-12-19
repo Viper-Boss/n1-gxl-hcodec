@@ -2,6 +2,10 @@
 
 [中文](ARCHITECTURE.zh-CN.md) · [Independent service source bundle](n1-codec-source.tar.gz)
 
+**[Direct UVC hardware path](UVC-DIRECT.md)** · [Standalone patch](uvc-direct.patch)
+
+With exclusive access to an idle camera, VDEC and HCODEC processed all 1,440 frames at 1080p30. Chrome presented 29.99 fps. This experiment bypasses the OneKVM input path described below. The installed service is unchanged.
+
 **[Adaptive luma and 30-minute Chrome capture test](ADAPTIVE-60.md)** · [Candidate patch](hcodec-adaptive-luma.patch) · [Timeline](hcodec-adaptive-30min.svg)
 
 On 2026-12-20, the direct 1080p60 experiment averaged 57.22 fps presented in Chrome and 59.81 fps in the last 20 minutes. The report covers lower frame rates and quality in the first ten minutes. Filtering defaults to off. OneKVM and the installed service remain unchanged.

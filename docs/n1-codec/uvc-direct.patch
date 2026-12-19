@@ -1,0 +1,726 @@
+diff --git a/engine/src/direct.rs b/engine/src/direct.rs
+new file mode 100644
+--- /dev/null
++++ b/engine/src/direct.rs
+@@ -0,0 +1,316 @@
++//! Opt-in direct MJPEG capture, sharing decoded planes with HCODEC.
++//! Only an already-open, nonblocking UVC fd is accepted. Never set format or FPS.
++use std::fs::File;
++use std::os::fd::{AsFd, AsRawFd};
++use std::path::Path;
++use std::sync::atomic::Ordering::Relaxed;
++use std::time::{Duration, Instant};
++
++use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
++use v4l2r::bindings::v4l2_streamparm;
++use v4l2r::ioctl::{
++    self, BufferFlags, Capability, DqBufIoctlError, IoctlConvertError, MemoryConsistency,
++    PlaneMapping, V4l2Buffer,
++};
++use v4l2r::memory::MemoryType;
++use v4l2r::{Format, QueueType};
++
++use crate::mjpeg_v4l2::{dequeue, map_buffer, queue_buffer, V4l2MjpegDecoder};
++use crate::{AppError, Metrics, Options, Result};
++
++const UVC: QueueType = QueueType::VideoCapture;
++
++fn error(e: impl std::fmt::Display) -> AppError {
++    AppError::VideoError(format!("direct UVC: {e}"))
++}
++
++pub(super) struct Camera {
++    file: File,
++    maps: Vec<PlaneMapping>,
++    count: u64,
++    limit: u64,
++    last_sequence: Option<u32>,
++    gaps: u64,
++    last_ms: i64,
++    first_ms: i64,
++    invalid: u64,
++    skipped: u64,
++    pending: Option<(i64, usize)>,
++}
++
++impl Camera {
++    pub(super) fn open(path: &Path, options: &Options) -> Result<Self> {
++        if !path.to_string_lossy().starts_with("fd:")
++            || options.cpu_count() != 0
++            || (options.size.width, options.size.height) != (1920, 1080)
++            || !matches!(options.fps, 30 | 60)
++        {
++            return Err(error("expected inherited fd, hardware mode and 1080p30/60"));
++        }
++        let file = crate::linux::open_device(path, true).map_err(error)?;
++        // F_GETFL only reads status. Do not modify a broker's file description.
++        let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
++        if flags < 0 || flags & libc::O_NONBLOCK == 0 {
++            return Err(error("expected a nonblocking camera"));
++        }
++        let cap = ioctl::querycap::<Capability>(&file).map_err(error)?;
++        if cap.driver != "uvcvideo" {
++            return Err(error("expected uvcvideo"));
++        }
++        let fmt = ioctl::g_fmt::<Format>(&file, UVC).map_err(error)?;
++        let parm = ioctl::g_parm::<v4l2_streamparm>(&file, UVC).map_err(error)?;
++        // The single-plane capture queue selects the capture union member.
++        let iv = unsafe { parm.parm.capture.timeperframe };
++        if (fmt.width, fmt.height) != (1920, 1080)
++            || fmt.pixelformat != b"MJPG".into()
++            || iv.numerator == 0
++            || iv.numerator.checked_mul(options.fps) != Some(iv.denominator)
++        {
++            return Err(error("unexpected UVC format or cadence"));
++        }
++        let n =
++            ioctl::reqbufs::<usize>(&file, UVC, MemoryType::Mmap, 2, MemoryConsistency::empty())
++                .map_err(error)?;
++        if !(2..=4).contains(&n) {
++            return Err(error("unexpected UVC buffer count"));
++        }
++        let mut maps = Vec::with_capacity(n);
++        for i in 0..n {
++            maps.push(map_buffer(&file, UVC, i, 1)?.remove(0));
++            queue_buffer(&file, UVC, i as u32, &[0])?;
++        }
++        ioctl::streamon(&file, UVC).map_err(error)?;
++        Ok(Self {
++            file,
++            maps,
++            count: 0,
++            limit: options.capture_limit,
++            last_sequence: None,
++            gaps: 0,
++            last_ms: 0,
++            first_ms: 0,
++            invalid: 0,
++            skipped: 0,
++            pending: None,
++        })
++    }
++
++    pub(super) fn finished(&self) -> bool {
++        self.full() && self.pending.is_none()
++    }
++
++    fn account(&mut self, b: &V4l2Buffer, m: &Metrics) -> Result<usize> {
++        let n = *b
++            .planes_iter()
++            .next()
++            .ok_or_else(|| error("no plane"))?
++            .bytesused as usize;
++        let buf = self
++            .maps
++            .get(b.index() as usize)
++            .ok_or_else(|| error("bad index"))?;
++        if n > buf.len() || !b.flags().contains(BufferFlags::TIMESTAMP_MONOTONIC) {
++            return Err(error("invalid capture bounds or clock"));
++        }
++        if let Some(prev) = self.last_sequence {
++            self.gaps += missing(prev, b.sequence())?;
++        }
++        self.last_sequence = Some(b.sequence());
++        let ts = b.timestamp();
++        let ms = ts.tv_sec as i64 * 1000 + ts.tv_usec as i64 / 1000;
++        if ms <= self.last_ms {
++            return Err(error("non-increasing capture time"));
++        }
++        if self.count == 0 {
++            self.first_ms = ms
++        }
++        self.last_ms = ms;
++        self.count += 1;
++        m.received.fetch_add(1, Relaxed);
++        m.received_bytes.fetch_add(n as u64, Relaxed);
++        Ok(n)
++    }
++
++    fn full(&self) -> bool {
++        self.limit != 0 && self.count >= self.limit
++    }
++
++    // Only called with a CPU-owned decoder OUTPUT buffer. A newer compressed
++    // picture can supersede an older staged one until that buffer is queued.
++    fn stage(&mut self, codec: &mut V4l2MjpegDecoder, m: &Metrics, b: V4l2Buffer) -> Result<()> {
++        let len = self.account(&b, m)?;
++        let jpeg = &self.maps[b.index() as usize][..len];
++        let valid = !b.flags().contains(BufferFlags::ERROR)
++            && baseline422(jpeg)
++            && codec.stage_jpeg(jpeg)?;
++        queue_buffer(&self.file, UVC, b.index(), &[0])?;
++        if !valid {
++            m.decode_drops.fetch_add(1, Relaxed);
++            self.invalid += 1;
++            if self.invalid >= 4 {
++                return Err(error("too many invalid UVC buffers"));
++            }
++        } else if self.pending.replace((self.last_ms, len)).is_some() {
++            self.skipped += 1;
++            m.scheduler_drops.fetch_add(1, Relaxed);
++        }
++        Ok(())
++    }
++
++    pub(super) fn wait_for_decode(
++        &mut self,
++        codec: &mut V4l2MjpegDecoder,
++        m: &Metrics,
++        deadline: Instant,
++    ) -> Result<()> {
++        while !self.full() {
++            let left = deadline.saturating_duration_since(Instant::now());
++            if left.is_zero() {
++                return Err(error("decoder timeout"));
++            }
++            let mut fds = [
++                PollFd::new(codec.capture_file().as_fd(), PollFlags::POLLIN),
++                PollFd::new(self.file.as_fd(), PollFlags::POLLIN),
++            ];
++            match poll(&mut fds, PollTimeout::try_from(left).map_err(error)?) {
++                Ok(0) => return Err(error("decoder timeout")),
++                Err(nix::errno::Errno::EINTR) => continue,
++                Err(e) => return Err(error(e)),
++                Ok(_) => {}
++            }
++            let bad = PollFlags::POLLHUP | PollFlags::POLLNVAL | PollFlags::POLLERR;
++            if fds
++                .iter()
++                .any(|f| f.revents().unwrap_or(PollFlags::empty()).intersects(bad))
++            {
++                return Err(error("camera or decoder poll error"));
++            }
++            let ready = fds[0]
++                .revents()
++                .unwrap_or(PollFlags::empty())
++                .contains(PollFlags::POLLIN);
++            let available = fds[1]
++                .revents()
++                .unwrap_or(PollFlags::empty())
++                .contains(PollFlags::POLLIN);
++            if available {
++                match ioctl::dqbuf::<V4l2Buffer>(&self.file, UVC, MemoryType::Mmap) {
++                    Ok(b) => self.stage(codec, m, b)?,
++                    Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
++                    Err(e) => return Err(error(e)),
++                }
++            }
++            if ready {
++                break;
++            }
++        }
++        Ok(())
++    }
++
++    pub(super) fn decode(
++        &mut self,
++        codec: &mut V4l2MjpegDecoder,
++        m: &Metrics,
++    ) -> Result<Option<(i64, V4l2Buffer)>> {
++        while self.pending.is_none() {
++            if self.full() {
++                return Err(error("last UVC frame invalid"));
++            }
++            let b = dequeue(
++                &self.file,
++                UVC,
++                PollFlags::POLLIN,
++                Instant::now() + Duration::from_millis(800),
++            )?;
++            self.stage(codec, m, b)?;
++        }
++        let (pts, n) = self.pending.take().unwrap();
++        let start = Instant::now();
++        let result = codec.decode_staged(n, Some((self, m)))?;
++        if result.is_some() {
++            m.decode.record(start.elapsed())
++        }
++        Ok(result.map(|v| (pts, v)))
++    }
++}
++
++impl Drop for Camera {
++    fn drop(&mut self) {
++        let _ = ioctl::streamoff(&self.file, UVC);
++        eprintln!(
++            "UVC {} {} {} {} {}",
++            self.count,
++            self.gaps,
++            self.skipped,
++            self.invalid,
++            self.last_ms - self.first_ms
++        );
++    }
++}
++
++fn missing(previous: u32, next: u32) -> Result<u64> {
++    let d = next.wrapping_sub(previous);
++    if d == 0 || d > 0x7fff_ffff {
++        return Err(error("invalid UVC sequence"));
++    }
++    Ok((d - 1) as u64)
++}
++
++fn baseline422(p: &[u8]) -> bool {
++    if !p.starts_with(&[255, 216]) || p.len() > 1048576 - 1543 {
++        return false;
++    }
++    let mut i = 2;
++    while i + 4 <= p.len() && i < 65536 {
++        if p[i] != 255 {
++            return false;
++        }
++        while i < p.len() && p[i] == 255 {
++            i += 1
++        }
++        if i + 3 > p.len() {
++            return false;
++        }
++        let marker = p[i];
++        i += 1;
++        let n = u16::from_be_bytes([p[i], p[i + 1]]) as usize;
++        if n < 2 || n > p.len() - i {
++            return false;
++        }
++        if marker == 0xc0 {
++            return n == 17
++                && p[i + 2..i + 8] == [8, 4, 56, 7, 128, 3]
++                && p[i + 9] == 0x21
++                && p[i + 12] == 0x11
++                && p[i + 15] == 0x11;
++        }
++        if !matches!(marker, 0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe) {
++            return false;
++        }
++        i += n;
++    }
++    false
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn bounded_422_header_and_sequence_wrap() {
++        let mut b = [
++            255, 216, 255, 192, 0, 17, 8, 4, 56, 7, 128, 3, 1, 33, 0, 2, 17, 1, 3, 17, 1,
++        ];
++        assert!(baseline422(&b));
++        for i in 0..b.len() {
++            assert!(!baseline422(&b[..i]));
++        }
++        b[13] = 34;
++        assert!(!baseline422(&b));
++        b[3] = 194;
++        assert!(!baseline422(&b));
++        assert_eq!(missing(u32::MAX, 0).unwrap(), 0);
++        assert_eq!(missing(42, 45).unwrap(), 2);
++        assert!(missing(12, 11).is_err());
++        assert!(missing(12, 12).is_err());
++    }
++}
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -3,6 +3,8 @@
+ #[cfg(any(target_os = "linux", test))]
+ mod protocol;
+ 
++#[cfg(target_os = "linux")]
++mod direct;
+ #[cfg(target_os = "linux")]
+ mod h264_color;
+ #[cfg(target_os = "linux")]
+@@ -133,6 +135,8 @@
+         pub(super) kbps: u32,
+         pub(super) full_range: bool,
+         pub(super) cpu_workers: usize,
++        pub(super) camera: Option<PathBuf>,
++        pub(super) capture_limit: u64,
+     }
+ 
+     impl Options {
+@@ -258,7 +262,7 @@
+     }
+ 
+     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH]";
++        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N]";
+         let args: Vec<_> = std::env::args_os().skip(1).collect();
+         if args.len() == 5 && args[0] == "--probe" {
+             return probe(&args[1..]);
+@@ -308,6 +312,8 @@
+             kbps,
+             full_range: false,
+             cpu_workers: 2,
++            camera: None,
++            capture_limit: 0,
+         };
+         #[cfg(feature = "webrtc-output")]
+         let mut socket = None::<PathBuf>;
+@@ -318,7 +324,11 @@
+                 socket = Some(path.into());
+                 continue;
+             }
+-            if let Some(mode) = flag.strip_prefix("--mode=") {
++            if let Some(path) = flag.strip_prefix("--uvc=") {
++                options.camera = Some(path.into());
++            } else if let Some(n) = flag.strip_prefix("--capture-limit=") {
++                options.capture_limit = n.parse()?;
++            } else if let Some(mode) = flag.strip_prefix("--mode=") {
+                 options.mode = match mode {
+                     "hardware" => Mode::Hardware,
+                     "software" => Mode::Software,
+@@ -335,6 +345,12 @@
+                 return Err(USAGE.into());
+             }
+         }
++        if options.capture_limit != 0 && options.camera.is_none() {
++            return Err("capture limit requires a direct camera".into());
++        }
++        if options.camera.is_some() && options.mode != Mode::Hardware {
++            return Err("direct capture requires hardware mode".into());
++        }
+         if !(1..=4).contains(&options.cpu_workers) {
+             return Err("cpu-workers must be between 1 and 4".into());
+         }
+@@ -346,32 +362,34 @@
+             ParallelMjpegH264::open(&options, decoder, mailbox.clone(), metrics.clone())?;
+         #[cfg(feature = "webrtc-output")]
+         let mut transport = socket.as_deref().map(Transport::bind).transpose()?;
+-        let read_mailbox = mailbox.clone();
+-        let read_metrics = metrics.clone();
+-        std::thread::Builder::new()
+-            .name("jpeg-input".into())
+-            .spawn(move || {
+-                let mut input = io::stdin().lock();
+-                loop {
+-                    match read_jpeg(&mut input) {
+-                        Ok(Some(frame)) => {
+-                            read_metrics.received.fetch_add(1, Ordering::Relaxed);
+-                            read_metrics
+-                                .received_bytes
+-                                .fetch_add(frame.data.len() as u64, Ordering::Relaxed);
+-                            read_mailbox.push(frame);
+-                        }
+-                        Ok(None) => {
+-                            read_mailbox.finish(None);
+-                            break;
+-                        }
+-                        Err(error) => {
+-                            read_mailbox.finish(Some(error));
+-                            break;
++        if options.camera.is_none() {
++            let read_mailbox = mailbox.clone();
++            let read_metrics = metrics.clone();
++            std::thread::Builder::new()
++                .name("jpeg-input".into())
++                .spawn(move || {
++                    let mut input = io::stdin().lock();
++                    loop {
++                        match read_jpeg(&mut input) {
++                            Ok(Some(frame)) => {
++                                read_metrics.received.fetch_add(1, Ordering::Relaxed);
++                                read_metrics
++                                    .received_bytes
++                                    .fetch_add(frame.data.len() as u64, Ordering::Relaxed);
++                                read_mailbox.push(frame);
++                            }
++                            Ok(None) => {
++                                read_mailbox.finish(None);
++                                break;
++                            }
++                            Err(error) => {
++                                read_mailbox.finish(Some(error));
++                                break;
++                            }
+                         }
+                     }
+-                }
+-            })?;
++                })?;
++        }
+ 
+         let started = Instant::now();
+         let mut last_report = started;
+diff --git a/engine/src/mjpeg_v4l2.rs b/engine/src/mjpeg_v4l2.rs
+--- a/engine/src/mjpeg_v4l2.rs
++++ b/engine/src/mjpeg_v4l2.rs
+@@ -118,14 +118,36 @@
+ 
+     /// A rejected frame is recoverable once neither queue owns its buffers.
+     pub(super) fn decode_frame(&mut self, jpeg: &[u8]) -> Result<Option<V4l2Buffer>> {
++        if !self.stage_jpeg(jpeg)? {
++            return Ok(None);
++        }
++        self.decode_staged(jpeg.len(), None)
++    }
++
++    pub(super) fn capture_file(&self) -> &File {
++        &self.device
++    }
++
++    pub(super) fn stage_jpeg(&mut self, jpeg: &[u8]) -> Result<bool> {
+         if self.input.len() < PARSER_MIN_BUFFER {
+             return Err(video_error("MJPEG input buffer is too small"));
+         }
+         if !jpeg.starts_with(&[0xff, 0xd8]) || jpeg.len() > self.input.len() - PARSER_MAX_OVERHEAD {
+-            return Ok(None);
++            return Ok(false);
+         }
+ 
+         self.input[..jpeg.len()].copy_from_slice(jpeg);
++        Ok(true)
++    }
++
++    pub(super) fn decode_staged(
++        &mut self,
++        length: usize,
++        direct: Option<(&mut crate::direct::Camera, &crate::Metrics)>,
++    ) -> Result<Option<V4l2Buffer>> {
++        if length < 4 || length > self.input.len().saturating_sub(PARSER_MAX_OVERHEAD) {
++            return Err(video_error("invalid staged JPEG length"));
++        }
+         let timestamp_us = self.next_timestamp_us;
+         self.next_timestamp_us += 1;
+         let mut input = QBuffer::<MmapHandle>::new(INPUT, 0).set_timestamp(
+@@ -133,7 +155,7 @@
+             (timestamp_us % 1_000_000) as _,
+         );
+         let expected = input.timestamp;
+-        input.planes.push(QBufPlane::new(jpeg.len()));
++        input.planes.push(QBufPlane::new(length));
+         ioctl::qbuf::<_, ()>(&self.device, input).map_err(video_error)?;
+         if !self.output_streaming {
+             ioctl::streamon(&self.device, INPUT).map_err(video_error)?;
+@@ -141,8 +163,25 @@
+         }
+ 
+         let deadline = Instant::now() + DECODE_TIMEOUT;
+-        let decoded = dequeue(&self.device, CAPTURE, PollFlags::POLLIN, deadline)?;
+-        let input_done = dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)?;
++        let (decoded, input_done) = if let Some((camera, metrics)) = direct {
++            // The parser returns the only compressed slot before VDEC finishes.
++            // Never stage into it while the driver owns it.
++            let source = dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)?;
++            if source.index() != 0 || source.flags().contains(BufferFlags::ERROR) {
++                return Err(video_error("decoder input completion failed"));
++            }
++            camera.wait_for_decode(self, metrics, deadline)?;
++            (
++                dequeue(&self.device, CAPTURE, PollFlags::POLLIN, deadline)?,
++                source,
++            )
++        } else {
++            let decoded = dequeue(&self.device, CAPTURE, PollFlags::POLLIN, deadline)?;
++            (
++                decoded,
++                dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)?,
++            )
++        };
+         if decoded.flags().contains(BufferFlags::ERROR)
+             || input_done.flags().contains(BufferFlags::ERROR)
+         {
+diff --git a/engine/src/parallel.rs b/engine/src/parallel.rs
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -83,6 +83,51 @@
+ }
+ 
+ impl Decoder {
++    fn capture(
++        &mut self,
++        camera: &mut crate::direct::Camera,
++        metrics: &Metrics,
++    ) -> Result<Option<Decoded>> {
++        let Self::Hardware {
++            codec,
++            device,
++            planes,
++        } = self
++        else {
++            return Err(error("direct input requires VDEC"));
++        };
++        let Some((pts, decoded)) = camera.decode(codec, metrics)? else {
++            return Ok(None);
++        };
++        Self::wrap(device, planes, pts, decoded)
++    }
++
++    fn wrap(
++        device: &Arc<File>,
++        planes: &[DmaPlanes],
++        pts: i64,
++        decoded: v4l2r::ioctl::V4l2Buffer,
++    ) -> Result<Option<Decoded>> {
++        let index = decoded.index();
++        let lease = CaptureLease {
++            device: device.clone(),
++            index,
++        };
++        let dma = planes
++            .get(index as usize)
++            .cloned()
++            .ok_or_else(|| error("invalid VDEC buffer index"))?;
++        let bytes = decoder_plane_sizes(&decoded)?;
++        Ok(Some(Decoded {
++            storage: FrameStorage::Hardware {
++                planes: dma,
++                _lease: lease,
++            },
++            bytes,
++            pts,
++        }))
++    }
++
+     fn decode(&mut self, frame: Jpeg) -> Result<Option<Decoded>> {
+         let pts = frame.pts_ms;
+         match self {
+@@ -94,24 +139,7 @@
+                 let Some(decoded) = codec.decode_frame(&frame.data)? else {
+                     return Ok(None);
+                 };
+-                let index = decoded.index();
+-                let lease = CaptureLease {
+-                    device: device.clone(),
+-                    index,
+-                };
+-                let dma = planes
+-                    .get(index as usize)
+-                    .cloned()
+-                    .ok_or_else(|| error("invalid VDEC buffer index"))?;
+-                let bytes = decoder_plane_sizes(&decoded)?;
+-                Ok(Some(Decoded {
+-                    storage: FrameStorage::Hardware {
+-                        planes: dma,
+-                        _lease: lease,
+-                    },
+-                    bytes,
+-                    pts,
+-                }))
++                Self::wrap(device, planes, pts, decoded)
+             }
+             Self::Software {
+                 yuv,
+@@ -146,6 +174,51 @@
+ }
+ 
+ impl Worker {
++    fn capture(
++        mut camera: crate::direct::Camera,
++        mut decoder: Decoder,
++        output: Sender<Result<Option<Decoded>>>,
++        mailbox: Arc<Mailbox>,
++        metrics: Arc<Metrics>,
++    ) -> Result<Self> {
++        // No JPEG jobs in this mode. Closing the channel requests shutdown.
++        let (jobs, stop) = sync_channel(1);
++        let thread = Builder::new()
++            .name("uvc-vdec".into())
++            .spawn(move || {
++                let mut rejected = 0;
++                while !camera.finished() && matches!(stop.try_recv(), Err(TryRecvError::Empty)) {
++                    let mut result = decoder.capture(&mut camera, &metrics);
++                    if matches!(result, Ok(None)) {
++                        rejected += 1;
++                        if rejected >= MAX_CONSECUTIVE_FRAME_ERRORS {
++                            result = Err(error("three consecutive invalid direct frames"));
++                        }
++                    } else {
++                        rejected = 0;
++                    }
++                    let fatal = result.is_err();
++                    if output.send(result).is_err() {
++                        return;
++                    }
++                    mailbox.output_ready();
++                    if fatal {
++                        break;
++                    }
++                }
++                drop(camera);
++                mailbox.finish(None);
++                // VDEC must outlive every encoder lease, including the last one.
++                let _ = stop.recv();
++            })
++            .map_err(|cause| error(cause.to_string()))?;
++        Ok(Self {
++            jobs: Some(jobs),
++            busy: Arc::new(AtomicBool::new(false)),
++            thread: Some(thread),
++        })
++    }
++
+     fn start(
+         mut decoder: Decoder,
+         id: usize,
+@@ -307,6 +380,7 @@
+     results: Receiver<Result<Option<Decoded>>>,
+     has_hardware: bool,
+     next_cpu: usize,
++    direct: bool,
+     in_flight: usize,
+     encoding: usize,
+     ready: Option<Decoded>,
+@@ -341,6 +415,7 @@
+             results,
+             has_hardware,
+             next_cpu: 0,
++            direct: options.camera.is_some(),
+             in_flight: 0,
+             encoding: 0,
+             ready: None,
+@@ -354,13 +429,19 @@
+                 device,
+                 planes: encoder.sources.clone(),
+             };
+-            pipeline.workers.push(Worker::start(
+-                worker,
+-                0,
+-                send.clone(),
+-                mailbox.clone(),
+-                metrics.clone(),
+-            )?);
++            let hw = if let Some(path) = options.camera.as_deref() {
++                let camera = crate::direct::Camera::open(path, options)?;
++                Worker::capture(
++                    camera,
++                    worker,
++                    send.clone(),
++                    mailbox.clone(),
++                    metrics.clone(),
++                )?
++            } else {
++                Worker::start(worker, 0, send.clone(), mailbox.clone(), metrics.clone())?
++            };
++            pipeline.workers.push(hw);
+         }
+         if options.cpu_count() != 0 {
+             let heap = open_heap(&options.heap)?;
+@@ -451,7 +532,9 @@
+             }
+         }
+         while let Ok(result) = self.results.try_recv() {
+-            self.in_flight -= 1;
++            if !self.direct {
++                self.in_flight -= 1;
++            }
+             let Some(frame) = result? else {
+                 self.metrics.decode_drops.fetch_add(1, Ordering::Relaxed);
+                 continue;
+@@ -536,6 +619,7 @@
+             results,
+             has_hardware: true,
+             next_cpu: 0,
++            direct: false,
+             in_flight: 1,
+             encoding: 0,
+             ready: None,
+@@ -575,6 +659,7 @@
+             results,
+             has_hardware: true,
+             next_cpu: 0,
++            direct: false,
+             in_flight: 0,
+             encoding: 0,
+             ready: None,

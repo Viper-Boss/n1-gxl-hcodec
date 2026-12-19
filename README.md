@@ -10,6 +10,7 @@ Stock OneKVM 0.2.9 supplies MJPEG to the independent service. GXL VDEC decodes t
 
 | Test | Result |
 | --- | --- |
+| Direct 1080p30 hardware candidate | [UVC to VDEC and HCODEC](docs/n1-codec/UVC-DIRECT.md). Process CPU time fell **45.8%** and PSS fell 0.98 MiB versus a local pipe. Chrome presented **29.99 fps** in a separate segment. Hardware delivered 37.39 fps locally at 60 Hz input. |
 | 1080p30 hardware decode and encode | Over 105 seconds of sampled delivery, the N1 averaged 29.94 fps encoded and 29.82 fps sent. |
 | 1080p30 hardware versus software JPEG decode | The combined OneKVM and independent-service CPU time fell by 55.3%. Video payload averaged 56.51 Mbps for MJPEG input and 3.52 Mbps for H.264 output. |
 | 1080p60 MJPEG input | Earlier OneKVM MJPEG hybrid runs averaged 40.39 and 39.64 fps of H.264 output. |

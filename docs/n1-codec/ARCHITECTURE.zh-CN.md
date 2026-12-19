@@ -2,6 +2,10 @@
 
 [English](ARCHITECTURE.md) · [独立服务源码包](n1-codec-source.tar.gz)
 
+**[采集卡直连硬件编解码](UVC-DIRECT.zh-CN.md)** · [独立候选补丁](uvc-direct.patch)
+
+独占空闲采集卡时，1080p30 的 1,440 帧全部经 VDEC 和 HCODEC 处理，Chrome 呈现 29.99 fps。直采实验绕过下面介绍的 OneKVM 输入路径。已安装的服务保持原样。
+
 **[自适应亮度校正与 30 分钟 Chrome 实拍](ADAPTIVE-60.zh-CN.md)** · [候选补丁](hcodec-adaptive-luma.patch) · [分时曲线](hcodec-adaptive-30min.svg)
 
 2026-12-20，1080p60 独立直采实验的 Chrome 全程呈现均值为 57.22 fps，最后 20 分钟为 59.81 fps。前十分钟的低帧率与画质下降详见报告。滤波候选默认关闭，本轮不改变 OneKVM 或已安装的服务。
