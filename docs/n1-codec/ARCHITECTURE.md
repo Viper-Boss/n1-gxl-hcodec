@@ -161,6 +161,40 @@ An initial run stopped on incomplete recycle pairing and restored the original d
 
 **Reproduction and restoration.** Run `python3 summarize_live.py vdec-live60.jsonl` from the [live diagnostic archive](vdec-live60-source.tar.gz) on the [16 phase records](vdec-live60.jsonl). Extract the [service sources](n1-codec-source.tar.gz), [preceding benchmark overlay](vdec-wake-bench-source.tar.gz) and live overlay in that order. Follow the preceding module and engine build procedure. Build capture with `aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -static -o uvc-pipe uvc-pipe.c`. This diagnostic engine emits only timestamps, sizes and keyframe flags on its output pipe. The isolated run held the hardware lock for the test and completed in 87.94 seconds. Video stayed in memory on the N1. The runner restored 1080p30 and the stock decoder, and unloaded the temporary encoder. Staging files were removed. OneKVM 0.2.9 passed its health check with matching container identity, start time and restart count. Measurements end at local H.264 output.
 
+### HCODEC timing by source and switching pattern · 2026-12-19
+
+**Most of the extra hybrid time falls between encoder command entry and the completion interrupt.** The preceding live run averaged 14.61 ms with hardware decode and 24.03 ms with hybrid decode. Its counters give 0.252 and 0.147 ms for submission, then 14.104 and 23.635 ms waiting for completion. The new instrumented engine and kernel probes reproduced a similar 9.38 ms total gap. Live JPEGs averaged 415–417 kB across phases with changing content. Times below are arithmetic means per encoded frame in ms.
+
+| Live 1080p60 | Outputs | Output fps | Total encode | Input QBUF | Dequeue wait | Command entry to IRQ |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hardware, stable slots | 281 | 27.95 | 15.88 | 0.281 | 15.23 | 14.31 |
+| Hybrid, stable slots | 399 | 39.46 | 25.26 | 0.200 | 24.72 | 24.44 |
+| Hybrid, one slot rebound | 395 | 39.07 | 25.50 | 0.450 | 24.70 | 24.42 |
+
+**Source split.** In hybrid mode with stable slots, 136 VDEC outputs averaged 25.31 ms and 263 CPU outputs averaged 25.23 ms. Excluding keyframes yielded 25.15 and 25.52 ms respectively. None of the 391 P frames finished below 16 ms. The 275 hardware-only P frames averaged 15.73 ms with a 17.27 ms P95. Even the 125 hybrid P frames following another CPU frame averaged 25.63 ms. The current frame's origin alone cannot explain the delay.
+
+**DMA-BUF and cache handling.** Across both hybrid passes, assigning one encoder input index per producer buffer averaged 0.0067 ms per frame inside attach and map callbacks combined. Rebinding a single slot raised this to 0.1824 ms plus 0.0306 ms for unmap and detach. Reuse saved about 0.25 ms in QBUF and 0.24 ms overall. With reuse, three-plane CPU write synchronization averaged 0.019 ms for START and 0.233 ms for END over 351 software decodes, before encoder submission. The encoder thread spent another 0.009 ms per input in vb2_dc_prepare callbacks. These intervals include software and probe overhead. Import and preparation are nested in QBUF. The command interval overlaps dequeue wait.
+
+**One synthetic Q55 JPEG.** V denotes VDEC output, C denotes libyuv output, and X is an exact copy of the three V planes in independent CMA buffers. Decode and copying finished before measurement. Each pattern used a fresh encoder session with eight warm-up frames and 48 measured P frames, giving 96 measurements across both passes. HCODEC requested 3 Mbps and GOP 60. The synthetic initial IDR QP floor was 38 with subsequent QP selected by rate control.
+
+| Repeated sequence | Total ms | Command to IRQ ms | Mean bytes/frame | Mean QP |
+| --- | ---: | ---: | ---: | ---: |
+| V, hardware only | 18.31 | 17.00 | 3,409 | 28.48 |
+| C, software only | 18.94 | 17.70 | 4,613 | 28.60 |
+| VX, identical pixels across buffers | 18.26 | 17.01 | 3,410 | 28.48 |
+| VC, switch every frame | 25.25 | 23.28 | 31,520 | 43.58 |
+| CX, different pixels in two CMA buffers | 25.93 | 24.06 | 32,748 | 43.58 |
+| VVCC, switch every two frames | 23.59 | 21.83 | 20,286 | 42.62 |
+| VC, one slot rebound | 25.91 | 23.28 | 31,544 | 43.58 |
+| VY, substitute only software luma on alternate frames | 25.25 | 23.30 | 28,179 | 42.62 |
+| VU, substitute both software chroma planes on alternate frames | 20.24 | 18.86 | 9,679 | 41.58 |
+
+VC cost 6.99 ms more than VX. Changing luma alone reproduced nearly the entire difference. Within VVCC, the second frame from each source averaged 21.43 ms while the first after a switch averaged 25.74 ms, a 4.31 ms difference. Sampled mean absolute differences across the visible Y, U and V planes were 6.19, 2.08 and 2.57 levels on an 8-bit scale. The results support higher inter-frame prediction and rate-control costs when reconstructed pixels differ between decoders. The probes include command setup, device execution and interrupt latency. They cannot attribute the full live gap to a specific firmware operation. Even VX averaged over 16 ms in the command interval. Sustained sub-16 ms hybrid encoding remains unachieved.
+
+**Verification and reproduction.** Live tests ran hardware reuse, hybrid reuse and hybrid rebinding, then repeated in reverse with 300 inputs per phase and two CPU workers for hybrid. The 1,800 inputs had zero UVC sequence gaps, invalid frames or encoder errors. Userspace timings cover all 1,075 live and 864 synthetic outputs. Kernel averages exclude six live first frames and one synthetic chroma-control frame without unique event pairs. A synthetic C first IDR failed once each at floors 32 and 38. The runner restored the baseline both times. The table uses complete phases at 38, with the outstanding C and V repeats completed after the plane tests. Each run restored 1080p30 and the original decoder, unloaded the temporary encoder and verified OneKVM 0.2.9 container identity, start time and restart count. Probes and staging files were removed.
+
+Download the [per-frame numbers](hcodec-source-switch.jsonl.gz) and [diagnostic overlay with fixture](hcodec-source-switch-bench.tar.gz), then run `python3 summarize.py hcodec-source-switch.jsonl.gz`. Extract the overlay at the root of the clean [service source](n1-codec-source.tar.gz) and use the preceding capture and engine build steps. The runner verifies the specific N1 broker, modules and firmware. Its default path runs live and sequence tests. The `--controls-only` path runs the supplemental plane tests plus C and V. Frame intervals are in nanoseconds. Only timing and QP are retained from driver events. Live media remained in memory on the N1.
+
 ### HCODEC isolation experiment · 2026-12-12
 
 On the same N1, the already verified driver lease was used for a 17.6-second synthetic test, without opening the USB capture device or streaming any video. Two deliberately complex, alternating 1080p JPEGs were predecoded once into I420 DMA-BUFs. At each encoder rate setting (30 and 60 fps, requested 3 Mbps, GOP 30), 64 frames were measured in each phase after four warm-up frames, using the same encoder instance. In the middle phase a separate VDEC context continuously decoded the same fixtures.
