@@ -1,0 +1,149 @@
+{
+  "scope": "offline only, no module load or live CMA trace",
+  "base_commit": "16d8ab5850a496c6806e8a7b80932b10519ce76b",
+  "archive_compact_only": {
+    "compiler": "Arm GNU 15.3.Rel2",
+    "vermagic": "6.18.65-ophub SMP preempt mod_unload aarch64",
+    "import_ns": "DMA_BUF",
+    "modpost": true,
+    "btf": false,
+    "missing_prototypes": 13,
+    "module_sha256": "41443a9a8765c68027abc2d4584cac8be4efe7c7f3c556ae83df8e66eedd7b86",
+    "sources_matched_after_lf_normalization": 7
+  },
+  "workspace_requested_bytes": {
+    "original": 20971520,
+    "compact": 17825792
+  },
+  "runs": {
+    "both-host": {
+      "scope": "offline-mocked-dma",
+      "compiler": "gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+      "flags": [
+        "-std=gnu11",
+        "-O2",
+        "-Wall",
+        "-Werror",
+        "-Wno-sign-compare",
+        "-fsanitize=address,undefined",
+        "-fno-sanitize-recover=all",
+        "-fno-omit-frame-pointer"
+      ],
+      "counts": {
+        "configurations": 953154,
+        "gate_cases": 32,
+        "dma_pairs": 953171,
+        "failed_allocations": 1
+      },
+      "sha256_lf": {
+        "compat.c": "fa7377797ce1912d6c99c14ddbe1517ae1b51f9d1cbd12679a9001aae69b467f",
+        "compat.h": "41f0ac85d7a188c626f6b568be7faae24e8c75236ab1310b388dd2690a42503e",
+        "encoder.c": "fd851d0a14ca6fefcd0e98e30d9b5dfd6d0deef7b45dc888fe80dd301c31179e",
+        "encoder.h": "f76254587a585aedf18b0601de4e613a88b9b458a2cb4dbabe52b090f9943e32",
+        "hcodec_regs.h": "ab983be8162ab732e122e9cb802d074916c3d1c1a145d9dd5c4f1f49be1df823",
+        "Makefile": "5ea172cf803ecb671f0b824b58a4f92d89e0ae91c106bf76a6bc8be01a446a18",
+        "venc_v4l2.c": "f65b1017773779c449696f332beb6f624bd3bd75c24c7bbe237f31c47cf9d8b1"
+      }
+    },
+    "both-qemu": {
+      "scope": "offline-mocked-dma",
+      "compiler": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+      "flags": [
+        "-std=gnu11",
+        "-O2",
+        "-Wall",
+        "-Werror",
+        "-Wno-sign-compare",
+        "-static"
+      ],
+      "counts": {
+        "configurations": 953154,
+        "gate_cases": 32,
+        "dma_pairs": 953171,
+        "failed_allocations": 1
+      },
+      "sha256_lf": {
+        "compat.c": "fa7377797ce1912d6c99c14ddbe1517ae1b51f9d1cbd12679a9001aae69b467f",
+        "compat.h": "41f0ac85d7a188c626f6b568be7faae24e8c75236ab1310b388dd2690a42503e",
+        "encoder.c": "fd851d0a14ca6fefcd0e98e30d9b5dfd6d0deef7b45dc888fe80dd301c31179e",
+        "encoder.h": "f76254587a585aedf18b0601de4e613a88b9b458a2cb4dbabe52b090f9943e32",
+        "hcodec_regs.h": "ab983be8162ab732e122e9cb802d074916c3d1c1a145d9dd5c4f1f49be1df823",
+        "Makefile": "5ea172cf803ecb671f0b824b58a4f92d89e0ae91c106bf76a6bc8be01a446a18",
+        "venc_v4l2.c": "f65b1017773779c449696f332beb6f624bd3bd75c24c7bbe237f31c47cf9d8b1"
+      }
+    },
+    "compact-host": {
+      "scope": "offline-mocked-dma",
+      "compiler": "gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+      "flags": [
+        "-std=gnu11",
+        "-O2",
+        "-Wall",
+        "-Werror",
+        "-Wno-sign-compare",
+        "-fsanitize=address,undefined",
+        "-fno-sanitize-recover=all",
+        "-fno-omit-frame-pointer"
+      ],
+      "counts": {
+        "configurations": 953154,
+        "gate_cases": 32,
+        "dma_pairs": 953171,
+        "failed_allocations": 1
+      },
+      "sha256_lf": {
+        "compat.c": "fa7377797ce1912d6c99c14ddbe1517ae1b51f9d1cbd12679a9001aae69b467f",
+        "compat.h": "41f0ac85d7a188c626f6b568be7faae24e8c75236ab1310b388dd2690a42503e",
+        "encoder.c": "fd851d0a14ca6fefcd0e98e30d9b5dfd6d0deef7b45dc888fe80dd301c31179e",
+        "encoder.h": "f76254587a585aedf18b0601de4e613a88b9b458a2cb4dbabe52b090f9943e32",
+        "hcodec_regs.h": "ab983be8162ab732e122e9cb802d074916c3d1c1a145d9dd5c4f1f49be1df823",
+        "Makefile": "5ea172cf803ecb671f0b824b58a4f92d89e0ae91c106bf76a6bc8be01a446a18",
+        "venc_v4l2.c": "a81faab50b1cb0b2bc84ff0fa1e6865278990c8e30ea0d9328bda4c02188762f"
+      }
+    },
+    "compact-qemu": {
+      "scope": "offline-mocked-dma",
+      "compiler": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+      "flags": [
+        "-std=gnu11",
+        "-O2",
+        "-Wall",
+        "-Werror",
+        "-Wno-sign-compare",
+        "-static"
+      ],
+      "counts": {
+        "configurations": 953154,
+        "gate_cases": 32,
+        "dma_pairs": 953171,
+        "failed_allocations": 1
+      },
+      "sha256_lf": {
+        "compat.c": "fa7377797ce1912d6c99c14ddbe1517ae1b51f9d1cbd12679a9001aae69b467f",
+        "compat.h": "41f0ac85d7a188c626f6b568be7faae24e8c75236ab1310b388dd2690a42503e",
+        "encoder.c": "fd851d0a14ca6fefcd0e98e30d9b5dfd6d0deef7b45dc888fe80dd301c31179e",
+        "encoder.h": "f76254587a585aedf18b0601de4e613a88b9b458a2cb4dbabe52b090f9943e32",
+        "hcodec_regs.h": "ab983be8162ab732e122e9cb802d074916c3d1c1a145d9dd5c4f1f49be1df823",
+        "Makefile": "5ea172cf803ecb671f0b824b58a4f92d89e0ae91c106bf76a6bc8be01a446a18",
+        "venc_v4l2.c": "a81faab50b1cb0b2bc84ff0fa1e6865278990c8e30ea0d9328bda4c02188762f"
+      }
+    }
+  },
+  "qemu_aarch64": "10.2.1",
+  "injections": [
+    "gate rejected",
+    "overlap rejected",
+    "dump-short rejected",
+    "scale-unguarded rejected",
+    "free-size rejected",
+    "wrong-pages rejected"
+  ],
+  "file_sha256": {
+    "n1-hcodec-compact-workspace.patch": "a2b2ced3a7712ba583b11f3a22f9f512a032cba2a5502cad527e9761ff9665d0",
+    "test-workspace-faults.py": "e9fbf4348b3b5a7a2a519c1719df09c6b58dcd25c598a5a4b9f0380b1eb68c79",
+    "test_workspace_trace.py": "a8f7474f817e9bebe2aa04aac1d007179a4aa1fe2e5b76144113f9441ed11929",
+    "verify-workspace.py": "d4ba47706a18dea8356fd0cb24cf6dce976c93a03522c6a1a8bdcd85d7466361",
+    "workspace-test.c": "144c3d149c382519361f2fdce58184b276479486004d25e807e9278a063ef33f",
+    "workspace_trace.py": "98017ed731eacdbdd3e9ff86a99bc5534a7d45a7f39b5b9de73b71e6269d3cf0"
+  }
+}

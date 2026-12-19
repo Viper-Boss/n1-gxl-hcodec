@@ -12,6 +12,8 @@
 
 [直采合并补丁、HCODEC 固定索引与对照结果](docs/n1-codec/UVC-IMPORTS.zh-CN.md)
 
+[HCODEC 紧凑工作区候选与离线测试（20 → 17 MiB，默认关闭）](docs/n1-codec/HCODEC-WORKSPACE.zh-CN.md)
+
 | 测试 | 结果 |
 | --- | --- |
 | 1080p30 纯硬件直采候选 | [采集卡直连 VDEC 与 HCODEC](docs/n1-codec/UVC-DIRECT.zh-CN.md)。本机管道对照中进程 CPU 时间降低 **45.8%**，PSS 减少 0.98 MiB。另测 Chrome 呈现 **29.99 fps**。60 Hz 输入时硬件输出 37.39 fps。 |

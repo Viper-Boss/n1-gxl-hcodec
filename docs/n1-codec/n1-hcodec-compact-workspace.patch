@@ -1,0 +1,162 @@
+diff --git a/venc-h264/encoder.c b/venc-h264/encoder.c
+index 0970b95..846a877 100644
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -66,6 +66,14 @@
+ 
+ #define MIN_SIZE amvenc_buffspec[0].min_buffsize
+ #define DUMP_INFO_BYTES_PER_MB 80
++#define PLANAR_CMA_SIZE 0x1100000
++#define PLANAR_DUMP_START 0x1000000
++#define PLANAR_DUMP_SIZE 0xa0000
++#define PLANAR_CBR_START 0x10b0000
++#define PLANAR_CBR_SIZE 0x2000
++
++static_assert(PLANAR_DUMP_START + PLANAR_DUMP_SIZE <= PLANAR_CBR_START);
++static_assert(PLANAR_CBR_START + PLANAR_CBR_SIZE <= PLANAR_CMA_SIZE);
+ 
+ #define ADJUSTED_QP_FLAG 64
+ 
+@@ -115,6 +123,7 @@ static u32 no_timeout;
+  */
+ static u32 reset_delay_ms = 30;
+ static int nr_mode = -1;
++static bool compact_v4l2_cma;
+ static u32 qp_table_debug;
+ static u32 use_reset_control;
+ static u32 use_ge2d;
+@@ -992,8 +1001,8 @@ static void avc_buffspec_init(struct encode_wq_s *wq)
+ 	enc_pr(LOG_INFO, "BitstreamStart is 0x%x, wq: %p.\n",
+ 		wq->mem.BitstreamStart, (void *)wq);
+ 
+-	wq->mem.scaler_buff_start_addr =
+-		wq->mem.buf_start + wq->mem.bufspec.scale_buff.buf_start;
++	wq->mem.scaler_buff_start_addr = wq->mem.bufspec.scale_buff.buf_size ?
++		wq->mem.buf_start + wq->mem.bufspec.scale_buff.buf_start : 0;
+ 	wq->mem.dump_info_ddr_start_addr =
+ 		wq->mem.buf_start + wq->mem.bufspec.dump_info.buf_start;
+ 	enc_pr(LOG_INFO,
+@@ -3678,10 +3687,15 @@ static u32 checkCMA(void)
+ }
+ #endif
+ 
+-/* one encoder instance with its 20 MiB work buffer (char device or V4L2) */
+-static struct encode_wq_s *avc_instance_open(void)
++/* Keep the original 20 MiB layout for the character ABI and other formats. */
++static struct encode_wq_s *avc_instance_open(bool direct_planar)
+ {
+ 	struct encode_wq_s *wq = NULL;
++	bool compact = compact_v4l2_cma && direct_planar &&
++		       of_machine_is_compatible("amlogic,meson-gxl") &&
++		       !encode_manager.use_reserve &&
++		       !IS_ENABLED(CONFIG_AMLOGIC_MEDIA_GE2D);
++	u32 alloc_size = compact ? PLANAR_CMA_SIZE : MIN_SIZE;
+ 
+ #ifdef CONFIG_CMA
+ 	if ((encode_manager.use_reserve == false) &&
+@@ -3708,10 +3722,10 @@ static struct encode_wq_s *avc_instance_open(void)
+ #ifdef CONFIG_CMA
+ 	if (encode_manager.use_reserve == false) {
+ 		wq->mem.buf_start = codec_mm_alloc_for_dma(ENCODE_NAME,
+-			MIN_SIZE  >> PAGE_SHIFT, 0,
++			alloc_size >> PAGE_SHIFT, 0,
+ 			CODEC_MM_FLAGS_CPU);
+ 		if (wq->mem.buf_start) {
+-			wq->mem.buf_size = MIN_SIZE;
++			wq->mem.buf_size = alloc_size;
+ 			enc_pr(LOG_DEBUG,
+ 				"allocating phys 0x%x, size %dk, wq:%p.\n",
+ 				wq->mem.buf_start,
+@@ -3728,7 +3742,7 @@ static struct encode_wq_s *avc_instance_open(void)
+ #endif
+ 
+ 	if (wq->mem.buf_start == 0 ||
+-		wq->mem.buf_size < MIN_SIZE) {
++	    wq->mem.buf_size < alloc_size) {
+ 		enc_pr(LOG_ERROR,
+ 			"alloc mem failed, start: 0x%x, size:0x%x, wq:%p.\n",
+ 			wq->mem.buf_start,
+@@ -3739,6 +3753,18 @@ static struct encode_wq_s *avc_instance_open(void)
+ 
+ 	memcpy(&wq->mem.bufspec, &amvenc_buffspec[0],
+ 		sizeof(struct BuffInfo_s));
++	if (compact) {
++		/* GXL gets dump/CBR addresses from hardware registers. The
++		 * planar V4L2 DMA path has no scaler. Keep the reference,
++		 * DCT and bitstream regions at their original offsets.
++		 */
++		wq->mem.bufspec.min_buffsize = alloc_size;
++		wq->mem.bufspec.scale_buff = (struct Buff_s){ 0 };
++		wq->mem.bufspec.dump_info.buf_start = PLANAR_DUMP_START;
++		wq->mem.bufspec.dump_info.buf_size = PLANAR_DUMP_SIZE;
++		wq->mem.bufspec.cbr_info.buf_start = PLANAR_CBR_START;
++		wq->mem.bufspec.cbr_info.buf_size = PLANAR_CBR_SIZE;
++	}
+ 
+ 	enc_pr(LOG_DEBUG,
+ 		"amvenc_avc  memory config success, buff start:0x%x, size is 0x%x, wq:%p.\n",
+@@ -3833,9 +3859,9 @@ static void avc_instance_submit(struct encode_wq_s *wq, u32 amrisc_cmd)
+  * one IDR/NON_IDR request per frame followed by the SUBMIT bookkeeping.
+  * Requests still go through the encode kthread, which owns the hardware.
+  */
+-struct encode_wq_s *avc_k_open(u32 width, u32 height)
++struct encode_wq_s *avc_k_open(u32 width, u32 height, bool direct_planar)
+ {
+-	struct encode_wq_s *wq = avc_instance_open();
++	struct encode_wq_s *wq = avc_instance_open(direct_planar);
+ 
+ 	if (IS_ERR(wq))
+ 		return wq;
+@@ -3860,6 +3886,8 @@ static s32 avc_k_run(struct encode_wq_s *wq, u32 *a, u32 y, u32 u, u32 v)
+ 
+ 	if (convert_request(wq, a))
+ 		return -EINVAL;
++	if (wq->request.scale_enable && !wq->mem.bufspec.scale_buff.buf_size)
++		return -EINVAL;
+ 	if (u) {
+ 		/* vb2 has already mapped the source planes for this device. */
+ 		wq->request.plane_num = v ? 3 : 2;
+@@ -3951,7 +3979,7 @@ static s32 amvenc_avc_open(struct inode *inode, struct file *file)
+ 
+ 	file->private_data = NULL;
+ 	enc_pr(LOG_DEBUG, "avc open\n");
+-	wq = avc_instance_open();
++	wq = avc_instance_open(false);
+ 	if (IS_ERR(wq))
+ 		return PTR_ERR(wq);
+ 	file->private_data = (void *) wq;
+@@ -5346,6 +5374,8 @@ MODULE_PARM_DESC(reset_delay_ms, "\n power-off delay (ms) in the light reset\n")
+ 
+ module_param(nr_mode, int, 0664);
+ MODULE_PARM_DESC(nr_mode, "\n nr_mode option\n");
++module_param(compact_v4l2_cma, bool, 0444);
++MODULE_PARM_DESC(compact_v4l2_cma, "Experimental 17 MiB workspace for direct V4L2 planar input");
+ 
+ module_param(qp_table_debug, uint, 0664);
+ MODULE_PARM_DESC(qp_table_debug, "\n print qp table\n");
+diff --git a/venc-h264/encoder.h b/venc-h264/encoder.h
+index 08b5198..d892d0d 100644
+--- a/venc-h264/encoder.h
++++ b/venc-h264/encoder.h
+@@ -398,7 +398,7 @@ extern struct encode_wq_s *create_encode_work_queue(void);
+ extern s32 destroy_encode_work_queue(struct encode_wq_s *encode_work_queue);
+ 
+ /* in-kernel API (encoder.c) used by the V4L2 wrapper (venc_v4l2.c) */
+-struct encode_wq_s *avc_k_open(u32 width, u32 height);
++struct encode_wq_s *avc_k_open(u32 width, u32 height, bool direct_planar);
+ void avc_k_close(struct encode_wq_s *wq);
+ s32 avc_k_headers(struct encode_wq_s *wq, u32 qp, const u8 **data, u32 *len);
+ s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 u, u32 v,
+diff --git a/venc-h264/venc_v4l2.c b/venc-h264/venc_v4l2.c
+index 365df07..8750147 100644
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -267,7 +267,7 @@ static void venc_work(struct work_struct *work)
+ 	dst = v4l2_m2m_next_dst_buf(m2m);
+ 
+ 	if (!ctx->wq) {
+-		ctx->wq = avc_k_open(ctx->width, ctx->height);
++		ctx->wq = avc_k_open(ctx->width, ctx->height, ctx->fmt->planes == 3);
+ 		if (IS_ERR(ctx->wq)) {
+ 			dev_err(ctx->vdev->dev, "encoder instance: %ld\n",
+ 				PTR_ERR(ctx->wq));
