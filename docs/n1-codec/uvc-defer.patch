@@ -1,0 +1,307 @@
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -141,6 +141,7 @@
+         pub(super) cpu_workers: usize,
+         pub(super) camera: Option<PathBuf>,
+         pub(super) capture_limit: u64,
++        pub(super) mmap_test: Option<crate::direct::MmapTest>,
+         pub(super) shared_input: bool,
+         pub(super) ahead_ms: Option<u32>,
+         pub(super) latest: bool,
+@@ -269,7 +270,7 @@
+     }
+ 
+     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest]";
++        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3]";
+         let args: Vec<_> = std::env::args_os().skip(1).collect();
+         if args.len() == 5 && args[0] == "--probe" {
+             return probe(&args[1..]);
+@@ -321,6 +322,7 @@
+             cpu_workers: 2,
+             camera: None,
+             capture_limit: 0,
++            mmap_test: None,
+             shared_input: false,
+             ahead_ms: None,
+             latest: false,
+@@ -334,7 +336,12 @@
+                 socket = Some(path.into());
+                 continue;
+             }
+-            if flag == "--uvc-latest" {
++            if let Some(name) = flag.strip_prefix("--uvc-mmap=") {
++                if options.mmap_test.is_some() {
++                    return Err("duplicate MMAP test".into());
++                }
++                options.mmap_test = Some(crate::direct::MmapTest::parse(name)?);
++            } else if flag == "--uvc-latest" {
+                 if options.latest {
+                     return Err("duplicate latest flag".into());
+                 }
+@@ -365,6 +372,22 @@
+             } else {
+                 return Err(USAGE.into());
+             }
++        }
++        if options.mmap_test.is_some()
++            && (options.shared_input
++                || options.mode != Mode::Hardware
++                || !matches!(fps, 30 | 60)
++                || (size.width, size.height) != (1920, 1080)
++                || !(1..=1200).contains(&options.capture_limit)
++                || !options
++                    .camera
++                    .as_ref()
++                    .is_some_and(|p| p.to_string_lossy().starts_with("fd:")))
++        {
++            return Err(
++                "MMAP test requires non-shared inherited hardware UVC 1080p30/60 and limit 1..1200"
++                    .into(),
++            );
+         }
+         if options.latest
+             && (options.mode != Mode::Hardware
+diff --git a/engine/src/direct.rs b/engine/src/direct.rs
+--- a/engine/src/direct.rs
++++ b/engine/src/direct.rs
+@@ -24,6 +24,32 @@
+ 
+ fn error(e: impl std::fmt::Display) -> AppError {
+     AppError::VideoError(format!("direct UVC: {e}"))
++}
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub(super) enum MmapTest {
++    Copy3,
++    Defer2,
++    Defer3,
++}
++
++impl MmapTest {
++    pub(super) fn parse(name: &str) -> Result<Self> {
++        match name {
++            "copy3" => Ok(Self::Copy3),
++            "defer2" => Ok(Self::Defer2),
++            "defer3" => Ok(Self::Defer3),
++            _ => Err(error("unknown MMAP test")),
++        }
++    }
++
++    fn slots(self) -> u32 {
++        if self == Self::Defer2 {
++            2
++        } else {
++            3
++        }
++    }
+ }
+ 
+ struct Job {
+@@ -63,6 +89,10 @@
+     skipped: u64,
+     pending: Option<(i64, usize, u32)>,
+     shared: Option<Pool>,
++    mmap_test: Option<MmapTest>,
++    pub(super) cleanup_notice: Option<std::sync::Arc<crate::mailbox::Mailbox>>,
++    deferred: bool,
++    replaced_bytes: u64,
+     copied_bytes: u64,
+     submitted_bytes: u64,
+     submitted: u64,
+@@ -104,6 +134,11 @@
+         {
+             return Err(error("unexpected UVC format or cadence"));
+         }
++        if options.mmap_test.is_some() && layout.is_some() {
++            return Err(error("MMAP test cannot use shared slots"));
++        }
++        // Drop mappings before releasing the request if setup fails.
++        let mut cleanup = MmapCleanup(None);
+         let mut maps = Vec::new();
+         let shared = if let Some(layout) = layout {
+             if fmt.plane_fmt.len() != 1 || fmt.plane_fmt[0].sizeimage != layout.uvc_bytes {
+@@ -135,14 +170,21 @@
+             guard.0 = None;
+             Some(pool)
+         } else {
++            let requested = options.mmap_test.map_or(2, MmapTest::slots);
+             let n = ioctl::reqbufs::<usize>(
+                 &file,
+                 UVC,
+                 MemoryType::Mmap,
+-                2,
++                requested,
+                 MemoryConsistency::empty(),
+             )
+             .map_err(error)?;
++            if options.mmap_test.is_some() {
++                cleanup.0 = Some(&file);
++                if n != requested as usize {
++                    return Err(error("MMAP test buffer count mismatch"));
++                }
++            }
+             if !(2..=4).contains(&n) {
+                 return Err(error("unexpected UVC buffer count"));
+             }
+@@ -153,7 +195,13 @@
+             ioctl::streamon(&file, UVC).map_err(error)?;
+             None
+         };
++        cleanup.0 = None;
++        drop(cleanup);
+         Ok(Self {
++            mmap_test: options.mmap_test,
++            cleanup_notice: None,
++            deferred: matches!(options.mmap_test, Some(MmapTest::Defer2 | MmapTest::Defer3)),
++            replaced_bytes: 0,
+             ahead_ms: options.ahead_ms,
+             next: None,
+             early: 0,
+@@ -256,13 +304,21 @@
+             }
+             (valid, index)
+         } else {
++            if self.deferred && self.pending.is_some_and(|(_, _, old)| index == old) {
++                return Err(error("camera returned a held MMAP slot"));
++            }
+             let jpeg = &self.maps[index as usize][..len];
+-            let valid = good && baseline422(jpeg) && codec.stage_jpeg(jpeg)?;
+-            if valid {
+-                self.copied_bytes += len as u64;
+-            }
+-            queue_buffer(&self.file, UVC, index, &[0])?;
+-            (valid, 0)
++            let valid = good && baseline422(jpeg) && (self.deferred || codec.stage_jpeg(jpeg)?);
++            if valid && self.deferred {
++                // Keep the DQBUF lease, never a reference into a requeued map.
++                (true, index)
++            } else {
++                if valid {
++                    self.copied_bytes += len as u64;
++                }
++                queue_buffer(&self.file, UVC, index, &[0])?;
++                (valid, 0)
++            }
+         };
+         if !valid {
+             m.decode_drops.fetch_add(1, Relaxed);
+@@ -270,11 +326,15 @@
+             if self.invalid >= 4 {
+                 return Err(error("too many invalid UVC buffers"));
+             }
+-        } else if let Some((_, _, old)) = self.pending.replace((self.last_ms, len, input)) {
++        } else if let Some((_, prev_bytes, old)) = self.pending.replace((self.last_ms, len, input))
++        {
+             // Only a frame still owned by the application can be superseded.
+             if let Some(pool) = &mut self.shared {
+                 pool.queue(&self.file, old)?;
+-            }
++            } else if self.deferred {
++                queue_buffer(&self.file, UVC, old, &[0])?;
++            }
++            self.replaced_bytes += prev_bytes as u64;
+             self.skipped += 1;
+             m.scheduler_drops.fetch_add(1, Relaxed);
+         }
+@@ -286,9 +346,22 @@
+             .pending
+             .take()
+             .ok_or_else(|| error("missing pending JPEG"))?;
+-        if let Some(pool) = &mut self.shared {
+-            pool.submit(slot)?;
+-        }
++        // The camera index and the only decoder MMAP input index differ.
++        // Complete the copy and release the camera before submitting to VDEC.
++        let slot = if self.deferred {
++            let jpeg = &self.maps[slot as usize][..bytes];
++            if !codec.stage_jpeg(jpeg)? {
++                return Err(error("deferred JPEG rejected"));
++            }
++            self.copied_bytes += bytes as u64;
++            queue_buffer(&self.file, UVC, slot, &[0])?;
++            0
++        } else {
++            if let Some(pool) = &mut self.shared {
++                pool.submit(slot)?;
++            }
++            slot
++        };
+         let submitted = Instant::now();
+         let stamp = codec.submit_jpeg(slot, bytes)?;
+         self.submitted_bytes += bytes as u64;
+@@ -463,6 +536,24 @@
+     }
+ }
+ 
++struct MmapCleanup<'a>(Option<&'a File>);
++impl Drop for MmapCleanup<'_> {
++    fn drop(&mut self) {
++        if let Some(file) = self.0 {
++            release_maps(file);
++        }
++    }
++}
++
++fn release_maps(file: &File) -> bool {
++    let ok = matches!(
++        ioctl::reqbufs::<usize>(file, UVC, MemoryType::Mmap, 0, MemoryConsistency::empty()),
++        Ok(0)
++    );
++    eprintln!("MMAP_RELEASE {}", u8::from(ok));
++    ok
++}
++
+ impl Drop for Camera {
+     fn drop(&mut self) {
+         if let Some(ms) = self.ahead_ms {
+@@ -477,6 +568,23 @@
+             );
+         }
+         let stopped = ioctl::streamoff(&self.file, UVC).is_ok();
++        if self.mmap_test.is_some() {
++            let mapped: usize = self.maps.iter().map(|m| m.size()).sum();
++            eprintln!(
++                "MMAP_TEST {} {} {} {}",
++                self.maps.len(),
++                mapped,
++                u8::from(self.deferred),
++                self.replaced_bytes
++            );
++            self.maps.clear();
++            let released = release_maps(&self.file);
++            if !stopped || !released {
++                if let Some(mailbox) = &self.cleanup_notice {
++                    mailbox.finish(Some(std::io::Error::other("UVC MMAP cleanup failed")));
++                }
++            }
++        }
+         if self.shared.is_some() {
+             drop(ImportGuard(Some(&self.file)));
+         }
+@@ -591,3 +699,13 @@
+     assert!(!allow_pair(1, 1, 2));
+     assert!(!allow_pair(usize::MAX, 10, 0));
+ }
++
++#[test]
++fn mmap_test_is_explicit_and_bounded() {
++    assert_eq!(MmapTest::parse("defer2").unwrap().slots(), 2);
++    assert_eq!(MmapTest::parse("copy3").unwrap().slots(), 3);
++    assert_eq!(MmapTest::parse("defer3").unwrap().slots(), 3);
++    for bad in ["", "defer1", "defer4", "auto", "DEFER2"] {
++        assert!(MmapTest::parse(bad).is_err());
++    }
++}
+diff --git a/engine/src/parallel.rs b/engine/src/parallel.rs
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -200,6 +200,7 @@
+         let thread = Builder::new()
+             .name("uvc-vdec".into())
+             .spawn(move || {
++                camera.cleanup_notice = Some(mailbox.clone());
+                 let mut rejected = 0;
+                 while !camera.finished() && matches!(stop.try_recv(), Err(TryRecvError::Empty)) {
+                     let mut result = decoder.capture(&mut camera, &metrics);
