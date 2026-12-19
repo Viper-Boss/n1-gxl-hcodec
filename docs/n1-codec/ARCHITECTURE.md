@@ -78,6 +78,22 @@ The original modules and OneKVM container identity, start time, restart count an
 
 The experimental short-GOP diagnostic compares GOP 1 and GOP 30 on fixed synthetic texture and desktop patterns. It verifies Annex-B picture types and parameter sets and reports throughput and payload bitrate. An optional phase produces 32 synthetic pictures per setting after the performance measurement. Offline analysis decodes these samples and compares luma PSNR, error around text and edges, error in changing regions, and frame order. The ARM64 build, local WebRTC test and software H.264 quality calibration passed. Hardware throughput, bitrate and reconstructed quality await N1 verification. [Short-GOP diagnostic source and fixtures](hcodec-gop-diagnostic-source.tar.gz).
 
+### HCODEC CAPTURE buffer A/B/A · 2026-12-19
+
+The diagnostic used the same module, synthetic 1080p I420 inputs, 60 fps encoder setting, 3 Mbps request and GOP 30. For each workload, three fresh V4L2 sessions used DMA-contiguous, vmalloc, and DMA-contiguous CAPTURE in that order. Each session measured 64 frames after eight warm-up frames. The table uses the mean of the two control statistics.
+
+| Metric | Desktop control → vmalloc | Heavy texture control → vmalloc |
+| --- | ---: | ---: |
+| Median userspace packet copy | 0.097 → 0.023 ms | 2.510 → 0.255 ms |
+| Median submit-to-dequeue wait | 15.958 → 16.032 ms | 34.549 → 34.595 ms |
+| Median complete encode call | 16.447 → 16.482 ms | 37.520 → 35.260 ms |
+| Complete encode call P95 | 17.365 → 17.896 ms | 40.858 → 36.661 ms |
+| CMA per CAPTURE slot | 1 → 0 MiB | 1 → 0 MiB |
+
+Linux CMA trace events confirmed one paired 1 MiB allocation and release in each control and none of that size in the vmalloc sessions. The synthetic input plane allocations were identical. The driver still writes H.264 to its private hardware bitstream workspace and copies it to the CAPTURE queue. The option selects the allocator at open, defaults off, and uses CAPTURE MMAP when enabled. The encoded stream digest matched 64/64 frames against the first control for both workloads. Against the last control, 64/64 desktop frames and 42/64 texture frames matched. Desktop throughput was similar, while the heavy-texture median encode call fell by 2.26 ms. The CMA result measures the allocation source. Total physical memory and live playback cadence need a separate test.
+
+The test used a temporary candidate built for the running 6.18.65-ophub kernel with Arm GNU 15.3.Rel2. The 15.35-second successful run left the stock decoder loaded and verified candidate encoder unload and OneKVM 0.2.9 health. The patch applies after the experimental planar-input patch. [Candidate patch](n1-hcodec-capture-vmalloc-experimental.patch) · [Timing summary](hcodec-capture-ab.json) · [Raw numerical data](hcodec-capture-ab.jsonl) · [Diagnostic overlay and synthetic inputs](hcodec-capture-ab-source.tar.gz).
+
 ## Synthetic chart playback comparison
 
 ![Windows Edge playing the synthetic 1080p chart sent by the N1 with WebRTC receive statistics](webrtc-chart.png)

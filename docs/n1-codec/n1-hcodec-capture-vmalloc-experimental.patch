@@ -1,0 +1,43 @@
+diff --git a/venc-h264/venc_v4l2.c b/venc-h264/venc_v4l2.c
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -25,6 +25,9 @@
+ #include <media/v4l2-ioctl.h>
+ #include <media/v4l2-mem2mem.h>
+ #include <media/videobuf2-dma-contig.h>
++#if IS_REACHABLE(CONFIG_VIDEOBUF2_VMALLOC)
++#include <media/videobuf2-vmalloc.h>
++#endif
+ 
+ #include "compat.h"
+ #include "encoder.h"
+@@ -51,6 +54,12 @@
+ #define CAP_SIZE	SZ_1M	/* = the encoder's bitstream buffer */
+ #define HDR_MAX		256
+ #define RC_P_WINDOW	8
++
++#if IS_REACHABLE(CONFIG_VIDEOBUF2_VMALLOC)
++static bool capture_vmalloc;
++module_param(capture_vmalloc, bool, 0600);
++MODULE_PARM_DESC(capture_vmalloc, "Use CPU-only vmalloc CAPTURE buffers for new V4L2 clients");
++#endif
+ 
+ struct venc_fmt {
+ 	u32 fourcc;
+@@ -553,6 +562,16 @@
+ 	dst->buf_struct_size = sizeof(struct v4l2_m2m_buffer);
+ 	dst->ops = &venc_vb2_ops;
+ 	dst->mem_ops = &vb2_dma_contig_memops;
++#if IS_REACHABLE(CONFIG_VIDEOBUF2_VMALLOC)
++	if (READ_ONCE(capture_vmalloc)) {
++		/* HCODEC writes to its internal bitstream area. venc_work()
++		 * copies bytes to CAPTURE through vb2_plane_vaddr().
++		 * Keep the alternate allocator on its CPU-only MMAP path.
++		 */
++		dst->mem_ops = &vb2_vmalloc_memops;
++		dst->io_modes = VB2_MMAP;
++	}
++#endif
+ 	dst->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+ 	dst->lock = &ctx->vdev->lock;
+ 	dst->dev = ctx->vdev->dev;
