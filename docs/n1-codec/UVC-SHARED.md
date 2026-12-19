@@ -2,6 +2,8 @@
 
 [中文](UVC-SHARED.zh-CN.md) · [Candidate patch](uvc-shared-input.patch) · [Offline tests and results](uvc-shared-tests.tar.gz) · [Memory model and historical measurements](uvc-shared-budget.json)
 
+**[One-frame lookahead for VDEC](UVC-AHEAD.md)** · Optional engine experiment with a queueing model and offline tests.
+
 **Offline only, disabled by default.** This engine experiment removes one userspace JPEG copy. It has not run on the N1. OneKVM, kernel code and the [3390 console candidate](UVC-CONSOLE.md) are unchanged. For live evidence see the earlier [revision 2 direct capture](UVC-DIRECT.md) at 1080p30.
 
 ## Frame path

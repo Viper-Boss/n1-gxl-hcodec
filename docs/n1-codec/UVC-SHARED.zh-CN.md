@@ -2,6 +2,8 @@
 
 [English](UVC-SHARED.md) · [候选补丁](uvc-shared-input.patch) · [离线测试与日志](uvc-shared-tests.tar.gz) · [内存预算与历史数据](uvc-shared-budget.json)
 
+**[VDEC 提前提交一帧](UVC-AHEAD.zh-CN.md)** · 默认关闭的独立实验，含离线队列测试和延迟推演。
+
 **只完成离线验证，默认关闭。** 这份引擎候选尝试省掉一次用户态压缩帧复制。没有在 N1 运行，没有修改 OneKVM、内核或 [3390 控制台候选](UVC-CONSOLE.zh-CN.md)。目前有实拍依据的方案仍是[第二版直采](UVC-DIRECT.zh-CN.md)的 1080p30。
 
 ## 数据怎么走

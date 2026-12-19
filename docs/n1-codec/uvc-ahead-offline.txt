@@ -1,0 +1,304 @@
+Offline only. No N1 device used.
+Engine BuildID before and after mock tests: d69c052828710d495313090656099a83c11f6a67
+555abc7f39dd9916355be47e025de02004a42131efccb6356259124d806625ec  uvc-ahead.patch
+641a493d491ee76c3f799a9168634d90c4c2ffd06334d7d743db83c807664fc1  uvc-ahead-tests.tar.gz
+658b8a3ea20b75175f6db1af90c6f7ad817ffee63c15977cf0ad61bc0d9572a0  uvc-ahead-model.json
+
+Native
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+Native
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.30s
+
+ARM64 QEMU
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+Native
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+mock fps=30 fault=0 Ok(())
+mock fps=30 fault=1 Err(VideoError("shared MJPEG: incomplete allocation or changed decoder format"))
+mock fps=30 fault=2 Err(VideoError("shared MJPEG: incomplete allocation or changed decoder format"))
+mock fps=30 fault=3 Err(VideoError("direct UVC: invalid buffer (VideoCapture) or memory type (DmaBuf) requested"))
+DETACH 1
+mock fps=30 fault=4 Err(VideoError("direct UVC: UVC DMA-BUF queue size mismatch"))
+DETACH 1
+mock fps=30 fault=5 Err(VideoError("shared MJPEG: error during ioctl: unexpected ioctl error: EINVAL: Invalid argument"))
+DETACH 1
+mock fps=30 fault=6 Err(VideoError("direct UVC: queue type (VideoCapture) not supported, or no buffers allocated or enqueued"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 0 0 0 0 0
+mock fps=30 fault=7 Err(VideoError("shared MJPEG: camera returned the wrong backing"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 0 0 0 0 0
+mock fps=30 fault=8 Err(VideoError("V4L2 MJPEG: error while converting ioctl result: plane 0 has bytesused field larger than its length (1048577 > 1048576)"))
+DETACH 1
+INPUT 1 0 38 1 0 1
+UVC 1 0 0 0 0
+mock fps=30 fault=9 Err(VideoError("V4L2 MJPEG: decoder input completion failed"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 1 0 0 0 0
+mock fps=30 fault=10 Err(VideoError("CPU MJPEG path: EINVAL: Invalid argument"))
+DETACH 1
+INPUT 1 0 4484 118 118 1
+UVC 120 0 1 1 119000
+mock fps=30 fault=11 Ok(())
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+mock fps=60 fault=0 Ok(())
+mock fps=60 fault=1 Err(VideoError("shared MJPEG: incomplete allocation or changed decoder format"))
+mock fps=60 fault=2 Err(VideoError("shared MJPEG: incomplete allocation or changed decoder format"))
+mock fps=60 fault=3 Err(VideoError("direct UVC: invalid buffer (VideoCapture) or memory type (DmaBuf) requested"))
+DETACH 1
+mock fps=60 fault=4 Err(VideoError("direct UVC: UVC DMA-BUF queue size mismatch"))
+DETACH 1
+mock fps=60 fault=5 Err(VideoError("shared MJPEG: error during ioctl: unexpected ioctl error: EINVAL: Invalid argument"))
+DETACH 1
+mock fps=60 fault=6 Err(VideoError("direct UVC: queue type (VideoCapture) not supported, or no buffers allocated or enqueued"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 0 0 0 0 0
+mock fps=60 fault=7 Err(VideoError("shared MJPEG: camera returned the wrong backing"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 0 0 0 0 0
+mock fps=60 fault=8 Err(VideoError("V4L2 MJPEG: error while converting ioctl result: plane 0 has bytesused field larger than its length (4147201 > 4147200)"))
+DETACH 1
+INPUT 1 0 38 1 0 1
+UVC 1 0 0 0 0
+mock fps=60 fault=9 Err(VideoError("V4L2 MJPEG: decoder input completion failed"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 1 0 0 0 0
+mock fps=60 fault=10 Err(VideoError("CPU MJPEG path: EINVAL: Invalid argument"))
+DETACH 1
+INPUT 1 0 4484 118 118 1
+UVC 120 0 1 1 119000
+mock fps=60 fault=11 Ok(())
+AHEAD 0 118 20 0 119 0
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=false case=12 Ok(())
+AHEAD 0 0 0 0 119 0
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=false case=13 Ok(())
+AHEAD 0 1 0 0 0 1
+DETACH 1
+INPUT 1 0 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=false case=14 Err(VideoError("V4L2 MJPEG: decoder returned an out-of-order MJPEG frame"))
+AHEAD 0 1 1 0 1 0
+DETACH 1
+INPUT 1 0 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=false case=15 Err(VideoError("V4L2 MJPEG: decoder input completion failed"))
+AHEAD 0 1 1 0 0 1
+DETACH 1
+INPUT 1 0 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=false case=16 Err(VideoError("direct UVC: invalid picture during ahead test"))
+AHEAD 0 0 0 118 119 0
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=false case=17 Ok(())
+AHEAD 2 9 92 0 11 0
+DETACH 1
+INPUT 1 0 418 11 11 1
+UVC 12 0 0 1 11000
+pair copy=false case=18 Ok(())
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=false case=19 Ok(())
+AHEAD 0 118 2 0 119 0
+INPUT 0 4522 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=true case=12 Ok(())
+AHEAD 0 0 0 0 119 0
+INPUT 0 4522 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=true case=13 Ok(())
+AHEAD 0 1 0 0 0 1
+INPUT 0 76 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=true case=14 Err(VideoError("V4L2 MJPEG: decoder returned an out-of-order MJPEG frame"))
+AHEAD 0 1 0 0 1 0
+INPUT 0 76 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=true case=15 Err(VideoError("V4L2 MJPEG: decoder input completion failed"))
+AHEAD 0 1 1 0 0 1
+INPUT 0 76 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=true case=16 Err(VideoError("direct UVC: invalid picture during ahead test"))
+AHEAD 0 0 0 118 119 0
+INPUT 0 4522 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=true case=17 Ok(())
+AHEAD 2 9 73 0 11 0
+INPUT 0 418 418 11 11 1
+UVC 12 0 0 1 11000
+pair copy=true case=18 Ok(())
+INPUT 0 4522 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=true case=19 Ok(())
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.05s
+
+ARM64 QEMU
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+mock fps=30 fault=0 Ok(())
+mock fps=30 fault=1 Err(VideoError("shared MJPEG: incomplete allocation or changed decoder format"))
+mock fps=30 fault=2 Err(VideoError("shared MJPEG: incomplete allocation or changed decoder format"))
+mock fps=30 fault=3 Err(VideoError("direct UVC: invalid buffer (VideoCapture) or memory type (DmaBuf) requested"))
+DETACH 1
+mock fps=30 fault=4 Err(VideoError("direct UVC: UVC DMA-BUF queue size mismatch"))
+DETACH 1
+mock fps=30 fault=5 Err(VideoError("shared MJPEG: error during ioctl: unexpected ioctl error: EINVAL: Invalid argument"))
+DETACH 1
+mock fps=30 fault=6 Err(VideoError("direct UVC: queue type (VideoCapture) not supported, or no buffers allocated or enqueued"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 0 0 0 0 0
+mock fps=30 fault=7 Err(VideoError("shared MJPEG: camera returned the wrong backing"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 0 0 0 0 0
+mock fps=30 fault=8 Err(VideoError("V4L2 MJPEG: error while converting ioctl result: plane 0 has bytesused field larger than its length (1048577 > 1048576)"))
+DETACH 1
+INPUT 1 0 38 1 0 1
+UVC 1 0 0 0 0
+mock fps=30 fault=9 Err(VideoError("V4L2 MJPEG: decoder input completion failed"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 1 0 0 0 0
+mock fps=30 fault=10 Err(VideoError("CPU MJPEG path: EINVAL: Invalid argument"))
+DETACH 1
+INPUT 1 0 4484 118 118 1
+UVC 120 0 1 1 119000
+mock fps=30 fault=11 Ok(())
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+mock fps=60 fault=0 Ok(())
+mock fps=60 fault=1 Err(VideoError("shared MJPEG: incomplete allocation or changed decoder format"))
+mock fps=60 fault=2 Err(VideoError("shared MJPEG: incomplete allocation or changed decoder format"))
+mock fps=60 fault=3 Err(VideoError("direct UVC: invalid buffer (VideoCapture) or memory type (DmaBuf) requested"))
+DETACH 1
+mock fps=60 fault=4 Err(VideoError("direct UVC: UVC DMA-BUF queue size mismatch"))
+DETACH 1
+mock fps=60 fault=5 Err(VideoError("shared MJPEG: error during ioctl: unexpected ioctl error: EINVAL: Invalid argument"))
+DETACH 1
+mock fps=60 fault=6 Err(VideoError("direct UVC: queue type (VideoCapture) not supported, or no buffers allocated or enqueued"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 0 0 0 0 0
+mock fps=60 fault=7 Err(VideoError("shared MJPEG: camera returned the wrong backing"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 0 0 0 0 0
+mock fps=60 fault=8 Err(VideoError("V4L2 MJPEG: error while converting ioctl result: plane 0 has bytesused field larger than its length (4147201 > 4147200)"))
+DETACH 1
+INPUT 1 0 38 1 0 1
+UVC 1 0 0 0 0
+mock fps=60 fault=9 Err(VideoError("V4L2 MJPEG: decoder input completion failed"))
+DETACH 1
+INPUT 1 0 0 0 0 1
+UVC 1 0 0 0 0
+mock fps=60 fault=10 Err(VideoError("CPU MJPEG path: EINVAL: Invalid argument"))
+DETACH 1
+INPUT 1 0 4484 118 118 1
+UVC 120 0 1 1 119000
+mock fps=60 fault=11 Ok(())
+AHEAD 0 118 168 0 119 0
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=false case=12 Ok(())
+AHEAD 0 0 0 0 119 0
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=false case=13 Ok(())
+AHEAD 0 1 0 0 0 1
+DETACH 1
+INPUT 1 0 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=false case=14 Err(VideoError("V4L2 MJPEG: decoder returned an out-of-order MJPEG frame"))
+AHEAD 0 1 2 0 1 0
+DETACH 1
+INPUT 1 0 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=false case=15 Err(VideoError("V4L2 MJPEG: decoder input completion failed"))
+AHEAD 0 1 43 0 0 1
+DETACH 1
+INPUT 1 0 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=false case=16 Err(VideoError("direct UVC: invalid picture during ahead test"))
+AHEAD 0 0 0 118 119 0
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=false case=17 Ok(())
+AHEAD 2 9 97 0 11 0
+DETACH 1
+INPUT 1 0 418 11 11 1
+UVC 12 0 0 1 11000
+pair copy=false case=18 Ok(())
+DETACH 1
+INPUT 1 0 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=false case=19 Ok(())
+AHEAD 0 118 128 0 119 0
+INPUT 0 4522 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=true case=12 Ok(())
+AHEAD 0 0 0 0 119 0
+INPUT 0 4522 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=true case=13 Ok(())
+AHEAD 0 1 0 0 0 1
+INPUT 0 76 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=true case=14 Err(VideoError("V4L2 MJPEG: decoder returned an out-of-order MJPEG frame"))
+AHEAD 0 1 2 0 1 0
+INPUT 0 76 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=true case=15 Err(VideoError("V4L2 MJPEG: decoder input completion failed"))
+AHEAD 0 1 2 0 0 1
+INPUT 0 76 76 2 1 1
+UVC 2 0 0 0 1000
+pair copy=true case=16 Err(VideoError("direct UVC: invalid picture during ahead test"))
+AHEAD 0 0 0 118 119 0
+INPUT 0 4522 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=true case=17 Ok(())
+AHEAD 2 9 85 0 11 0
+INPUT 0 418 418 11 11 1
+UVC 12 0 0 1 11000
+pair copy=true case=18 Ok(())
+INPUT 0 4522 4522 119 119 1
+UVC 120 0 0 1 119000
+pair copy=true case=19 Ok(())
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.07s
+Passed shared, copy, ahead and CLI guards.
+
+Native
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+Native
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.31s
+
+ARM64 QEMU
+test result: ok. 14 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.05s
+Replay OK
+Production rebuild after queue simulations OK

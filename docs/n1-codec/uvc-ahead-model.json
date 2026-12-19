@@ -1,0 +1,317 @@
+{
+  "ahead_hardware_test": false,
+  "historical_direct_v2_only": {
+    "input_frames": 960,
+    "hardware_decoded": 599,
+    "hardware_decode_us": 16017836,
+    "scheduler_drops": 361,
+    "h264_frames": 599
+  },
+  "trace_sha256": "c9c24b780ffd507f855300d282b7610716a5d8dcb53360902a55caac4dc4a4cf",
+  "nominal_model_hz": 60,
+  "model_input_frames": 1200,
+  "model_service_us": 26741,
+  "required_hidden_time_for_60fps_us": 10074.33,
+  "model_only": [
+    {
+      "gate_ms": null,
+      "prefix_us": 0,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 0,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 35.055,
+      "arrival_to_picture_p95_ms": 42.546
+    },
+    {
+      "gate_ms": 0,
+      "prefix_us": 0,
+      "outputs": 750,
+      "superseded": 450,
+      "early": 749,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 61.7655,
+      "arrival_to_picture_p95_ms": 69.287
+    },
+    {
+      "gate_ms": 16,
+      "prefix_us": 0,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 748,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 45.754,
+      "arrival_to_picture_p95_ms": 53.306
+    },
+    {
+      "gate_ms": 20,
+      "prefix_us": 0,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 748,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 41.764,
+      "arrival_to_picture_p95_ms": 49.276
+    },
+    {
+      "gate_ms": 22,
+      "prefix_us": 0,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 748,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 39.808,
+      "arrival_to_picture_p95_ms": 47.32
+    },
+    {
+      "gate_ms": 23,
+      "prefix_us": 0,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 748,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 38.771,
+      "arrival_to_picture_p95_ms": 46.321
+    },
+    {
+      "gate_ms": 24,
+      "prefix_us": 0,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 748,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 37.793,
+      "arrival_to_picture_p95_ms": 45.304
+    },
+    {
+      "gate_ms": 25,
+      "prefix_us": 0,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 748,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 36.853,
+      "arrival_to_picture_p95_ms": 44.365
+    },
+    {
+      "gate_ms": 26,
+      "prefix_us": 0,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 748,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 35.778,
+      "arrival_to_picture_p95_ms": 43.329
+    },
+    {
+      "gate_ms": 32,
+      "prefix_us": 0,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 0,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 35.055,
+      "arrival_to_picture_p95_ms": 42.546
+    },
+    {
+      "gate_ms": null,
+      "prefix_us": 750,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 0,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 35.055,
+      "arrival_to_picture_p95_ms": 42.546
+    },
+    {
+      "gate_ms": 0,
+      "prefix_us": 750,
+      "outputs": 771,
+      "superseded": 429,
+      "early": 770,
+      "fps": 38.473,
+      "arrival_to_picture_p50_ms": 60.303,
+      "arrival_to_picture_p95_ms": 67.827
+    },
+    {
+      "gate_ms": 16,
+      "prefix_us": 750,
+      "outputs": 771,
+      "superseded": 429,
+      "early": 770,
+      "fps": 38.473,
+      "arrival_to_picture_p50_ms": 44.354,
+      "arrival_to_picture_p95_ms": 51.878
+    },
+    {
+      "gate_ms": 20,
+      "prefix_us": 750,
+      "outputs": 771,
+      "superseded": 429,
+      "early": 770,
+      "fps": 38.473,
+      "arrival_to_picture_p50_ms": 40.347,
+      "arrival_to_picture_p95_ms": 47.868
+    },
+    {
+      "gate_ms": 22,
+      "prefix_us": 750,
+      "outputs": 770,
+      "superseded": 430,
+      "early": 769,
+      "fps": 38.473,
+      "arrival_to_picture_p50_ms": 38.2775,
+      "arrival_to_picture_p95_ms": 45.8
+    },
+    {
+      "gate_ms": 23,
+      "prefix_us": 750,
+      "outputs": 770,
+      "superseded": 430,
+      "early": 769,
+      "fps": 38.473,
+      "arrival_to_picture_p50_ms": 37.2845,
+      "arrival_to_picture_p95_ms": 44.811
+    },
+    {
+      "gate_ms": 24,
+      "prefix_us": 750,
+      "outputs": 770,
+      "superseded": 430,
+      "early": 769,
+      "fps": 38.473,
+      "arrival_to_picture_p50_ms": 36.2955,
+      "arrival_to_picture_p95_ms": 43.818
+    },
+    {
+      "gate_ms": 25,
+      "prefix_us": 750,
+      "outputs": 770,
+      "superseded": 430,
+      "early": 769,
+      "fps": 38.473,
+      "arrival_to_picture_p50_ms": 35.3025,
+      "arrival_to_picture_p95_ms": 42.825
+    },
+    {
+      "gate_ms": 26,
+      "prefix_us": 750,
+      "outputs": 759,
+      "superseded": 441,
+      "early": 379,
+      "fps": 37.92,
+      "arrival_to_picture_p50_ms": 35.057,
+      "arrival_to_picture_p95_ms": 42.583
+    },
+    {
+      "gate_ms": 32,
+      "prefix_us": 750,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 0,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 35.055,
+      "arrival_to_picture_p95_ms": 42.546
+    },
+    {
+      "gate_ms": null,
+      "prefix_us": 1500,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 0,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 35.055,
+      "arrival_to_picture_p95_ms": 42.546
+    },
+    {
+      "gate_ms": 0,
+      "prefix_us": 1500,
+      "outputs": 794,
+      "superseded": 406,
+      "early": 793,
+      "fps": 39.615,
+      "arrival_to_picture_p50_ms": 58.796,
+      "arrival_to_picture_p95_ms": 66.34
+    },
+    {
+      "gate_ms": 16,
+      "prefix_us": 1500,
+      "outputs": 794,
+      "superseded": 406,
+      "early": 793,
+      "fps": 39.615,
+      "arrival_to_picture_p50_ms": 42.8145,
+      "arrival_to_picture_p95_ms": 50.359
+    },
+    {
+      "gate_ms": 20,
+      "prefix_us": 1500,
+      "outputs": 793,
+      "superseded": 407,
+      "early": 792,
+      "fps": 39.615,
+      "arrival_to_picture_p50_ms": 38.795,
+      "arrival_to_picture_p95_ms": 46.326
+    },
+    {
+      "gate_ms": 22,
+      "prefix_us": 1500,
+      "outputs": 793,
+      "superseded": 407,
+      "early": 792,
+      "fps": 39.615,
+      "arrival_to_picture_p50_ms": 36.788,
+      "arrival_to_picture_p95_ms": 44.323
+    },
+    {
+      "gate_ms": 23,
+      "prefix_us": 1500,
+      "outputs": 793,
+      "superseded": 407,
+      "early": 792,
+      "fps": 39.615,
+      "arrival_to_picture_p50_ms": 35.801,
+      "arrival_to_picture_p95_ms": 43.31
+    },
+    {
+      "gate_ms": 24,
+      "prefix_us": 1500,
+      "outputs": 789,
+      "superseded": 411,
+      "early": 788,
+      "fps": 39.413,
+      "arrival_to_picture_p50_ms": 34.974,
+      "arrival_to_picture_p95_ms": 42.407
+    },
+    {
+      "gate_ms": 25,
+      "prefix_us": 1500,
+      "outputs": 774,
+      "superseded": 426,
+      "early": 773,
+      "fps": 38.654,
+      "arrival_to_picture_p50_ms": 35.051,
+      "arrival_to_picture_p95_ms": 42.566
+    },
+    {
+      "gate_ms": 26,
+      "prefix_us": 1500,
+      "outputs": 759,
+      "superseded": 441,
+      "early": 379,
+      "fps": 37.92,
+      "arrival_to_picture_p50_ms": 35.057,
+      "arrival_to_picture_p95_ms": 42.583
+    },
+    {
+      "gate_ms": 32,
+      "prefix_us": 1500,
+      "outputs": 749,
+      "superseded": 451,
+      "early": 0,
+      "fps": 37.396,
+      "arrival_to_picture_p50_ms": 35.055,
+      "arrival_to_picture_p95_ms": 42.546
+    }
+  ]
+}
