@@ -2,6 +2,8 @@
 
 [English](UVC-PIXEL-ORDER.md) · [测试源码](uvc-pixel-order-tests.tar.gz) · [两轮复现结果与校验值](uvc-pixel-order.json) · [提前提交候选](UVC-AHEAD.zh-CN.md)
 
+**[编码拥塞时优先保留最新帧](UVC-LATEST.zh-CN.md)** · 默认关闭，含模拟排队时间、输出帧数与缓冲占用对照。
+
 **离线结果**　六组正常测试共 432 帧，回解后全部匹配帧号和时间戳。故意制造的五种错帧全部检出。另取其中一组经本机 WebRTC 重放，接收端的 77 个 H.264 NAL 单元与发送端逐个相同。
 
 本次使用合成图、软件编解码和模拟的 V4L2 设备。没有接触 N1、实际采集卡、OneKVM 或浏览器。测试程序不应部署到设备。

@@ -1,0 +1,472 @@
+diff --git a/engine/src/latest.rs b/engine/src/latest.rs
+new file mode 100644
+--- /dev/null
++++ b/engine/src/latest.rs
+@@ -0,0 +1,117 @@
++//! One replaceable, decoded picture between a single VDEC and a single encoder.
++//! Once taken, the encoder owns the picture until its input queue returns it.
++use std::sync::{Condvar, Mutex};
++
++pub(super) struct Latest<T> {
++    state: Mutex<(Option<T>, bool)>,
++    changed: Condvar,
++}
++
++impl<T> Latest<T> {
++    pub(super) fn new() -> Self {
++        Self {
++            state: Mutex::new((None, false)),
++            changed: Condvar::new(),
++        }
++    }
++
++    // Return a displaced lease so the caller releases it *outside* the lock.
++    pub(super) fn offer(&self, item: T) -> Result<Option<T>, T> {
++        let mut state = self.state.lock().unwrap();
++        if state.1 {
++            return Err(item);
++        }
++        let old = state.0.replace(item);
++        if old.is_none() {
++            self.changed.notify_one();
++        }
++        Ok(old)
++    }
++
++    pub(super) fn take(&self) -> Option<T> {
++        let mut state = self.state.lock().unwrap();
++        while state.0.is_none() && !state.1 {
++            state = self.changed.wait(state).unwrap();
++        }
++        state.0.take()
++    }
++
++    pub(super) fn finish(&self) {
++        self.state.lock().unwrap().1 = true;
++        self.changed.notify_one();
++    }
++
++    pub(super) fn abort(&self) {
++        let old = {
++            let mut state = self.state.lock().unwrap();
++            state.1 = true;
++            state.0.take()
++        };
++        self.changed.notify_one();
++        drop(old);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::sync::Arc;
++    #[test]
++    fn current_is_never_replaced_and_eof_drains_the_last_frame() {
++        let slot = Latest::new();
++        assert_eq!(slot.offer(1), Ok(None));
++        let encoding = slot.take();
++        for frame in 2..=5000 {
++            let old = slot.offer(frame).unwrap();
++            assert_eq!(old, if frame == 2 { None } else { Some(frame - 1) });
++        }
++        slot.finish();
++        assert_eq!(encoding, Some(1));
++        assert_eq!(slot.offer(5001), Err(5001));
++        assert_eq!(slot.take(), Some(5000));
++        assert_eq!(slot.take(), None);
++    }
++    #[test]
++    fn abort_releases_only_pending_and_wakes_waiters() {
++        let lease = Arc::new(());
++        let slot = Latest::new();
++        slot.offer(lease.clone()).unwrap();
++        let encoding = slot.take();
++        slot.offer(lease.clone()).unwrap();
++        slot.abort();
++        assert_eq!(Arc::strong_count(&lease), 2);
++        assert!(slot.take().is_none());
++        drop(encoding);
++        assert_eq!(Arc::strong_count(&lease), 1);
++        let empty = Arc::new(Latest::<i32>::new());
++        let worker = empty.clone();
++        let thread = std::thread::spawn(move || worker.take());
++        empty.abort();
++        assert_eq!(thread.join().unwrap(), None);
++    }
++    #[test]
++    fn concurrent_reader_gets_monotonic_ids_and_exact_accounting() {
++        let slot = Arc::new(Latest::new());
++        let worker = slot.clone();
++        let reader = std::thread::spawn(move || {
++            let mut last = 0;
++            let mut taken = 0;
++            while let Some(id) = worker.take() {
++                assert!(id > last);
++                last = id;
++                taken += 1;
++            }
++            (last, taken)
++        });
++        let mut dropped = 0;
++        for i in 1..=10000 {
++            if slot.offer(i).unwrap().is_some() {
++                dropped += 1;
++            }
++        }
++        slot.finish();
++        let (last, taken) = reader.join().unwrap();
++        assert_eq!(last, 10000);
++        assert_eq!(taken + dropped, 10000);
++    }
++}
+diff --git a/engine/src/mailbox.rs b/engine/src/mailbox.rs
+--- a/engine/src/mailbox.rs
++++ b/engine/src/mailbox.rs
+@@ -36,7 +36,10 @@
+     pub fn finish(&self, error: Option<io::Error>) {
+         let mut state = self.state.lock().unwrap();
+         state.closed = true;
+-        state.failure = error;
++        // A final lease return may fail immediately before normal encoder EOF.
++        if state.failure.is_none() {
++            state.failure = error;
++        }
+         self.changed.notify_one();
+     }
+ 
+@@ -96,3 +99,11 @@
+         assert!(matches!(frames.work(false).unwrap(), Work::End));
+     }
+ }
++
++#[test]
++fn normal_finish_preserves_a_pending_return_error() {
++    let mailbox = Mailbox::default();
++    mailbox.finish(Some(io::Error::other("return failed")));
++    mailbox.finish(None);
++    assert!(mailbox.work(false).is_err());
++}
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -7,6 +7,8 @@
+ mod direct;
+ #[cfg(target_os = "linux")]
+ mod h264_color;
++#[cfg(target_os = "linux")]
++mod latest;
+ #[cfg(target_os = "linux")]
+ mod mjpeg_h264_dmabuf;
+ #[cfg(target_os = "linux")]
+@@ -141,6 +143,7 @@
+         pub(super) capture_limit: u64,
+         pub(super) shared_input: bool,
+         pub(super) ahead_ms: Option<u32>,
++        pub(super) latest: bool,
+     }
+ 
+     impl Options {
+@@ -266,7 +269,7 @@
+     }
+ 
+     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32]";
++        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest]";
+         let args: Vec<_> = std::env::args_os().skip(1).collect();
+         if args.len() == 5 && args[0] == "--probe" {
+             return probe(&args[1..]);
+@@ -320,6 +323,7 @@
+             capture_limit: 0,
+             shared_input: false,
+             ahead_ms: None,
++            latest: false,
+         };
+         #[cfg(feature = "webrtc-output")]
+         let mut socket = None::<PathBuf>;
+@@ -330,7 +334,12 @@
+                 socket = Some(path.into());
+                 continue;
+             }
+-            if let Some(ms) = flag.strip_prefix("--uvc-ahead-ms=") {
++            if flag == "--uvc-latest" {
++                if options.latest {
++                    return Err("duplicate latest flag".into());
++                }
++                options.latest = true;
++            } else if let Some(ms) = flag.strip_prefix("--uvc-ahead-ms=") {
+                 if options.ahead_ms.replace(ms.parse()?).is_some() {
+                     return Err("duplicate ahead timing".into());
+                 }
+@@ -356,6 +365,20 @@
+             } else {
+                 return Err(USAGE.into());
+             }
++        }
++        if options.latest
++            && (options.mode != Mode::Hardware
++                || !matches!(fps, 30 | 60)
++                || (size.width, size.height) != (1920, 1080)
++                || !(1..=1200).contains(&options.capture_limit)
++                || !options
++                    .camera
++                    .as_ref()
++                    .is_some_and(|p| p.to_string_lossy().starts_with("fd:")))
++        {
++            return Err(
++                "latest requires inherited hardware UVC 1080p30/60 and limit 1..1200".into(),
++            );
+         }
+         if let Some(ms) = options.ahead_ms {
+             if ms > 32
+diff --git a/engine/src/parallel.rs b/engine/src/parallel.rs
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -10,6 +10,7 @@
+ 
+ use v4l2r::memory::DmaBufHandle;
+ 
++use crate::latest::Latest;
+ use crate::mailbox::Mailbox;
+ use crate::mjpeg_h264_dmabuf::{
+     decoder_plane_sizes, DmaH264Encoder, DmaPlanes, MAX_CONSECUTIVE_FRAME_ERRORS,
+@@ -22,13 +23,21 @@
+ const BUFFERS_PER_CPU_WORKER: usize = 2;
+ 
+ struct CaptureLease {
++    notify: Option<Arc<Mailbox>>,
+     device: Arc<File>,
+     index: u32,
+ }
+ 
+ impl Drop for CaptureLease {
+     fn drop(&mut self) {
+-        let _ = queue_buffer(&self.device, CAPTURE, self.index, &[0, 0, 0]);
++        if let Err(err) = queue_buffer(&self.device, CAPTURE, self.index, &[0, 0, 0]) {
++            if let Some(mailbox) = &self.notify {
++                mailbox.finish(Some(std::io::Error::other(format!(
++                    "VDEC return failed for slot {}: {}",
++                    self.index, err
++                ))));
++            }
++        }
+     }
+ }
+ 
+@@ -113,6 +122,7 @@
+     ) -> Result<Option<Decoded>> {
+         let index = decoded.index();
+         let lease = CaptureLease {
++            notify: None,
+             device: device.clone(),
+             index,
+         };
+@@ -179,6 +189,7 @@
+ impl Worker {
+     fn capture(
+         mut camera: crate::direct::Camera,
++        latest: Option<Arc<Latest<Decoded>>>,
+         mut decoder: Decoder,
+         output: Sender<Result<Option<Decoded>>>,
+         mailbox: Arc<Mailbox>,
+@@ -200,6 +211,36 @@
+                     } else {
+                         rejected = 0;
+                     }
++                    if let Some(slot) = &latest {
++                        match result {
++                            Ok(Some(mut frame)) => {
++                                if let FrameStorage::Hardware { _lease, .. } = &mut frame.storage {
++                                    _lease.notify = Some(mailbox.clone());
++                                }
++                                match slot.offer(frame) {
++                                    Ok(Some(old)) => {
++                                        drop(old);
++                                        metrics.ready_drops.fetch_add(1, Ordering::Relaxed);
++                                    }
++                                    Ok(None) => {}
++                                    Err(_) => break,
++                                }
++                                continue;
++                            }
++                            Ok(None) => {
++                                metrics.decode_drops.fetch_add(1, Ordering::Relaxed);
++                                continue;
++                            }
++                            Err(_) => {
++                                // Notify the main loop before closing the input. Otherwise
++                                // encoder EOF can beat the decoder error to the mailbox.
++                                let _ = output.send(result);
++                                mailbox.output_ready();
++                                slot.abort();
++                                break;
++                            }
++                        }
++                    }
+                     let fatal = result.is_err();
+                     if output.send(result).is_err() {
+                         return;
+@@ -210,7 +251,12 @@
+                     }
+                 }
+                 drop(camera);
+-                mailbox.finish(None);
++                // With direct handoff the encoder owns EOF and drains the last slot.
++                if let Some(slot) = latest {
++                    slot.finish();
++                } else {
++                    mailbox.finish(None);
++                }
+                 // VDEC must outlive every encoder lease, including the last one.
+                 let _ = stop.recv();
+             })
+@@ -302,26 +348,60 @@
+     }
+ }
+ 
++type Outcome = Result<Option<EncodedFrame>>;
++enum CompletionSender {
++    Normal(Sender<Outcome>),
++    Bounded(SyncSender<Outcome>),
++}
++impl CompletionSender {
++    fn send(
++        &self,
++        result: Outcome,
++    ) -> std::result::Result<(), std::sync::mpsc::SendError<Outcome>> {
++        match self {
++            Self::Normal(tx) => tx.send(result),
++            Self::Bounded(tx) => tx.send(result),
++        }
++    }
++}
++
+ struct EncodeWorker {
++    latest: Option<Arc<Latest<Decoded>>>,
+     jobs: Option<SyncSender<Decoded>>,
+-    completed: Receiver<Result<Option<EncodedFrame>>>,
++    completed: Option<Receiver<Outcome>>,
+     thread: Option<JoinHandle<()>>,
+ }
+ 
+ impl EncodeWorker {
+     fn start(
+         mut encoder: DmaH264Encoder,
++        latest: Option<Arc<Latest<Decoded>>>,
+         mailbox: Arc<Mailbox>,
+         metrics: Arc<Metrics>,
+     ) -> Result<Self> {
+         let (jobs, pending) = sync_channel::<Decoded>(1);
+-        let (output, completed) = channel();
++        let (output, completed) = if latest.is_some() {
++            // A stalled consumer must not grow an unbounded H.264 queue.
++            let (tx, rx) = sync_channel(1);
++            (CompletionSender::Bounded(tx), rx)
++        } else {
++            let (tx, rx) = channel();
++            (CompletionSender::Normal(tx), rx)
++        };
++        let input = latest.clone();
+         let thread = Builder::new()
+             .name("v4l2-h264-encoder".into())
+             .spawn(move || {
+                 let mut want_key = true;
+                 let mut failures = 0;
+-                while let Ok(frame) = pending.recv() {
++                let recv = || match &input {
++                    None => pending.recv().ok(),
++                    Some(slot) => slot.take(),
++                };
++                while let Some(frame) = recv() {
++                    if input.is_some() {
++                        metrics.submitted.fetch_add(1, Ordering::Relaxed);
++                    }
+                     let started = Instant::now();
+                     let mut result =
+                         encoder.encode_planes(frame.planes(), frame.bytes, frame.pts, want_key);
+@@ -348,6 +428,9 @@
+                         // Stream off before the current DMA buffer is returned to its producer.
+                         drop(encoder);
+                         drop(frame);
++                        if let Some(slot) = &input {
++                            slot.abort();
++                        }
+                         let _ = output.send(result);
+                         mailbox.output_ready();
+                         return;
+@@ -358,11 +441,15 @@
+                     }
+                     mailbox.output_ready();
+                 }
++                if input.is_some() {
++                    mailbox.finish(None);
++                }
+             })
+             .map_err(|cause| error(cause.to_string()))?;
+         Ok(Self {
++            latest,
+             jobs: Some(jobs),
+-            completed,
++            completed: Some(completed),
+             thread: Some(thread),
+         })
+     }
+@@ -370,6 +457,11 @@
+ 
+ impl Drop for EncodeWorker {
+     fn drop(&mut self) {
++        if let Some(slot) = &self.latest {
++            slot.abort();
++        }
++        // Disconnect before joining. A bounded sender may be waiting for room.
++        self.completed.take();
+         self.jobs.take();
+         if let Some(thread) = self.thread.take() {
+             let _ = thread.join();
+@@ -398,6 +490,7 @@
+         mailbox: Arc<Mailbox>,
+         metrics: Arc<Metrics>,
+     ) -> Result<Self> {
++        let latest = options.latest.then(|| Arc::new(Latest::new()));
+         let shared = crate::shared_input::Layout::probe(options)?;
+         let hardware = decoder
+             .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size, shared))
+@@ -441,6 +534,7 @@
+             let hw = if let Some(camera) = camera {
+                 Worker::capture(
+                     camera,
++                    latest.clone(),
+                     worker,
+                     send.clone(),
+                     mailbox.clone(),
+@@ -481,7 +575,7 @@
+                 )?);
+             }
+         }
+-        pipeline.encoder = Some(EncodeWorker::start(encoder, mailbox, metrics)?);
++        pipeline.encoder = Some(EncodeWorker::start(encoder, latest, mailbox, metrics)?);
+         Ok(pipeline)
+     }
+ 
+@@ -530,12 +624,19 @@
+         let encoder = self.encoder.as_ref().unwrap();
+         let mut encoded = Vec::new();
+         loop {
+-            match encoder.completed.try_recv() {
++            match encoder.completed.as_ref().unwrap().try_recv() {
+                 Ok(result) => {
+-                    self.encoding -= 1;
++                    if encoder.latest.is_none() {
++                        self.encoding -= 1;
++                    }
+                     encoded.extend(result?);
++                    // Do not move a bounded completion queue into an unbounded batch.
++                    if encoder.latest.is_some() {
++                        break;
++                    }
+                 }
+                 Err(TryRecvError::Empty) => break,
++                Err(TryRecvError::Disconnected) if encoder.latest.is_some() => break,
+                 Err(TryRecvError::Disconnected) => return Err(error("H.264 worker stopped")),
+             }
+         }

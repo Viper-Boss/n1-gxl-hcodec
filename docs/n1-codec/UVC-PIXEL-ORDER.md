@@ -2,6 +2,8 @@
 
 [中文](UVC-PIXEL-ORDER.zh-CN.md) · [Test sources](uvc-pixel-order-tests.tar.gz) · [Reproduced results and checksums](uvc-pixel-order.json) · [Lookahead candidate](UVC-AHEAD.md)
 
+**[Latest frame under encoder pressure](UVC-LATEST.md)** - Optional direct handoff, with synthetic queue tests.
+
 **Offline results**　All 432 frames in six controls matched the expected frame IDs and timestamps after decoding. All five injected failure cases were detected. Replaying one control over local WebRTC preserved all 77 H.264 NAL units in order.
 
 These tests used synthetic pictures, software codecs and emulated V4L2 devices. They involved no N1, capture card, OneKVM or browser. Keep the test executable off the device.
