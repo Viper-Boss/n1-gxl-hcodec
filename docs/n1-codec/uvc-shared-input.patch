@@ -1,0 +1,840 @@
+diff --git a/engine/src/direct.rs b/engine/src/direct.rs
+--- a/engine/src/direct.rs
++++ b/engine/src/direct.rs
+@@ -15,7 +15,8 @@
+ use v4l2r::memory::MemoryType;
+ use v4l2r::{Format, QueueType};
+ 
+-use crate::mjpeg_v4l2::{dequeue, map_buffer, queue_buffer, V4l2MjpegDecoder};
++use crate::mjpeg_v4l2::{dequeue_with_memory, map_buffer, queue_buffer, V4l2MjpegDecoder};
++use crate::shared_input::{Layout, Pool};
+ use crate::{AppError, Metrics, Options, Result};
+ 
+ const UVC: QueueType = QueueType::VideoCapture;
+@@ -35,11 +36,21 @@
+     first_ms: i64,
+     invalid: u64,
+     skipped: u64,
+-    pending: Option<(i64, usize)>,
++    pending: Option<(i64, usize, u32)>,
++    shared: Option<Pool>,
++    copied_bytes: u64,
++    submitted_bytes: u64,
++    submitted: u64,
++    returned: u64,
+ }
+ 
+ impl Camera {
+-    pub(super) fn open(path: &Path, options: &Options) -> Result<Self> {
++    pub(super) fn open(
++        path: &Path,
++        options: &Options,
++        codec: &V4l2MjpegDecoder,
++        layout: Option<Layout>,
++    ) -> Result<Self> {
+         if !path.to_string_lossy().starts_with("fd:")
+             || options.cpu_count() != 0
+             || (options.size.width, options.size.height) != (1920, 1080)
+@@ -68,18 +79,55 @@
+         {
+             return Err(error("unexpected UVC format or cadence"));
+         }
+-        let n =
+-            ioctl::reqbufs::<usize>(&file, UVC, MemoryType::Mmap, 2, MemoryConsistency::empty())
+-                .map_err(error)?;
+-        if !(2..=4).contains(&n) {
+-            return Err(error("unexpected UVC buffer count"));
+-        }
+-        let mut maps = Vec::with_capacity(n);
+-        for i in 0..n {
+-            maps.push(map_buffer(&file, UVC, i, 1)?.remove(0));
+-            queue_buffer(&file, UVC, i as u32, &[0])?;
+-        }
+-        ioctl::streamon(&file, UVC).map_err(error)?;
++        let mut maps = Vec::new();
++        let shared = if let Some(layout) = layout {
++            if fmt.plane_fmt.len() != 1 || fmt.plane_fmt[0].sizeimage != layout.uvc_bytes {
++                return Err(error("camera size changed during setup"));
++            }
++            let mut pool = Pool::export(codec.capture_file(), layout)?;
++            let n = ioctl::reqbufs::<usize>(
++                &file,
++                UVC,
++                MemoryType::DmaBuf,
++                layout.count,
++                MemoryConsistency::empty(),
++            )
++            .map_err(error)?;
++            let mut guard = ImportGuard(Some(&file));
++            if n != layout.count as usize {
++                return Err(error("UVC DMA-BUF queue size mismatch"));
++            }
++            for i in 0..layout.count {
++                pool.queue(&file, i)?;
++            }
++            eprintln!(
++                "SHARED {} {} {}",
++                layout.count,
++                layout.uvc_bytes,
++                pool.bytes()
++            );
++            ioctl::streamon(&file, UVC).map_err(error)?;
++            guard.0 = None;
++            Some(pool)
++        } else {
++            let n = ioctl::reqbufs::<usize>(
++                &file,
++                UVC,
++                MemoryType::Mmap,
++                2,
++                MemoryConsistency::empty(),
++            )
++            .map_err(error)?;
++            if !(2..=4).contains(&n) {
++                return Err(error("unexpected UVC buffer count"));
++            }
++            for i in 0..n {
++                maps.push(map_buffer(&file, UVC, i, 1)?.remove(0));
++                queue_buffer(&file, UVC, i as u32, &[0])?;
++            }
++            ioctl::streamon(&file, UVC).map_err(error)?;
++            None
++        };
+         Ok(Self {
+             file,
+             maps,
+@@ -92,6 +140,11 @@
+             invalid: 0,
+             skipped: 0,
+             pending: None,
++            shared,
++            copied_bytes: 0,
++            submitted_bytes: 0,
++            submitted: 0,
++            returned: 0,
+         })
+     }
+ 
+@@ -105,12 +158,20 @@
+             .next()
+             .ok_or_else(|| error("no plane"))?
+             .bytesused as usize;
+-        let buf = self
++        if !b.flags().contains(BufferFlags::TIMESTAMP_MONOTONIC)
++            || b.queue() != UVC
++            || b.memory() != self.memory()
++        {
++            return Err(error("invalid capture queue or clock"));
++        }
++        if let Some(pool) = &mut self.shared {
++            pool.receive(b, n)?;
++        } else if self
+             .maps
+             .get(b.index() as usize)
+-            .ok_or_else(|| error("bad index"))?;
+-        if n > buf.len() || !b.flags().contains(BufferFlags::TIMESTAMP_MONOTONIC) {
+-            return Err(error("invalid capture bounds or clock"));
++            .is_none_or(|mapping| n > mapping.size())
++        {
++            return Err(error("invalid capture bounds"));
+         }
+         if let Some(prev) = self.last_sequence {
+             self.gaps += missing(prev, b.sequence())?;
+@@ -135,22 +196,54 @@
+         self.limit != 0 && self.count >= self.limit
+     }
+ 
+-    // Only called with a CPU-owned decoder OUTPUT buffer. A newer compressed
+-    // picture can supersede an older staged one until that buffer is queued.
++    fn memory(&self) -> MemoryType {
++        if self.shared.is_some() {
++            MemoryType::DmaBuf
++        } else {
++            MemoryType::Mmap
++        }
++    }
++
++    // Called only after the decoder returned this exact compressed input.
++    pub(super) fn input_done(&mut self, index: u32) -> Result<()> {
++        if let Some(pool) = &mut self.shared {
++            pool.release(index)?;
++            pool.queue(&self.file, index)?;
++        }
++        self.returned += 1;
++        Ok(())
++    }
++
+     fn stage(&mut self, codec: &mut V4l2MjpegDecoder, m: &Metrics, b: V4l2Buffer) -> Result<()> {
+         let len = self.account(&b, m)?;
+-        let jpeg = &self.maps[b.index() as usize][..len];
+-        let valid = !b.flags().contains(BufferFlags::ERROR)
+-            && baseline422(jpeg)
+-            && codec.stage_jpeg(jpeg)?;
+-        queue_buffer(&self.file, UVC, b.index(), &[0])?;
++        let good = !b.flags().contains(BufferFlags::ERROR);
++        let index = b.index();
++        let (valid, input) = if let Some(pool) = &mut self.shared {
++            let valid = good && pool.jpeg_ok(index, len)?;
++            if !valid {
++                pool.queue(&self.file, index)?;
++            }
++            (valid, index)
++        } else {
++            let jpeg = &self.maps[index as usize][..len];
++            let valid = good && baseline422(jpeg) && codec.stage_jpeg(jpeg)?;
++            if valid {
++                self.copied_bytes += len as u64;
++            }
++            queue_buffer(&self.file, UVC, index, &[0])?;
++            (valid, 0)
++        };
+         if !valid {
+             m.decode_drops.fetch_add(1, Relaxed);
+             self.invalid += 1;
+             if self.invalid >= 4 {
+                 return Err(error("too many invalid UVC buffers"));
+             }
+-        } else if self.pending.replace((self.last_ms, len)).is_some() {
++        } else if let Some((_, _, old)) = self.pending.replace((self.last_ms, len, input)) {
++            // Only a frame still owned by the application can be superseded.
++            if let Some(pool) = &mut self.shared {
++                pool.queue(&self.file, old)?;
++            }
+             self.skipped += 1;
+             m.scheduler_drops.fetch_add(1, Relaxed);
+         }
+@@ -194,7 +287,7 @@
+                 .unwrap_or(PollFlags::empty())
+                 .contains(PollFlags::POLLIN);
+             if available {
+-                match ioctl::dqbuf::<V4l2Buffer>(&self.file, UVC, MemoryType::Mmap) {
++                match ioctl::dqbuf::<V4l2Buffer>(&self.file, UVC, self.memory()) {
+                     Ok(b) => self.stage(codec, m, b)?,
+                     Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
+                     Err(e) => return Err(error(e)),
+@@ -216,17 +309,23 @@
+             if self.full() {
+                 return Err(error("last UVC frame invalid"));
+             }
+-            let b = dequeue(
++            let b = dequeue_with_memory(
+                 &self.file,
+                 UVC,
+                 PollFlags::POLLIN,
+                 Instant::now() + Duration::from_millis(800),
++                self.memory(),
+             )?;
+             self.stage(codec, m, b)?;
+         }
+-        let (pts, n) = self.pending.take().unwrap();
++        let (pts, n, index) = self.pending.take().unwrap();
++        if let Some(pool) = &mut self.shared {
++            pool.submit(index)?;
++        }
++        self.submitted_bytes += n as u64;
++        self.submitted += 1;
+         let start = Instant::now();
+-        let result = codec.decode_staged(n, Some((self, m)))?;
++        let result = codec.decode_staged(index, n, Some((self, m)))?;
+         if result.is_some() {
+             m.decode.record(start.elapsed())
+         }
+@@ -234,9 +333,42 @@
+     }
+ }
+ 
++// The broker or parent may still hold the original camera descriptor.
++// Explicitly detach the imported DMA-BUFs even on partial setup failure.
++struct ImportGuard<'a>(Option<&'a File>);
++impl Drop for ImportGuard<'_> {
++    fn drop(&mut self) {
++        if let Some(file) = self.0 {
++            let detached = matches!(
++                ioctl::reqbufs::<usize>(
++                    file,
++                    UVC,
++                    MemoryType::DmaBuf,
++                    0,
++                    MemoryConsistency::empty(),
++                ),
++                Ok(0)
++            );
++            eprintln!("DETACH {}", u8::from(detached));
++        }
++    }
++}
++
+ impl Drop for Camera {
+     fn drop(&mut self) {
+-        let _ = ioctl::streamoff(&self.file, UVC);
++        let stopped = ioctl::streamoff(&self.file, UVC).is_ok();
++        if self.shared.is_some() {
++            drop(ImportGuard(Some(&self.file)));
++        }
++        eprintln!(
++            "INPUT {} {} {} {} {} {}",
++            u8::from(self.shared.is_some()),
++            self.copied_bytes,
++            self.submitted_bytes,
++            self.submitted,
++            self.returned,
++            u8::from(stopped)
++        );
+         eprintln!(
+             "UVC {} {} {} {} {}",
+             self.count,
+@@ -256,7 +388,7 @@
+     Ok((d - 1) as u64)
+ }
+ 
+-fn baseline422(p: &[u8]) -> bool {
++pub(super) fn baseline422(p: &[u8]) -> bool {
+     if !p.starts_with(&[255, 216]) || p.len() > 1048576 - 1543 {
+         return false;
+     }
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -13,6 +13,8 @@
+ mod mjpeg_v4l2;
+ #[cfg(target_os = "linux")]
+ mod parallel;
++#[cfg(target_os = "linux")]
++mod shared_input;
+ #[cfg(target_os = "linux")]
+ mod software;
+ #[cfg(all(target_os = "linux", feature = "webrtc-output"))]
+@@ -137,6 +139,7 @@
+         pub(super) cpu_workers: usize,
+         pub(super) camera: Option<PathBuf>,
+         pub(super) capture_limit: u64,
++        pub(super) shared_input: bool,
+     }
+ 
+     impl Options {
+@@ -262,7 +265,7 @@
+     }
+ 
+     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N]";
++        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared]";
+         let args: Vec<_> = std::env::args_os().skip(1).collect();
+         if args.len() == 5 && args[0] == "--probe" {
+             return probe(&args[1..]);
+@@ -314,6 +317,7 @@
+             cpu_workers: 2,
+             camera: None,
+             capture_limit: 0,
++            shared_input: false,
+         };
+         #[cfg(feature = "webrtc-output")]
+         let mut socket = None::<PathBuf>;
+@@ -324,7 +328,9 @@
+                 socket = Some(path.into());
+                 continue;
+             }
+-            if let Some(path) = flag.strip_prefix("--uvc=") {
++            if flag == "--uvc-shared" {
++                options.shared_input = true;
++            } else if let Some(path) = flag.strip_prefix("--uvc=") {
+                 options.camera = Some(path.into());
+             } else if let Some(n) = flag.strip_prefix("--capture-limit=") {
+                 options.capture_limit = n.parse()?;
+@@ -344,6 +350,11 @@
+             } else {
+                 return Err(USAGE.into());
+             }
++        }
++        if options.shared_input
++            && (options.camera.is_none() || !(1..=3600).contains(&options.capture_limit))
++        {
++            return Err("shared input requires --uvc=fd:N and --capture-limit=1..3600".into());
+         }
+         if options.capture_limit != 0 && options.camera.is_none() {
+             return Err("capture limit requires a direct camera".into());
+diff --git a/engine/src/mjpeg_v4l2.rs b/engine/src/mjpeg_v4l2.rs
+--- a/engine/src/mjpeg_v4l2.rs
++++ b/engine/src/mjpeg_v4l2.rs
+@@ -14,7 +14,7 @@
+ use v4l2r::memory::{DmaBufHandle, MemoryType, MmapHandle};
+ use v4l2r::{Format, PlaneLayout, QueueType};
+ 
+-use crate::{AppError, Resolution, Result};
++use crate::{shared_input::Layout, AppError, Resolution, Result};
+ 
+ pub(super) const INPUT: QueueType = QueueType::VideoOutputMplane;
+ pub(super) const CAPTURE: QueueType = QueueType::VideoCaptureMplane;
+@@ -25,7 +25,8 @@
+ 
+ pub(super) struct V4l2MjpegDecoder {
+     device: File,
+-    input: PlaneMapping,
++    input: Option<PlaneMapping>,
++    shared: Option<Layout>,
+     capture: Vec<Vec<PlaneMapping>>,
+     stride: [usize; 3],
+     width: usize,
+@@ -36,14 +37,23 @@
+ 
+ impl V4l2MjpegDecoder {
+     pub(super) fn open(path: &Path, resolution: Resolution) -> Result<Self> {
+-        Self::open_with_mapping(path, resolution, true)
+-    }
+-
+-    pub(super) fn open_for_dma(path: &Path, resolution: Resolution) -> Result<Self> {
+-        Self::open_with_mapping(path, resolution, false)
+-    }
+-
+-    fn open_with_mapping(path: &Path, resolution: Resolution, map_capture: bool) -> Result<Self> {
++        Self::open_with_mapping(path, resolution, true, None)
++    }
++
++    pub(super) fn open_for_dma(
++        path: &Path,
++        resolution: Resolution,
++        shared: Option<Layout>,
++    ) -> Result<Self> {
++        Self::open_with_mapping(path, resolution, false, shared)
++    }
++
++    fn open_with_mapping(
++        path: &Path,
++        resolution: Resolution,
++        map_capture: bool,
++        shared: Option<Layout>,
++    ) -> Result<Self> {
+         let (width, height) = (resolution.width, resolution.height);
+         if !(256..=1920).contains(&width)
+             || !(144..=1080).contains(&height)
+@@ -85,16 +95,26 @@
+         } else {
+             uncached
+         };
+-        if request(INPUT, 1, uncached)? == 0
+-            || request(CAPTURE, CAPTURE_BUFFERS, capture_flags)
+-                .or_else(|_| request(CAPTURE, CAPTURE_BUFFERS, uncached))?
+-                != CAPTURE_BUFFERS as usize
++        if let Some(layout) = shared {
++            layout.allocate(&device, out_format)?;
++        } else if request(INPUT, 1, uncached)? == 0 {
++            return Err(video_error("missing decoder input queue"));
++        }
++        if request(CAPTURE, CAPTURE_BUFFERS, capture_flags)
++            .or_else(|_| request(CAPTURE, CAPTURE_BUFFERS, uncached))?
++            != CAPTURE_BUFFERS as usize
+         {
+             return Err(video_error("decoder did not allocate the required buffers"));
+         }
+-        let input = map_buffer(&device, INPUT, 0, 1)?
+-            .pop()
+-            .ok_or_else(|| video_error("missing decoder input plane"))?;
++        let input = if shared.is_some() {
++            None
++        } else {
++            Some(
++                map_buffer(&device, INPUT, 0, 1)?
++                    .pop()
++                    .ok_or_else(|| video_error("missing decoder input plane"))?,
++            )
++        };
+         let mut capture = Vec::with_capacity(CAPTURE_BUFFERS as usize);
+         for index in 0..CAPTURE_BUFFERS {
+             if map_capture {
+@@ -107,6 +127,7 @@
+         Ok(Self {
+             device,
+             input,
++            shared,
+             capture,
+             stride,
+             width,
+@@ -121,7 +142,7 @@
+         if !self.stage_jpeg(jpeg)? {
+             return Ok(None);
+         }
+-        self.decode_staged(jpeg.len(), None)
++        self.decode_staged(0, jpeg.len(), None)
+     }
+ 
+     pub(super) fn capture_file(&self) -> &File {
+@@ -129,28 +150,38 @@
+     }
+ 
+     pub(super) fn stage_jpeg(&mut self, jpeg: &[u8]) -> Result<bool> {
+-        if self.input.len() < PARSER_MIN_BUFFER {
++        let input = self
++            .input
++            .as_mut()
++            .ok_or_else(|| video_error("not a copy-mode decoder"))?;
++        if input.len() < PARSER_MIN_BUFFER {
+             return Err(video_error("MJPEG input buffer is too small"));
+         }
+-        if !jpeg.starts_with(&[0xff, 0xd8]) || jpeg.len() > self.input.len() - PARSER_MAX_OVERHEAD {
++        if !jpeg.starts_with(&[0xff, 0xd8]) || jpeg.len() > input.len() - PARSER_MAX_OVERHEAD {
+             return Ok(false);
+         }
+ 
+-        self.input[..jpeg.len()].copy_from_slice(jpeg);
++        input[..jpeg.len()].copy_from_slice(jpeg);
+         Ok(true)
+     }
+ 
+     pub(super) fn decode_staged(
+         &mut self,
++        index: u32,
+         length: usize,
+         direct: Option<(&mut crate::direct::Camera, &crate::Metrics)>,
+     ) -> Result<Option<V4l2Buffer>> {
+-        if length < 4 || length > self.input.len().saturating_sub(PARSER_MAX_OVERHEAD) {
++        let capacity = match (self.shared, &self.input) {
++            (Some(layout), None) if index < layout.count && direct.is_some() => 1 << 20,
++            (None, Some(mapped)) if index == 0 => mapped.size(),
++            _ => return Err(video_error("unexpected decoder input slot")),
++        };
++        if length < 4 || length > capacity.saturating_sub(PARSER_MAX_OVERHEAD) {
+             return Err(video_error("invalid staged JPEG length"));
+         }
+         let timestamp_us = self.next_timestamp_us;
+         self.next_timestamp_us += 1;
+-        let mut input = QBuffer::<MmapHandle>::new(INPUT, 0).set_timestamp(
++        let mut input = QBuffer::<MmapHandle>::new(INPUT, index).set_timestamp(
+             (timestamp_us / 1_000_000) as _,
+             (timestamp_us % 1_000_000) as _,
+         );
+@@ -164,12 +195,16 @@
+ 
+         let deadline = Instant::now() + DECODE_TIMEOUT;
+         let (decoded, input_done) = if let Some((camera, metrics)) = direct {
+-            // The parser returns the only compressed slot before VDEC finishes.
++            // The parser returns the compressed slot before VDEC finishes.
+             // Never stage into it while the driver owns it.
+             let source = dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)?;
+-            if source.index() != 0 || source.flags().contains(BufferFlags::ERROR) {
++            if source.index() != index
++                || source.memory() != MemoryType::Mmap
++                || source.flags().contains(BufferFlags::ERROR)
++            {
+                 return Err(video_error("decoder input completion failed"));
+             }
++            camera.input_done(index)?;
+             camera.wait_for_decode(self, metrics, deadline)?;
+             (
+                 dequeue(&self.device, CAPTURE, PollFlags::POLLIN, deadline)?,
+@@ -355,8 +390,18 @@
+     events: PollFlags,
+     deadline: Instant,
+ ) -> Result<V4l2Buffer> {
++    dequeue_with_memory(device, queue, events, deadline, MemoryType::Mmap)
++}
++
++pub(super) fn dequeue_with_memory(
++    device: &File,
++    queue: QueueType,
++    events: PollFlags,
++    deadline: Instant,
++    memory: MemoryType,
++) -> Result<V4l2Buffer> {
+     loop {
+-        match ioctl::dqbuf::<V4l2Buffer>(device, queue, MemoryType::Mmap) {
++        match ioctl::dqbuf::<V4l2Buffer>(device, queue, memory) {
+             Ok(buffer) => return Ok(buffer),
+             Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
+             Err(error) => return Err(video_error(error)),
+diff --git a/engine/src/parallel.rs b/engine/src/parallel.rs
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -395,8 +395,9 @@
+         mailbox: Arc<Mailbox>,
+         metrics: Arc<Metrics>,
+     ) -> Result<Self> {
++        let shared = crate::shared_input::Layout::probe(options)?;
+         let hardware = decoder
+-            .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size))
++            .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size, shared))
+             .transpose()?;
+         let encoder = DmaH264Encoder::open(
+             hardware.as_ref(),
+@@ -424,13 +425,17 @@
+         };
+         if let Some(codec) = hardware {
+             let device = Arc::new(codec.release_handle()?);
++            let camera = options
++                .camera
++                .as_deref()
++                .map(|path| crate::direct::Camera::open(path, options, &codec, shared))
++                .transpose()?;
+             let worker = Decoder::Hardware {
+                 codec,
+                 device,
+                 planes: encoder.sources.clone(),
+             };
+-            let hw = if let Some(path) = options.camera.as_deref() {
+-                let camera = crate::direct::Camera::open(path, options)?;
++            let hw = if let Some(camera) = camera {
+                 Worker::capture(
+                     camera,
+                     worker,
+diff --git a/engine/src/shared_input.rs b/engine/src/shared_input.rs
+new file mode 100644
+--- /dev/null
++++ b/engine/src/shared_input.rs
+@@ -0,0 +1,247 @@
++//! Experimental shared compressed buffers. Only the decoder allocates storage.
++//! VDEC OUTPUT index i and UVC CAPTURE index i refer to the same DMA-BUF.
++use std::{fs::File, os::fd::AsRawFd};
++use v4l2r::{
++    bindings::{v4l2_create_buffers, v4l2_format},
++    ioctl::{
++        self, ExpbufFlags, QBufPlane, QBuffer, QueryBuffer, V4l2Buffer, V4l2PlanesWithBacking,
++    },
++    memory::{DmaBufHandle, MemoryType},
++    Format, QueueType,
++};
++
++use crate::{mjpeg_v4l2::INPUT, AppError, Options, Result};
++
++const MIB: u32 = 1 << 20;
++const UVC: QueueType = QueueType::VideoCapture;
++const READ: u64 = 1;
++const END: u64 = 4;
++
++fn err(e: impl std::fmt::Display) -> AppError {
++    AppError::VideoError(format!("shared MJPEG: {e}"))
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) struct Layout {
++    pub count: u32,
++    pub bytes: u32,
++    pub uvc_bytes: u32,
++}
++
++impl Layout {
++    fn plan(size: u32, fps: u32) -> Result<Self> {
++        if size == 0 || size > 4 * MIB || !matches!(fps, 30 | 60) {
++            return Err(err("unsupported capture size or rate"));
++        }
++        Ok(Self {
++            count: if fps == 60 { 3 } else { 2 },
++            bytes: size.max(MIB),
++            uvc_bytes: size,
++        })
++    }
++
++    pub fn probe(options: &Options) -> Result<Option<Self>> {
++        if !options.shared_input {
++            return Ok(None);
++        }
++        let path = options
++            .camera
++            .as_deref()
++            .ok_or_else(|| err("missing UVC"))?;
++        if !path.to_string_lossy().starts_with("fd:")
++            || options.cpu_count() != 0
++            || (options.size.width, options.size.height) != (1920, 1080)
++        {
++            return Err(err("requires inherited 1080p hardware input"));
++        }
++        let file = crate::linux::open_device(path, true).map_err(err)?;
++        let fmt = ioctl::g_fmt::<Format>(&file, UVC).map_err(err)?;
++        if fmt.plane_fmt.len() != 1
++            || fmt.pixelformat != b"MJPG".into()
++            || (fmt.width, fmt.height) != (1920, 1080)
++        {
++            return Err(err("unexpected camera format"));
++        }
++        Self::plan(fmt.plane_fmt[0].sizeimage, options.fps).map(Some)
++    }
++
++    pub fn allocate(self, device: &File, mut fmt: Format) -> Result<()> {
++        // Do not raise S_FMT sizeimage. This would switch the N1 decoder's
++        // 2 MiB parser FIFO to 16 MiB. CREATE_BUFS only sizes the backing.
++        if fmt.plane_fmt[0].sizeimage != MIB {
++            return Err(err("expected the N1 1 MiB MJPEG format"));
++        }
++        let original = fmt.clone();
++        fmt.plane_fmt[0].sizeimage = self.bytes;
++        let request = v4l2_format::try_from((INPUT, &fmt)).map_err(err)?;
++        let created: v4l2_create_buffers =
++            ioctl::create_bufs(device, self.count, MemoryType::Mmap, request).map_err(err)?;
++        if created.index != 0
++            || created.count != self.count
++            || ioctl::g_fmt::<Format>(device, INPUT).map_err(err)? != original
++        {
++            return Err(err("incomplete allocation or changed decoder format"));
++        }
++        Ok(())
++    }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Owner {
++    App,
++    Camera,
++    Decoder,
++}
++
++#[derive(Debug)]
++struct Owners(Vec<Owner>);
++impl Owners {
++    fn new(n: u32) -> Self {
++        Self(vec![Owner::App; n as usize])
++    }
++    fn change(&mut self, i: u32, from: Owner, to: Owner) -> Result<()> {
++        let live = self
++            .0
++            .get_mut(i as usize)
++            .ok_or_else(|| err("unknown buffer"))?;
++        if *live != from {
++            return Err(err("buffer already belongs to the other queue"));
++        }
++        *live = to;
++        Ok(())
++    }
++}
++
++struct Slot {
++    dma: DmaBufHandle<File>,
++    mapping: ioctl::PlaneMapping,
++}
++
++pub(super) struct Pool {
++    slots: Vec<Slot>,
++    owners: Owners,
++}
++
++impl Pool {
++    pub fn export(device: &File, layout: Layout) -> Result<Self> {
++        let mut slots = Vec::new();
++        for i in 0..layout.count as usize {
++            let buf = ioctl::querybuf::<QueryBuffer>(device, INPUT, i).map_err(err)?;
++            if buf.planes.len() != 1 || !(layout.bytes..=4 * MIB).contains(&buf.planes[0].length) {
++                return Err(err("bad decoder allocation"));
++            }
++            let file = ioctl::expbuf::<File>(
++                device,
++                INPUT,
++                i,
++                0,
++                ExpbufFlags::CLOEXEC | ExpbufFlags::RDWR,
++            )
++            .map_err(err)?;
++            let len = file.metadata().map_err(err)?.len();
++            if len < buf.planes[0].length as u64 || len > u64::from(4 * MIB) {
++                return Err(err("bad export length"));
++            }
++            let dma = DmaBufHandle::from(file);
++            let mapping = dma.map().map_err(err)?;
++            slots.push(Slot { dma, mapping });
++        }
++        Ok(Self {
++            slots,
++            owners: Owners::new(layout.count),
++        })
++    }
++
++    pub fn bytes(&self) -> usize {
++        self.slots.iter().map(|s| s.mapping.size()).sum()
++    }
++
++    pub fn queue(&mut self, camera: &File, index: u32) -> Result<()> {
++        self.owners.change(index, Owner::App, Owner::Camera)?;
++        let slot = &self.slots[index as usize];
++        let mut buf = QBuffer::<DmaBufHandle<File>>::new(UVC, index);
++        let plane = QBufPlane::new_from_handle(&slot.dma, 0);
++        if plane.0.length as usize != slot.mapping.size() {
++            return Err(err("export length changed"));
++        }
++        buf.planes.push(plane);
++        // A failed queue operation is fatal. Never try the other queue.
++        ioctl::qbuf::<_, ()>(camera, buf).map_err(err)
++    }
++
++    pub fn receive(&mut self, buf: &V4l2Buffer, len: usize) -> Result<()> {
++        let i = buf.index();
++        self.owners.change(i, Owner::Camera, Owner::App)?;
++        let slot = &self.slots[i as usize];
++        let V4l2PlanesWithBacking::DmaBuf(mut planes) = buf.planes_with_backing_iter() else {
++            return Err(err("camera did not return a DMA-BUF"));
++        };
++        let plane = planes.next().ok_or_else(|| err("missing UVC plane"))?;
++        if plane.fd() != slot.dma.0.as_raw_fd() || len > slot.mapping.size() {
++            return Err(err("camera returned the wrong backing"));
++        }
++        Ok(())
++    }
++
++    pub fn jpeg_ok(&self, i: u32, len: usize) -> Result<bool> {
++        if self.owners.0.get(i as usize) != Some(&Owner::App) {
++            return Err(err("slot not readable"));
++        }
++        let slot = &self.slots[i as usize];
++        if len > slot.mapping.size() {
++            return Err(err("JPEG too large"));
++        }
++        crate::software::sync(&slot.dma.0, READ)?;
++        let valid = {
++            let jpeg = &slot.mapping[..len];
++            crate::direct::baseline422(jpeg) && jpeg.ends_with(&[0xff, 0xd9])
++        };
++        crate::software::sync(&slot.dma.0, READ | END)?;
++        Ok(valid)
++    }
++
++    pub fn submit(&mut self, i: u32) -> Result<()> {
++        self.owners.change(i, Owner::App, Owner::Decoder)
++    }
++    pub fn release(&mut self, i: u32) -> Result<()> {
++        self.owners.change(i, Owner::Decoder, Owner::App)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn limit_reserved_memory() {
++        for (fps, count) in [(30, 2), (60, 3)] {
++            for size in [1, MIB, MIB + 1, 4 * MIB] {
++                let plan = Layout::plan(size, fps).unwrap();
++                assert_eq!(plan.count, count);
++                assert_eq!(plan.bytes, size.max(MIB));
++                assert_eq!(plan.uvc_bytes, size);
++            }
++            assert!(Layout::plan(0, fps).is_err());
++            assert!(Layout::plan(4 * MIB + 1, fps).is_err());
++        }
++        assert!(Layout::plan(MIB, 59).is_err());
++    }
++
++    #[test]
++    fn never_requeue_before_parser_completion() {
++        use Owner::*;
++        let mut slots = Owners::new(3);
++        for i in 0..3 {
++            slots.change(i, App, Camera).unwrap();
++        }
++        slots.change(2, Camera, App).unwrap();
++        slots.change(2, App, Decoder).unwrap();
++        assert!(slots.change(2, App, Camera).is_err());
++        assert!(slots.change(2, Camera, App).is_err());
++        assert!(slots.change(0, Decoder, App).is_err());
++        assert!(slots.change(3, Decoder, App).is_err());
++        slots.change(2, Decoder, App).unwrap();
++        assert!(slots.change(2, Decoder, App).is_err());
++        slots.change(2, App, Camera).unwrap();
++        assert_eq!(slots.0, vec![Camera; 3]);
++    }
++}
+diff --git a/engine/src/software.rs b/engine/src/software.rs
+--- a/engine/src/software.rs
++++ b/engine/src/software.rs
+@@ -190,7 +190,7 @@
+     crate::linux::open_device(path, false).map_err(error)
+ }
+ 
+-fn sync(file: &File, flags: u64) -> Result<()> {
++pub(super) fn sync(file: &File, flags: u64) -> Result<()> {
+     loop {
+         // Only the worker that owns this buffer can enter its CPU access interval.
+         match unsafe { dma_sync(file.as_raw_fd(), &flags) } {

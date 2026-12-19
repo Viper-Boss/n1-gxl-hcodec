@@ -1,0 +1,104 @@
+{
+  "shared_hardware_test": false,
+  "baseline_sha256": "c9c24b780ffd507f855300d282b7610716a5d8dcb53360902a55caac4dc4a4cf",
+  "direct_v2_local_sink_only": [
+    {
+      "capture_hz": 30,
+      "input_frames": 480,
+      "input_bytes": 105108478,
+      "scheduler_drops": 0,
+      "hardware_decoded": 480,
+      "hardware_decode_us": 12872686,
+      "h264_frames": 480,
+      "h264_bytes": 4552597,
+      "mean_vdec_ms": 26.818,
+      "nominal_payload_MiB_s": 6.265
+    },
+    {
+      "capture_hz": 60,
+      "input_frames": 960,
+      "input_bytes": 210197550,
+      "scheduler_drops": 361,
+      "hardware_decoded": 599,
+      "hardware_decode_us": 16017836,
+      "h264_frames": 599,
+      "h264_bytes": 3489798,
+      "mean_vdec_ms": 26.741,
+      "nominal_payload_MiB_s": 12.529
+    }
+  ],
+  "illustrative_compressed_storage_only": [
+    {
+      "sizeimage_MiB": 0.5,
+      "capture_hz": 30,
+      "slots": 2,
+      "old_MiB": 2.0,
+      "shared_MiB": 2.0,
+      "delta_MiB": 0.0,
+      "extra_vdec_backing_MiB": 1.0
+    },
+    {
+      "sizeimage_MiB": 0.5,
+      "capture_hz": 60,
+      "slots": 3,
+      "old_MiB": 2.0,
+      "shared_MiB": 3.0,
+      "delta_MiB": 1.0,
+      "extra_vdec_backing_MiB": 2.0
+    },
+    {
+      "sizeimage_MiB": 1.0,
+      "capture_hz": 30,
+      "slots": 2,
+      "old_MiB": 3.0,
+      "shared_MiB": 2.0,
+      "delta_MiB": -1.0,
+      "extra_vdec_backing_MiB": 1.0
+    },
+    {
+      "sizeimage_MiB": 1.0,
+      "capture_hz": 60,
+      "slots": 3,
+      "old_MiB": 3.0,
+      "shared_MiB": 3.0,
+      "delta_MiB": 0.0,
+      "extra_vdec_backing_MiB": 2.0
+    },
+    {
+      "sizeimage_MiB": 2.0,
+      "capture_hz": 30,
+      "slots": 2,
+      "old_MiB": 5.0,
+      "shared_MiB": 4.0,
+      "delta_MiB": -1.0,
+      "extra_vdec_backing_MiB": 3.0
+    },
+    {
+      "sizeimage_MiB": 2.0,
+      "capture_hz": 60,
+      "slots": 3,
+      "old_MiB": 5.0,
+      "shared_MiB": 6.0,
+      "delta_MiB": 1.0,
+      "extra_vdec_backing_MiB": 5.0
+    },
+    {
+      "sizeimage_MiB": 4.0,
+      "capture_hz": 30,
+      "slots": 2,
+      "old_MiB": 9.0,
+      "shared_MiB": 8.0,
+      "delta_MiB": -1.0,
+      "extra_vdec_backing_MiB": 7.0
+    },
+    {
+      "sizeimage_MiB": 4.0,
+      "capture_hz": 60,
+      "slots": 3,
+      "old_MiB": 9.0,
+      "shared_MiB": 12.0,
+      "delta_MiB": 3.0,
+      "extra_vdec_backing_MiB": 11.0
+    }
+  ]
+}

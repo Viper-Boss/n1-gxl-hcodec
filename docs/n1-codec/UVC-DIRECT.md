@@ -2,6 +2,8 @@
 
 [中文](UVC-DIRECT.zh-CN.md) · [Service architecture](ARCHITECTURE.md) · [Candidate patch](uvc-direct.patch) · 2026-12-20
 
+**[Shared UVC and VDEC input buffers](UVC-SHARED.md)** · Separate engine experiment, off by default and tested offline only.
+
 **[Direct camera switch and UI preview](UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The console candidate passed local checks and awaits N1 deployment.
 
 **Use 1080p30 for this hardware path.** On this Phicomm N1, the second revision reduced capture and codec CPU time by 45.8% and median process PSS by 0.98 MiB. In a separate WebRTC segment Chrome presented 29.99 fps with every JPEG decoded on the N1's VDEC. At 60 Hz input the hardware path delivered about 37.39 fps to a local sink.

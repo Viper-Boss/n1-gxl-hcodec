@@ -2,6 +2,8 @@
 
 [English](UVC-DIRECT.md) · [服务架构](ARCHITECTURE.zh-CN.md) · [直采补丁](uvc-direct.patch) · 2026-12-20
 
+**[UVC 与 VDEC 共用 MJPEG 缓冲区](UVC-SHARED.zh-CN.md)** · 独立引擎实验，默认关闭，仅做了离线验证。
+
 **[3390 采集卡直连开关与界面预览](UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。控制台候选已通过本地测试，尚未部署到 N1。
 
 **优先选 1080p30。** 在这台斐讯 N1 上，第二版直采把采集和编解码进程的 CPU 时间降低了 45.8%，进程 PSS 中位数减少 0.98 MiB。另一次同轮 WebRTC 播放中，Chrome 平均呈现 29.99 fps，N1 没有用 CPU 解码任何一帧 JPEG。60 Hz 输入时，纯硬件路径能处理约 37.39 fps。
