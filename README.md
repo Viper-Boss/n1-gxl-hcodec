@@ -10,6 +10,8 @@ Stock OneKVM 0.2.9 supplies MJPEG to the independent service. GXL VDEC decodes t
 
 **[Direct camera switch and UI preview](docs/n1-codec/UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The console candidate passed local checks and awaits N1 deployment.
 
+[Direct capture bundle, HCODEC import reuse and test results](docs/n1-codec/UVC-IMPORTS.md)
+
 | Test | Result |
 | --- | --- |
 | Direct 1080p30 hardware candidate | [UVC to VDEC and HCODEC](docs/n1-codec/UVC-DIRECT.md). Process CPU time fell **45.8%** and PSS fell 0.98 MiB versus a local pipe. Chrome presented **29.99 fps** in a separate segment. Hardware delivered 37.39 fps locally at 60 Hz input. |

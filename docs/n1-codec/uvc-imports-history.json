@@ -1,0 +1,167 @@
+{
+  "hardware_fixed_all": {
+    "frames": 281,
+    "attach_dmabuf": {
+      "measured": 281,
+      "calls": 24,
+      "frames_with_calls": 8
+    },
+    "map_dmabuf": {
+      "measured": 281,
+      "calls": 24,
+      "frames_with_calls": 8
+    },
+    "unmap_dmabuf": {
+      "measured": 281,
+      "calls": 0,
+      "frames_with_calls": 0
+    },
+    "detach_dmabuf": {
+      "measured": 281,
+      "calls": 0,
+      "frames_with_calls": 0
+    },
+    "prepare": {
+      "measured": 281,
+      "calls": 843,
+      "frames_with_calls": 281
+    },
+    "enqueue_us": {
+      "mean": 281.225,
+      "p50": 260.92,
+      "p95": 571.341
+    }
+  },
+  "hybrid_single_all": {
+    "frames": 395,
+    "attach_dmabuf": {
+      "measured": 395,
+      "calls": 1185,
+      "frames_with_calls": 395
+    },
+    "map_dmabuf": {
+      "measured": 395,
+      "calls": 1185,
+      "frames_with_calls": 395
+    },
+    "unmap_dmabuf": {
+      "measured": 395,
+      "calls": 1179,
+      "frames_with_calls": 393
+    },
+    "detach_dmabuf": {
+      "measured": 395,
+      "calls": 1179,
+      "frames_with_calls": 393
+    },
+    "prepare": {
+      "measured": 395,
+      "calls": 1185,
+      "frames_with_calls": 395
+    },
+    "enqueue_us": {
+      "mean": 450.058,
+      "p50": 421.714,
+      "p95": 797.76
+    }
+  },
+  "hybrid_single_V": {
+    "frames": 138,
+    "attach_dmabuf": {
+      "measured": 138,
+      "calls": 414,
+      "frames_with_calls": 138
+    },
+    "map_dmabuf": {
+      "measured": 138,
+      "calls": 414,
+      "frames_with_calls": 138
+    },
+    "unmap_dmabuf": {
+      "measured": 138,
+      "calls": 408,
+      "frames_with_calls": 136
+    },
+    "detach_dmabuf": {
+      "measured": 138,
+      "calls": 408,
+      "frames_with_calls": 136
+    },
+    "prepare": {
+      "measured": 138,
+      "calls": 414,
+      "frames_with_calls": 138
+    },
+    "enqueue_us": {
+      "mean": 277.103,
+      "p50": 273.295,
+      "p95": 426.214
+    }
+  },
+  "hybrid_fixed_all": {
+    "frames": 399,
+    "attach_dmabuf": {
+      "measured": 399,
+      "calls": 48,
+      "frames_with_calls": 16
+    },
+    "map_dmabuf": {
+      "measured": 399,
+      "calls": 48,
+      "frames_with_calls": 16
+    },
+    "unmap_dmabuf": {
+      "measured": 399,
+      "calls": 0,
+      "frames_with_calls": 0
+    },
+    "detach_dmabuf": {
+      "measured": 399,
+      "calls": 0,
+      "frames_with_calls": 0
+    },
+    "prepare": {
+      "measured": 399,
+      "calls": 1197,
+      "frames_with_calls": 399
+    },
+    "enqueue_us": {
+      "mean": 200.118,
+      "p50": 171.377,
+      "p95": 456.297
+    }
+  },
+  "hybrid_fixed_V": {
+    "frames": 136,
+    "attach_dmabuf": {
+      "measured": 136,
+      "calls": 24,
+      "frames_with_calls": 8
+    },
+    "map_dmabuf": {
+      "measured": 136,
+      "calls": 24,
+      "frames_with_calls": 8
+    },
+    "unmap_dmabuf": {
+      "measured": 136,
+      "calls": 0,
+      "frames_with_calls": 0
+    },
+    "detach_dmabuf": {
+      "measured": 136,
+      "calls": 0,
+      "frames_with_calls": 0
+    },
+    "prepare": {
+      "measured": 136,
+      "calls": 408,
+      "frames_with_calls": 136
+    },
+    "enqueue_us": {
+      "mean": 190.223,
+      "p50": 177.294,
+      "p95": 421.922
+    }
+  }
+}

@@ -2,6 +2,8 @@
 
 [English](UVC-BRIDGE.md) · [候选补丁](uvc-bridge.patch) · [离线测试源码](uvc-bridge-tests.tar.gz) · [结果 JSON](uvc-bridge.json) · [手机预览](uvc-bridge-390.png)
 
+[直采合并补丁、HCODEC 固定索引与对照结果](UVC-IMPORTS.zh-CN.md)
+
 **仅离线验证，默认关闭，未部署。** 在同一组合成输入上，普通直采在引擎里复制了 5,075,886 字节的 JPEG 数据，共享输入复制了 0 字节。两组接收端的 36 帧 H.264 完全一致。这里统计的是应用层整帧复制。USB 包处理、CPU 读同步、JPEG 校验、编码输出和 WebRTC 仍有开销。真实 N1 上的资源和帧率变化待测。
 
 ![桌面端静态演示，手动选择共享输入后仍处于待机](uvc-bridge-1400.png)

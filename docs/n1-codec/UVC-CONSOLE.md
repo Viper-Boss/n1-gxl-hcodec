@@ -2,6 +2,8 @@
 
 [中文](UVC-CONSOLE.zh-CN.md) · [Console patch](uvc-direct-console.patch) · [Engine patch](uvc-direct.patch) · [Earlier live capture](UVC-DIRECT.md)
 
+[Direct capture bundle, HCODEC import reuse and test results](UVC-IMPORTS.md)
+
 [New candidate: timed shared input in the independent console](UVC-BRIDGE.md)
 
 [Follow-up: controlled shutdown and offline WebRTC integration](UVC-STOP.md)

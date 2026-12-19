@@ -2,6 +2,8 @@
 
 [English](UVC-CONSOLE.md) · [控制台补丁](uvc-direct-console.patch) · [引擎补丁](uvc-direct.patch) · [上轮实拍](UVC-DIRECT.zh-CN.md)
 
+[直采合并补丁、HCODEC 固定索引与对照结果](UVC-IMPORTS.zh-CN.md)
+
 [后续候选 · 独立控制台限时共享输入与对照数据](UVC-BRIDGE.zh-CN.md)
 
 [后续候选 · 停止回收与离线 WebRTC 联测](UVC-STOP.zh-CN.md)

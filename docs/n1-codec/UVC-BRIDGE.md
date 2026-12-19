@@ -2,6 +2,8 @@
 
 [中文](UVC-BRIDGE.zh-CN.md) · [Candidate patch](uvc-bridge.patch) · [Offline tests](uvc-bridge-tests.tar.gz) · [Run data](uvc-bridge.json) · [Mobile preview](uvc-bridge-390.png)
 
+[Direct capture bundle, HCODEC import reuse and test results](UVC-IMPORTS.md)
+
 **Offline only, disabled by default, pending deployment.** With identical synthetic input the engine copied 5,075,886 JPEG bytes in ordinary direct mode and zero in shared mode. The two receivers recovered identical 36-picture H.264 segments. This measures application-level JPEG copying. USB packet handling, CPU synchronization, JPEG validation, encoded output and WebRTC still incur costs. Resource use and frame rate on the actual N1 remain unmeasured.
 
 ![Local desktop preview, idle after manually selecting the trial](uvc-bridge-1400.png)

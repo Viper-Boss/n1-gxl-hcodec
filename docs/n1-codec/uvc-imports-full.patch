@@ -1,0 +1,4543 @@
+diff --git a/control.py b/control.py
+--- a/control.py
++++ b/control.py
+@@ -1,6 +1,8 @@
+ """Independent HTTP control panel for the N1 codec engine."""
+ 
+ import argparse
++from contextlib import nullcontext
++import select
+ from http.client import HTTPException
+ from itertools import chain
+ import os
+@@ -18,14 +20,14 @@
+ 
+ from mjpeg_source import (SESSION, SourceAuthError, SourceError, capture_source_info,
+                           checked_frames, drain_startup, feed_engine, one_kvm_source, operating_point)
+-from monitor import engine_rates, host_rates, host_sample, transport_rates
++from monitor import engine_rates, host_rates, host_sample, process_rates, process_sample, transport_rates
+ 
+ 
+ MODES = ("software", "hardware", "hybrid")
+ ROOT = Path(__file__).resolve().parent
+ MAX_SIGNAL = 65536
+ LEASE_PATH = "/run/n1-codec-hardware.sock"
+-REQUESTS = {"hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
++REQUESTS = {"shared": (b"D", (3, 0, 1)), "uvc": (b"U", (3, 0, 1)), "hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
+ STATIC = {
+     "/": ("index.html", "text/html; charset=utf-8"),
+     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+@@ -53,6 +55,8 @@
+     if reply != b"K" or flags & socket.MSG_CTRUNC or len(handles) != len(indexes):
+         for fd in handles:
+             os.close(fd)
++        if reply == b"B":
++            raise SourceError("采集卡忙或格式不符。请关闭其他预览，确认设备为 1080p30 MJPEG。")
+         raise SourceError("硬件申请失败。请检查驱动版本、设备占用和温度。")
+     for index, fd in zip(indexes, handles):
+         nodes[index] = f"fd:{fd}"
+@@ -81,10 +85,29 @@
+         self.sample = host_sample()
+         self.sample_at = 0
+         self.host = {}
++        self.process_sample = None
++        self.usage = {}
+         self.mode = None
+         self.session = None
++        self.direct_enabled = bool(args.enable_engine and getattr(args, "on_demand", False)
++                                   and getattr(args, "direct_uvc", False))
++        seconds = getattr(args, "shared_trial_seconds", 0)
++        if seconds and (not self.direct_enabled or type(seconds) is not int or not 5 <= seconds <= 90):
++            raise ValueError("shared trial requires direct mode and 5..90 seconds")
++        self.fixed_seconds = getattr(args, "fixed_import_seconds", 0)
++        if self.fixed_seconds and (not self.direct_enabled or type(self.fixed_seconds) is not int
++                                   or not 5 <= self.fixed_seconds <= 90):
++            raise ValueError("fixed imports require direct mode and 5..90 seconds")
++        self.imports = {}
++        self.shared_seconds = seconds
++        self.shared = False
++        self.jpeg_input = {}
++        self.direct = False
++        self.last_encoded = 0
++        self.encoded_count = 0
+         self.process = None
+         self.stop_requested = False
++        self.direct_stopped = False
+         self.metrics = {}
+         self.transport = {}
+         self.transport_path = None
+@@ -104,20 +127,40 @@
+                 self.host = host_rates(self.sample, sample)
+                 self.sample = sample
+                 self.sample_at = now
++                current = process_sample(self.process.pid, now) if self.process else None
++                self.usage = process_rates(self.process_sample, current)
++                self.process_sample = current
+             return {
+                 "state": self.state, "mode": self.mode, "error": self.error,
+-                "enabled": self.args.enable_engine, "host": self.host, "engine": {**self.metrics, **self.arrival},
++                "enabled": self.args.enable_engine, "host": self.host, "process": self.usage,
++                "engine": {**self.metrics, **self.arrival},
+                 "transport": self.transport, "source_label": self.source_label,
+                 "capture": {"width": self.args.width, "height": self.args.height, "fps": self.args.fps},
+                 "active_capture": self.active_capture,
++                "direct_enabled": self.direct_enabled, "direct_active": self.direct,
++                "shared_trial_seconds": self.shared_seconds, "shared_active": self.shared,
++                "fixed_import_seconds": self.fixed_seconds, "hcodec_imports": self.imports,
++                "jpeg_input": self.jpeg_input,
+                 "startup_skipped": self.startup_skipped,
+                 "cpu_workers": self.args.workers,
+             }
+ 
+-    def start(self, mode, session):
++    def source_info(self, session):
++        with self.lock:
++            direct = self.direct
++        return capture_source_info(self.args.one_kvm_port, session, direct=direct)
++
++    def start(self, mode, session, direct=False, shared=False):
++        if shared and (not direct or not self.shared_seconds):
++            return 409, "共享缓冲试验需要启用限时测试与采集卡直连。"
++        if direct and (not self.direct_enabled or mode != "hardware"):
++            return 409, "直采仅在启用独立硬件服务的硬件解码档可用。"
++        with self.lock:
++            if self.session is not None:
++                return 409, "已有转码任务。请先停止该任务，再切换模式。"
+         if self.args.enable_engine:
+             try:
+-                info = capture_source_info(self.args.one_kvm_port, session)
++                info = capture_source_info(self.args.one_kvm_port, session, direct=direct)
+             except SourceAuthError as exc:
+                 return 401, str(exc)
+             except SourceError as exc:
+@@ -130,6 +173,12 @@
+             if self.session is not None:
+                 return 409, "已有转码任务。请先停止该任务，再切换模式。"
+             self.session = session
++            self.direct = direct
++            self.shared = shared
++            self.imports = {}
++            self.jpeg_input = {}
++            self.direct_stopped = False
++            self.last_encoded = self.encoded_count = 0
+             self.startup_skipped = None
+             self.owner_seen = monotonic()
+             self.mode = mode
+@@ -138,7 +187,7 @@
+             self.metrics = {}
+             self.transport = {}
+             self.stop_requested = False
+-        threading.Thread(target=self._run, args=(session, mode), daemon=True).start()
++        threading.Thread(target=self._run, args=(session, mode, direct, shared), daemon=True).start()
+         return 202, "正在连接采集源。"
+ 
+     def seen(self, session):
+@@ -174,7 +223,7 @@
+                 return 403, "请使用启动任务时的登录会话。"
+             self.stop_requested = True
+             self.state = "stopping"
+-            if self.process and self.process.poll() is None:
++            if not self.direct and self.process and self.process.poll() is None:
+                 self.process.terminate()
+             return 202, "正在停止独立转码。"
+ 
+@@ -193,7 +242,40 @@
+             return 422, {"message": reply.get("error", "WebRTC 协商失败。")}
+         return 200, reply
+ 
+-    def _run(self, session, mode):
++    def _watch_direct(self, process, peer, session):
++        # No stdin feed in this path. Supervise the lease and the session here.
++        recheck = monotonic() + 15
++        while process.poll() is None:
++            now = monotonic()
++            with self.lock:
++                if self.stop_requested:
++                    return
++                if now - self.owner_seen > 90:
++                    raise SourceError("控制页已离线，直采已停止。")
++                if now - self.last_encoded > 5:
++                    raise SourceError("未收到新的 H.264 帧，直采已停止。")
++            if select.select([peer], [], [], 0.25)[0]:
++                raise SourceError("硬件服务连接已断开。")
++            if now >= recheck:
++                info = self.source_info(session)
++                if info["switching"] or info["stream_mode"] != "mjpeg":
++                    raise SourceError("OneKVM 串流模式发生变化，直采已停止。")
++                recheck = monotonic() + 15
++        raise SourceError("直采已退出，请检查输入信号、帧率和硬件状态。")
++
++    def _expire_trial(self, child):
++        # A late callback must never stop a subsequent run.
++        with self.lock:
++            if self.process is child and self.direct and (self.shared or self.fixed_seconds) and child.poll() is None:
++                self.stop_requested = True
++                self.state = "stopping"
++                child.stdin.close()
++
++    def _run(self, session, mode, direct=False, shared=False):
++        timer = None
++        fixed = bool(direct and self.fixed_seconds)
++        timeout = min((n for n in (self.shared_seconds if shared else 0,
++                                   self.fixed_seconds if fixed else 0) if n), default=0)
+         args = self.args
+         process = None
+         readers = []
+@@ -203,6 +285,7 @@
+         handles = []
+         acquired = False
+         restore_error = False
++        drain_error = False
+         try:
+             nodes = [args.decoder, args.encoder, args.heap]
+             if not args.on_demand:
+@@ -210,36 +293,56 @@
+                                        capture_output=True, timeout=4)
+                 if check.returncode:
+                     raise SourceError("视频设备未通过格式检查。")
+-            with one_kvm_source(args.one_kvm_port, session) as frames:
+-                # Opening the first stream can change the UVC node's idle format.
+-                first = next(frames, None)
+-                if not first:
+-                    raise SourceError("没有收到 MJPEG 帧。")
+-                point = operating_point(capture_source_info(args.one_kvm_port, session), mode)
+-                verified = checked_frames(chain([first], frames), point)
+-                next(verified)
+-                del first
++            if direct:
++                nodes.append(None)
++            with (nullcontext(None) if direct else one_kvm_source(args.one_kvm_port, session)) as frames:
++                if direct:
++                    # The broker and engine verify the actual UVC format independently.
++                    point = dict(width=1920, height=1080, fps=30, source_fps=30)
++                else:
++                    # Opening the first stream can change the UVC node's idle format.
++                    first = next(frames, None)
++                    if not first:
++                        raise SourceError("没有收到 MJPEG 帧。")
++                    point = operating_point(capture_source_info(args.one_kvm_port, session), mode)
++                    verified = checked_frames(chain([first], frames), point)
++                    next(verified)
++                    del first
+                 runtime = TemporaryDirectory(prefix="n1rtc-")
+                 path = Path(runtime.name) / "s"
+-                with drain_startup(verified) as startup:
++                with (nullcontext(None) if direct else drain_startup(verified)) as startup:
+                     if args.on_demand:
+                         with self.lock:
+                             if self.stop_requested:
+                                 return
+                         peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+-                        handles = acquire(peer, mode, nodes)
++                        request = "shared" if shared else "uvc" if direct else mode
++                        handles = acquire(peer, request, nodes)
+                         acquired = True
++                    inputs = ([f"--uvc={nodes[3]}", "--uvc-stop-stdin"] if direct else
++                              [f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}"])
++                    if shared:
++                        inputs.append("--uvc-shared")
++                    if fixed:
++                        inputs.append("--fixed-imports")
++                    if timeout:
++                        inputs.append("--capture-limit=3600")
+                     command = [str(args.engine), *nodes[:2], str(point["width"]),
+                                str(point["height"]), str(point["fps"]), str(args.kbps), f"--mode={mode}",
+-                               f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}",
++                               *inputs,
+                                "--jpeg-bt601-full-range", f"--webrtc-socket={path}"]
+                     with self.lock:
+                         if self.stop_requested:
+                             return
+                         process = self.process = subprocess.Popen(
+-                            command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
++                            command, stdin=subprocess.PIPE,
++                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             pass_fds=tuple(handles)
+                         )
++                    if timeout:
++                        timer = threading.Timer(timeout, self._expire_trial, (process,))
++                        timer.daemon = True
++                        timer.start()
+                     for fd in handles:
+                         os.close(fd)
+                     handles.clear()
+@@ -249,20 +352,31 @@
+                     for reader in readers:
+                         reader.start()
+                     deadline = monotonic() + 4
+-                    while not path.exists():
++                    while not path.exists() or (direct and not self.last_encoded):
++                        if self.stop_requested:
++                            return
+                         if process.poll() is not None or monotonic() > deadline:
+                             raise SourceError("编码器启动失败，正在释放硬件。")
+-                        if startup.done():
++                        if startup is not None and startup.done():
+                             startup.result()
+                         sleep(.01)
+-                skipped = 1 + startup.result()
++                skipped = None if direct else 1 + startup.result()
+                 with self.lock:
+                     if self.stop_requested:
+                         return
++                    if shared and (self.jpeg_input.get("jpeg_shared") is not True
++                                   or self.jpeg_input.get("jpeg_copied") != 0):
++                        raise SourceError("未确认 DMA-BUF 共享输入，已停止。")
++                    if fixed and (self.imports.get("hcodec_indices") != 4
++                                  or self.imports.get("changes") != 0 or not self.imports.get("binds")):
++                        raise SourceError("未确认 HCODEC 固定导入索引，已停止。")
+                     self.startup_skipped = skipped
+                     self.transport_path = path
+                     self.active_capture = point
+                     self.state = "running"
++                if direct:
++                    self._watch_direct(process, peer, session)
++                    return
+                 feed_engine(self._frames(verified), process.stdin,
+                             point["fps"] if point["source_fps"] > point["fps"] else None)
+                 process.stdin.close()
+@@ -273,7 +387,16 @@
+         except (OSError, HTTPException, subprocess.TimeoutExpired):
+             error = "独立转码连接已关闭。请检查采集源、硬件节点和进程权限。"
+         finally:
++            if timer:
++                timer.cancel()
+             if process:
++                if direct and process.poll() is None:
++                    # One private pipe per child. Closing the writer requests a frame-boundary stop.
++                    try:
++                        process.stdin.close()
++                        process.wait(timeout=2.5)
++                    except (OSError, subprocess.TimeoutExpired):
++                        drain_error = True
+                 if process.poll() is None:
+                     process.terminate()
+                     try:
+@@ -283,9 +406,12 @@
+                         process.wait()
+                 for reader in readers:
+                     reader.join()
++                if direct and (process.returncode != 0 or not self.direct_stopped):
++                    drain_error = True
+                 for pipe in (process.stdin, process.stderr):
+                     try:
+-                        pipe.close()
++                        if pipe is not None:
++                            pipe.close()
+                     except OSError:
+                         pass
+             for fd in handles:
+@@ -303,6 +429,12 @@
+                 runtime.cleanup()
+             with self.lock:
+                 self.process = None
++                self.usage = {}
++                self.process_sample = None
++                self.direct = False
++                self.shared = False
++                self.imports = {}
++                self.jpeg_input = {}
+                 self.active_capture = None
+                 self.startup_skipped = None
+                 self.transport_path = None
+@@ -311,8 +443,10 @@
+                 self.arrival = {}
+                 self.transport = {}
+                 self.error = None if self.stop_requested else error
++                if drain_error:
++                    self.error = ((self.error or "") + "未确认直采引擎正常回收缓冲，请检查日志。")
+                 if restore_error:
+-                    self.error = "未确认驱动恢复。请检查 N1 硬件服务日志。"
++                    self.error = (self.error or "") + "未确认驱动恢复。请检查 N1 硬件服务日志。"
+                 self.state = "error" if self.error else "idle"
+ 
+     def _read_statistics(self, stderr):
+@@ -321,7 +455,24 @@
+         for line in stderr:
+             try:
+                 current = json.loads(line)
+-                if "rtp_sample_ms" in current:
++                if current == {"uvc_stopped": True} and current["uvc_stopped"] is True:
++                    with self.lock:
++                        self.direct_stopped = True
++                elif isinstance(current, dict) and "hcodec_indices" in current:
++                    keys = ("hcodec_indices", "binds", "changes", "reuses", "qbuf_ns")
++                    if (all(type(current.get(k)) is int and current[k] >= 0 for k in keys)
++                            and current["hcodec_indices"] in (1, 4)
++                            and current["binds"] <= current["hcodec_indices"]):
++                        with self.lock:
++                            if self.direct:
++                                self.imports = {k: current[k] for k in keys}
++                elif isinstance(current, dict) and type(current.get("jpeg_shared")) is bool:
++                    keys = ("jpeg_copied", "jpeg_submitted", "jpeg_returns", "jpeg_gaps")
++                    if all(type(current.get(k)) is int and current[k] >= 0 for k in keys):
++                        with self.lock:
++                            if self.direct:
++                                self.jpeg_input = {k: current[k] for k in (*keys, "jpeg_shared")}
++                elif "rtp_sample_ms" in current:
+                     rates = transport_rates(last_transport_sample, current) if last_transport_sample else {}
+                     last_transport_sample = current
+                     with self.lock:
+@@ -330,6 +481,9 @@
+                     rates = engine_rates(last_engine_sample, current) if last_engine_sample else {}
+                     last_engine_sample = current
+                     with self.lock:
++                        if current.get("h264_frames", 0) > self.encoded_count:
++                            self.last_encoded = monotonic()
++                            self.encoded_count = current["h264_frames"]
+                         self.metrics = rates
+             except (ValueError, TypeError, KeyError):
+                 continue
+@@ -370,7 +524,7 @@
+             if not session:
+                 return self._json(401, {"message": "请先在同一个主机名下登录 OneKVM。"})
+             try:
+-                info = capture_source_info(self.server.engine.args.one_kvm_port, session)
++                info = self.server.engine.source_info(session)
+             except SourceAuthError as exc:
+                 return self._json(401, {"message": str(exc)})
+             except SourceError as exc:
+@@ -393,7 +547,7 @@
+             return self._json(401, {"message": "请先在同一个主机名下登录 OneKVM。"})
+         if self.path == "/api/offer":
+             try:
+-                capture_source_info(self.server.engine.args.one_kvm_port, session)
++                self.server.engine.source_info(session)
+             except SourceAuthError as exc:
+                 return self._json(401, {"message": str(exc)})
+             except SourceError as exc:
+@@ -407,15 +561,25 @@
+             status, response = self.server.engine.offer(session, offer)
+             return self._json(status, response)
+         if self.path == "/api/stop":
++            # Consume the small JSON body before closing the HTTP/1.0 connection.
++            # Unread request bytes can reset the socket before the client reads the reply.
++            try:
++                if self.headers.get("Content-Length", "0") != "0" and self._read_json(64) != {}:
++                    raise ValueError
++            except (ValueError, TypeError, OSError):
++                return self._json(400, {"message": "停止请求格式错误。"})
+             status, message = self.server.engine.stop(session)
+         else:
+             try:
+-                mode = self._read_json(64)["mode"]
+-                if mode not in MODES:
++                request = self._read_json(64)
++                mode = request["mode"]
++                direct = request.get("direct", False)
++                shared = request.get("shared", False)
++                if mode not in MODES or type(direct) is not bool or type(shared) is not bool:
+                     raise ValueError
+             except (ValueError, KeyError, TypeError, OSError):
+                 return self._json(400, {"message": "请选择有效的解码模式。"})
+-            status, message = self.server.engine.start(mode, session)
++            status, message = self.server.engine.start(mode, session, direct, shared)
+         self._json(status, {"message": message})
+ 
+     def _read_json(self, max_length):
+@@ -466,6 +630,11 @@
+     cli.add_argument("--one-kvm-port", type=int, default=3389)
+     cli.add_argument("--enable-engine", action="store_true")
+     cli.add_argument("--on-demand", action="store_true")
++    cli.add_argument("--fixed-import-seconds", type=int, default=0,
++                     help="Use four HCODEC DMA-BUF indices on manual direct runs, 5..90 seconds")
++    cli.add_argument("--shared-trial-seconds", type=int, default=0,
++                     help="Expose a manual DMA-BUF direct trial for 5..90 seconds (default off)")
++    cli.add_argument("--direct-uvc", action="store_true", help="Offer exclusive 1080p30 hardware capture")
+     cli.add_argument("--engine", type=Path, default=ROOT / "n1-codec-engine-arm64")
+     cli.add_argument("--decoder", default="/dev/video0")
+     cli.add_argument("--encoder", default="/dev/video3")
+@@ -476,6 +645,12 @@
+     cli.add_argument("--kbps", type=int, default=5000)
+     cli.add_argument("--workers", type=int, choices=range(1, 5), default=2)
+     args = cli.parse_args()
++    if args.direct_uvc and not (args.enable_engine and args.on_demand):
++        cli.error("--direct-uvc requires --enable-engine --on-demand")
++    if args.shared_trial_seconds and (not args.direct_uvc or not 5 <= args.shared_trial_seconds <= 90):
++        cli.error("--shared-trial-seconds requires --direct-uvc and 5..90 seconds")
++    if args.fixed_import_seconds and (not args.direct_uvc or not 5 <= args.fixed_import_seconds <= 90):
++        cli.error("--fixed-import-seconds requires --direct-uvc and 5..90 seconds")
+     if args.on_demand and not handshake():
+         raise SystemExit("Local codec broker unavailable")
+     with ControlServer((args.bind, args.port), Handler, args.allow_cidr) as http:
+diff --git a/engine/Cargo.lock b/engine/Cargo.lock
+--- a/engine/Cargo.lock
++++ b/engine/Cargo.lock
+@@ -1100,6 +1100,7 @@
+  "bytes",
+  "libc",
+  "libloading",
++ "memchr",
+  "nix 0.31.4",
+  "rand",
+  "rtp",
+diff --git a/engine/Cargo.toml b/engine/Cargo.toml
+--- a/engine/Cargo.toml
++++ b/engine/Cargo.toml
+@@ -6,10 +6,12 @@
+ 
+ [features]
+ static-yuv = []
++rtp-stream = ["webrtc-output", "dep:memchr"]
+ webrtc-output = ["dep:rand", "dep:rtp", "dep:serde", "dep:serde_json", "dep:tokio", "dep:webrtc"]
+ 
+ [target.'cfg(target_os = "linux")'.dependencies]
+ bytes = "1"
++memchr = { version = "2", optional = true }
+ libc = "0.2"
+ libloading = "0.8"
+ nix = { version = "0.31", features = ["poll"] }
+diff --git a/engine/src/direct.rs b/engine/src/direct.rs
+new file mode 100644
+--- /dev/null
++++ b/engine/src/direct.rs
+@@ -0,0 +1,769 @@
++//! Opt-in direct MJPEG capture, sharing decoded planes with HCODEC.
++//! Only an already-open, nonblocking UVC fd is accepted. Never set format or FPS.
++use std::fs::File;
++use std::os::fd::{AsFd, AsRawFd};
++use std::path::Path;
++use std::sync::atomic::Ordering::Relaxed;
++use std::time::{Duration, Instant};
++
++use nix::poll::{poll, PollFd, PollFlags, PollTimeout};
++use v4l2r::bindings::v4l2_streamparm;
++use v4l2r::ioctl::{
++    self, BufferFlags, Capability, DqBufIoctlError, IoctlConvertError, MemoryConsistency,
++    PlaneMapping, V4l2Buffer,
++};
++use v4l2r::memory::MemoryType;
++use v4l2r::{Format, QueueType};
++
++use crate::mjpeg_v4l2::DECODE_TIMEOUT;
++use crate::mjpeg_v4l2::{dequeue_with_memory, map_buffer, queue_buffer, V4l2MjpegDecoder};
++use crate::shared_input::{Layout, Pool};
++use crate::{AppError, Metrics, Options, Result};
++
++const UVC: QueueType = QueueType::VideoCapture;
++
++fn error(e: impl std::fmt::Display) -> AppError {
++    AppError::VideoError(format!("direct UVC: {e}"))
++}
++
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub(super) enum MmapTest {
++    Copy3,
++    Defer2,
++    Defer3,
++}
++
++impl MmapTest {
++    pub(super) fn parse(name: &str) -> Result<Self> {
++        match name {
++            "copy3" => Ok(Self::Copy3),
++            "defer2" => Ok(Self::Defer2),
++            "defer3" => Ok(Self::Defer3),
++            _ => Err(error("unknown MMAP test")),
++        }
++    }
++
++    fn slots(self) -> u32 {
++        if self == Self::Defer2 {
++            2
++        } else {
++            3
++        }
++    }
++}
++
++struct Job {
++    pts: i64,
++    slot: u32,
++    bytes: usize,
++    stamp: u64,
++    submitted: Instant,
++    // Use the preceding picture's completion as the reference for a job
++    // submitted early. Its own submission may have been a full frame ago.
++    anchor: Instant,
++}
++
++fn allow_pair(first: usize, second: usize, held: usize) -> bool {
++    // Four output slots. Leave one spare while two pictures are outstanding.
++    // Keep at least 512 KiB of the 2 MiB FIFO for padding, holes and slack.
++    held <= 1 && first.saturating_add(second) <= 1536 * 1024
++}
++
++pub(super) struct Camera {
++    ahead_ms: Option<u32>,
++    next: Option<Job>,
++    early: u64,
++    early_us: u64,
++    guard_skips: u64,
++    pictures: u64,
++
++    file: File,
++    maps: Vec<PlaneMapping>,
++    count: u64,
++    limit: u64,
++    last_sequence: Option<u32>,
++    gaps: u64,
++    last_ms: i64,
++    first_ms: i64,
++    invalid: u64,
++    skipped: u64,
++    pending: Option<(i64, usize, u32)>,
++    shared: Option<Pool>,
++    pub(super) stop_on_eof: bool,
++    mmap_test: Option<MmapTest>,
++    pub(super) cleanup_notice: Option<std::sync::Arc<crate::mailbox::Mailbox>>,
++    deferred: bool,
++    replaced_bytes: u64,
++    copied_bytes: u64,
++    submitted_bytes: u64,
++    submitted: u64,
++    returned: u64,
++}
++
++impl Camera {
++    pub(super) fn open(
++        path: &Path,
++        options: &Options,
++        codec: &V4l2MjpegDecoder,
++        layout: Option<Layout>,
++    ) -> Result<Self> {
++        if !path.to_string_lossy().starts_with("fd:")
++            || options.cpu_count() != 0
++            || (options.size.width, options.size.height) != (1920, 1080)
++            || !matches!(options.fps, 30 | 60)
++        {
++            return Err(error("expected inherited fd, hardware mode and 1080p30/60"));
++        }
++        let file = crate::linux::open_device(path, true).map_err(error)?;
++        // F_GETFL only reads status. Do not modify a broker's file description.
++        let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
++        if flags < 0 || flags & libc::O_NONBLOCK == 0 {
++            return Err(error("expected a nonblocking camera"));
++        }
++        let cap = ioctl::querycap::<Capability>(&file).map_err(error)?;
++        if cap.driver != "uvcvideo" {
++            return Err(error("expected uvcvideo"));
++        }
++        let fmt = ioctl::g_fmt::<Format>(&file, UVC).map_err(error)?;
++        let parm = ioctl::g_parm::<v4l2_streamparm>(&file, UVC).map_err(error)?;
++        // The single-plane capture queue selects the capture union member.
++        let iv = unsafe { parm.parm.capture.timeperframe };
++        if (fmt.width, fmt.height) != (1920, 1080)
++            || fmt.pixelformat != b"MJPG".into()
++            || iv.numerator == 0
++            || iv.numerator.checked_mul(options.fps) != Some(iv.denominator)
++        {
++            return Err(error("unexpected UVC format or cadence"));
++        }
++        if options.mmap_test.is_some() && layout.is_some() {
++            return Err(error("MMAP test cannot use shared slots"));
++        }
++        // Drop mappings before releasing the request if setup fails.
++        let mut cleanup = MmapCleanup(None);
++        let mut maps = Vec::new();
++        let shared = if let Some(layout) = layout {
++            if fmt.plane_fmt.len() != 1 || fmt.plane_fmt[0].sizeimage != layout.uvc_bytes {
++                return Err(error("camera size changed during setup"));
++            }
++            let mut pool = Pool::export(codec.capture_file(), layout)?;
++            let n = ioctl::reqbufs::<usize>(
++                &file,
++                UVC,
++                MemoryType::DmaBuf,
++                layout.count,
++                MemoryConsistency::empty(),
++            )
++            .map_err(error)?;
++            let mut guard = ImportGuard(Some(&file));
++            if n != layout.count as usize {
++                return Err(error("UVC DMA-BUF queue size mismatch"));
++            }
++            for i in 0..layout.count {
++                pool.queue(&file, i)?;
++            }
++            eprintln!(
++                "SHARED {} {} {}",
++                layout.count,
++                layout.uvc_bytes,
++                pool.bytes()
++            );
++            ioctl::streamon(&file, UVC).map_err(error)?;
++            guard.0 = None;
++            Some(pool)
++        } else {
++            let requested = options.mmap_test.map_or(2, MmapTest::slots);
++            let n = ioctl::reqbufs::<usize>(
++                &file,
++                UVC,
++                MemoryType::Mmap,
++                requested,
++                MemoryConsistency::empty(),
++            )
++            .map_err(error)?;
++            if options.mmap_test.is_some() || options.stop_on_eof {
++                cleanup.0 = Some(&file);
++            }
++            if options.mmap_test.is_some() {
++                if n != requested as usize {
++                    return Err(error("MMAP test buffer count mismatch"));
++                }
++            }
++            if !(2..=4).contains(&n) {
++                return Err(error("unexpected UVC buffer count"));
++            }
++            for i in 0..n {
++                maps.push(map_buffer(&file, UVC, i, 1)?.remove(0));
++                queue_buffer(&file, UVC, i as u32, &[0])?;
++            }
++            ioctl::streamon(&file, UVC).map_err(error)?;
++            None
++        };
++        cleanup.0 = None;
++        drop(cleanup);
++        Ok(Self {
++            stop_on_eof: options.stop_on_eof,
++            mmap_test: options.mmap_test,
++            cleanup_notice: None,
++            deferred: matches!(options.mmap_test, Some(MmapTest::Defer2 | MmapTest::Defer3)),
++            replaced_bytes: 0,
++            ahead_ms: options.ahead_ms,
++            next: None,
++            early: 0,
++            early_us: 0,
++            guard_skips: 0,
++            pictures: 0,
++            file,
++            maps,
++            count: 0,
++            limit: options.capture_limit,
++            last_sequence: None,
++            gaps: 0,
++            last_ms: 0,
++            first_ms: 0,
++            invalid: 0,
++            skipped: 0,
++            pending: None,
++            shared,
++            copied_bytes: 0,
++            submitted_bytes: 0,
++            submitted: 0,
++            returned: 0,
++        })
++    }
++
++    pub(super) fn finished(&self) -> bool {
++        self.full() && self.pending.is_none() && self.next.is_none()
++    }
++
++    fn account(&mut self, b: &V4l2Buffer, m: &Metrics) -> Result<usize> {
++        let n = *b
++            .planes_iter()
++            .next()
++            .ok_or_else(|| error("no plane"))?
++            .bytesused as usize;
++        if !b.flags().contains(BufferFlags::TIMESTAMP_MONOTONIC)
++            || b.queue() != UVC
++            || b.memory() != self.memory()
++        {
++            return Err(error("invalid capture queue or clock"));
++        }
++        if let Some(pool) = &mut self.shared {
++            pool.receive(b, n)?;
++        } else if self
++            .maps
++            .get(b.index() as usize)
++            .is_none_or(|mapping| n > mapping.size())
++        {
++            return Err(error("invalid capture bounds"));
++        }
++        if let Some(prev) = self.last_sequence {
++            self.gaps += missing(prev, b.sequence())?;
++        }
++        self.last_sequence = Some(b.sequence());
++        let ts = b.timestamp();
++        let ms = ts.tv_sec as i64 * 1000 + ts.tv_usec as i64 / 1000;
++        if ms <= self.last_ms {
++            return Err(error("non-increasing capture time"));
++        }
++        if self.count == 0 {
++            self.first_ms = ms
++        }
++        self.last_ms = ms;
++        self.count += 1;
++        m.received.fetch_add(1, Relaxed);
++        m.received_bytes.fetch_add(n as u64, Relaxed);
++        Ok(n)
++    }
++
++    fn full(&self) -> bool {
++        self.limit != 0 && self.count >= self.limit
++    }
++
++    // The controller never writes data. Only a clean hangup requests a drain.
++    pub(super) fn stop_requested(&self) -> std::io::Result<bool> {
++        if !self.stop_on_eof {
++            return Ok(false);
++        }
++        let mut pipe = libc::pollfd {
++            fd: libc::STDIN_FILENO,
++            events: libc::POLLIN,
++            revents: 0,
++        };
++        loop {
++            // SAFETY: one initialized descriptor lives for the whole poll call.
++            match unsafe { libc::poll(&mut pipe, 1, 0) } {
++                0 => return Ok(false),
++                1 if pipe.revents == libc::POLLHUP => return Ok(true),
++                -1 => {
++                    let err = std::io::Error::last_os_error();
++                    if err.kind() != std::io::ErrorKind::Interrupted {
++                        return Err(err);
++                    }
++                }
++                _ => return Err(std::io::Error::other("invalid stop pipe event")),
++            }
++        }
++    }
++
++    fn report_input(&self) {
++        if self.stop_on_eof {
++            eprintln!(
++                r#"{{"jpeg_shared":{},"jpeg_copied":{},"jpeg_submitted":{},"jpeg_returns":{},"jpeg_gaps":{}}}"#,
++                self.shared.is_some(),
++                self.copied_bytes,
++                self.submitted_bytes,
++                self.returned,
++                self.gaps
++            );
++        }
++    }
++
++    fn memory(&self) -> MemoryType {
++        if self.shared.is_some() {
++            MemoryType::DmaBuf
++        } else {
++            MemoryType::Mmap
++        }
++    }
++
++    // Called only after the decoder returned this exact compressed input.
++    pub(super) fn input_done(&mut self, index: u32) -> Result<()> {
++        if let Some(pool) = &mut self.shared {
++            pool.release(index)?;
++            pool.queue(&self.file, index)?;
++        }
++        self.returned += 1;
++        if self.returned == 1 || self.returned % 30 == 0 {
++            self.report_input();
++        }
++        Ok(())
++    }
++
++    fn stage(&mut self, codec: &mut V4l2MjpegDecoder, m: &Metrics, b: V4l2Buffer) -> Result<()> {
++        let len = self.account(&b, m)?;
++        let good = !b.flags().contains(BufferFlags::ERROR);
++        let index = b.index();
++        let (valid, input) = if let Some(pool) = &mut self.shared {
++            let valid = good && pool.jpeg_ok(index, len)?;
++            if !valid {
++                pool.queue(&self.file, index)?;
++            }
++            (valid, index)
++        } else {
++            if self.deferred && self.pending.is_some_and(|(_, _, old)| index == old) {
++                return Err(error("camera returned a held MMAP slot"));
++            }
++            let jpeg = &self.maps[index as usize][..len];
++            let valid = good && baseline422(jpeg) && (self.deferred || codec.stage_jpeg(jpeg)?);
++            if valid && self.deferred {
++                // Keep the DQBUF lease, never a reference into a requeued map.
++                (true, index)
++            } else {
++                if valid {
++                    self.copied_bytes += len as u64;
++                }
++                queue_buffer(&self.file, UVC, index, &[0])?;
++                (valid, 0)
++            }
++        };
++        if !valid {
++            m.decode_drops.fetch_add(1, Relaxed);
++            self.invalid += 1;
++            if self.invalid >= 4 {
++                return Err(error("too many invalid UVC buffers"));
++            }
++        } else if let Some((_, prev_bytes, old)) = self.pending.replace((self.last_ms, len, input))
++        {
++            // Only a frame still owned by the application can be superseded.
++            if let Some(pool) = &mut self.shared {
++                pool.queue(&self.file, old)?;
++            } else if self.deferred {
++                queue_buffer(&self.file, UVC, old, &[0])?;
++            }
++            self.replaced_bytes += prev_bytes as u64;
++            self.skipped += 1;
++            m.scheduler_drops.fetch_add(1, Relaxed);
++        }
++        Ok(())
++    }
++
++    fn submit(&mut self, codec: &mut V4l2MjpegDecoder) -> Result<Job> {
++        let (pts, bytes, slot) = self
++            .pending
++            .take()
++            .ok_or_else(|| error("missing pending JPEG"))?;
++        // The camera index and the only decoder MMAP input index differ.
++        // Complete the copy and release the camera before submitting to VDEC.
++        let slot = if self.deferred {
++            let jpeg = &self.maps[slot as usize][..bytes];
++            if !codec.stage_jpeg(jpeg)? {
++                return Err(error("deferred JPEG rejected"));
++            }
++            self.copied_bytes += bytes as u64;
++            queue_buffer(&self.file, UVC, slot, &[0])?;
++            0
++        } else {
++            if let Some(pool) = &mut self.shared {
++                pool.submit(slot)?;
++            }
++            slot
++        };
++        let submitted = Instant::now();
++        let stamp = codec.submit_jpeg(slot, bytes)?;
++        self.submitted_bytes += bytes as u64;
++        self.submitted += 1;
++        Ok(Job {
++            pts,
++            slot,
++            bytes,
++            stamp,
++            submitted,
++            anchor: submitted,
++        })
++    }
++
++    fn wait_for_decode(
++        &mut self,
++        codec: &mut V4l2MjpegDecoder,
++        m: &Metrics,
++        current: &Job,
++        held: usize,
++    ) -> Result<()> {
++        let deadline = current.submitted + DECODE_TIMEOUT;
++        let gate = self
++            .ahead_ms
++            .map(|ms| current.anchor + Duration::from_millis(ms.into()));
++        let mut suppressed = false;
++        while !self.full() {
++            let now = Instant::now();
++            if now >= deadline {
++                return Err(error("decoder timeout"));
++            }
++            // Avoid a timer wakeup unless a valid JPEG can actually be submitted.
++            let mut wake = deadline;
++            if let (Some(at), Some((_, bytes, _))) = (gate, self.pending) {
++                if !suppressed && allow_pair(current.bytes, bytes, held) {
++                    wake = at.min(deadline);
++                } else if !suppressed {
++                    self.guard_skips += 1;
++                    suppressed = true;
++                }
++            }
++            // Round up rather than issuing a second poll for a partial millisecond.
++            let wait_ms = wake
++                .saturating_duration_since(now)
++                .as_nanos()
++                .div_ceil(1_000_000);
++            let timeout = PollTimeout::try_from(wait_ms).map_err(error)?;
++            let mut fds = [
++                PollFd::new(codec.capture_file().as_fd(), PollFlags::POLLIN),
++                PollFd::new(self.file.as_fd(), PollFlags::POLLIN),
++            ];
++            match poll(&mut fds, timeout) {
++                Ok(0) if wake == deadline => return Err(error("decoder timeout")),
++                Err(nix::errno::Errno::EINTR) => continue,
++                Err(e) => return Err(error(e)),
++                Ok(_) => {}
++            }
++            let bad = PollFlags::POLLHUP | PollFlags::POLLNVAL | PollFlags::POLLERR;
++            if fds
++                .iter()
++                .any(|f| f.revents().unwrap_or(PollFlags::empty()).intersects(bad))
++            {
++                return Err(error("camera or decoder poll error"));
++            }
++            let ready = fds[0]
++                .revents()
++                .unwrap_or(PollFlags::empty())
++                .contains(PollFlags::POLLIN);
++            let available = fds[1]
++                .revents()
++                .unwrap_or(PollFlags::empty())
++                .contains(PollFlags::POLLIN);
++            if available {
++                match ioctl::dqbuf::<V4l2Buffer>(&self.file, UVC, self.memory()) {
++                    Ok(b) => self.stage(codec, m, b)?,
++                    Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
++                    Err(e) => return Err(error(e)),
++                }
++            }
++            if ready {
++                break;
++            }
++            if !suppressed && gate.is_some_and(|at| Instant::now() >= at) {
++                if let Some((_, bytes, _)) = self.pending {
++                    if !allow_pair(current.bytes, bytes, held) {
++                        self.guard_skips += 1;
++                        suppressed = true;
++                        continue;
++                    }
++                    if Instant::now() >= deadline {
++                        return Err(error("decoder timeout"));
++                    }
++                    // One outstanding parser input at most. Never wait for its
++                    // completion before delivering the older decoded picture.
++                    self.next = Some(self.submit(codec)?);
++                    self.early += 1;
++                    break;
++                }
++            }
++        }
++        Ok(())
++    }
++
++    pub(super) fn decode(
++        &mut self,
++        codec: &mut V4l2MjpegDecoder,
++        m: &Metrics,
++        held: usize,
++    ) -> Result<Option<(i64, V4l2Buffer)>> {
++        let current = if let Some(queued) = self.next.take() {
++            queued
++        } else {
++            while self.pending.is_none() {
++                if self.full() {
++                    return Err(error("last UVC frame invalid"));
++                }
++                let b = dequeue_with_memory(
++                    &self.file,
++                    UVC,
++                    PollFlags::POLLIN,
++                    Instant::now() + Duration::from_millis(800),
++                    self.memory(),
++                )?;
++                self.stage(codec, m, b)?;
++            }
++            self.submit(codec)?
++        };
++        let deadline = current.submitted + DECODE_TIMEOUT;
++        if Instant::now() >= deadline {
++            return Err(error("expired parser ticket"));
++        }
++        codec.parser_done(current.slot, deadline)?;
++        self.input_done(current.slot)?;
++        self.wait_for_decode(codec, m, &current, held)?;
++        let decoded = codec.picture(current.stamp, deadline)?;
++        let done = Instant::now();
++        if done > deadline {
++            return Err(error("late picture"));
++        }
++        if let Some(next) = self.next.as_mut() {
++            self.early_us += done.duration_since(next.submitted).as_micros() as u64;
++            next.anchor = done;
++        }
++        if decoded.is_some() {
++            self.pictures += 1;
++            m.decode.record(done.duration_since(current.submitted));
++        } else if self.ahead_ms.is_some() {
++            return Err(error("invalid picture during ahead test"));
++        }
++        Ok(decoded.map(|frame| (current.pts, frame)))
++    }
++}
++
++// The broker or parent may still hold the original camera descriptor.
++// Explicitly detach the imported DMA-BUFs even on partial setup failure.
++struct ImportGuard<'a>(Option<&'a File>);
++impl Drop for ImportGuard<'_> {
++    fn drop(&mut self) {
++        if let Some(file) = self.0 {
++            detach_imports(file);
++        }
++    }
++}
++
++fn detach_imports(file: &File) -> bool {
++    let detached = matches!(
++        ioctl::reqbufs::<usize>(file, UVC, MemoryType::DmaBuf, 0, MemoryConsistency::empty()),
++        Ok(0)
++    );
++    eprintln!("DETACH {}", u8::from(detached));
++    detached
++}
++
++struct MmapCleanup<'a>(Option<&'a File>);
++impl Drop for MmapCleanup<'_> {
++    fn drop(&mut self) {
++        if let Some(file) = self.0 {
++            release_maps(file);
++        }
++    }
++}
++
++fn release_maps(file: &File) -> bool {
++    let ok = matches!(
++        ioctl::reqbufs::<usize>(file, UVC, MemoryType::Mmap, 0, MemoryConsistency::empty()),
++        Ok(0)
++    );
++    eprintln!("MMAP_RELEASE {}", u8::from(ok));
++    ok
++}
++
++impl Drop for Camera {
++    fn drop(&mut self) {
++        if let Some(ms) = self.ahead_ms {
++            eprintln!(
++                "AHEAD {} {} {} {} {} {}",
++                ms,
++                self.early,
++                self.early_us,
++                self.guard_skips,
++                self.pictures,
++                u8::from(self.next.is_some())
++            );
++        }
++        let stopped = ioctl::streamoff(&self.file, UVC).is_ok();
++        if self.mmap_test.is_some() {
++            let mapped: usize = self.maps.iter().map(|m| m.size()).sum();
++            eprintln!(
++                "MMAP_TEST {} {} {} {}",
++                self.maps.len(),
++                mapped,
++                u8::from(self.deferred),
++                self.replaced_bytes
++            );
++        }
++        // An imported queue must be detached while the exported slots are alive.
++        // Never issue an MMAP release against a DMA-BUF queue.
++        let released = if self.shared.is_some() {
++            detach_imports(&self.file)
++        } else if self.mmap_test.is_some() || self.stop_on_eof {
++            self.maps.clear();
++            release_maps(&self.file)
++        } else {
++            true
++        };
++        if (self.stop_on_eof || self.mmap_test.is_some())
++            && (!stopped || !released || (self.stop_on_eof && self.submitted != self.returned))
++        {
++            if let Some(mailbox) = &self.cleanup_notice {
++                let err = std::io::Error::other("UVC queue cleanup failed");
++                if self.stop_on_eof {
++                    mailbox.finish_after_drain(err);
++                } else {
++                    mailbox.finish(Some(err));
++                }
++            }
++        }
++        self.report_input();
++        eprintln!(
++            "INPUT {} {} {} {} {} {}",
++            u8::from(self.shared.is_some()),
++            self.copied_bytes,
++            self.submitted_bytes,
++            self.submitted,
++            self.returned,
++            u8::from(stopped)
++        );
++        eprintln!(
++            "UVC {} {} {} {} {}",
++            self.count,
++            self.gaps,
++            self.skipped,
++            self.invalid,
++            self.last_ms - self.first_ms
++        );
++    }
++}
++
++fn missing(previous: u32, next: u32) -> Result<u64> {
++    let d = next.wrapping_sub(previous);
++    if d == 0 || d > 0x7fff_ffff {
++        return Err(error("invalid UVC sequence"));
++    }
++    Ok((d - 1) as u64)
++}
++
++pub(super) fn baseline422(p: &[u8]) -> bool {
++    if !p.starts_with(&[255, 216]) || !p.ends_with(&[255, 217]) || p.len() > 1048576 - 1543 {
++        return false;
++    }
++    let mut i = 2;
++    let mut frame = false;
++    while i + 4 <= p.len() && i < 65536 {
++        if p[i] != 255 {
++            return false;
++        }
++        while i < p.len() && p[i] == 255 {
++            i += 1
++        }
++        if i + 3 > p.len() {
++            return false;
++        }
++        let marker = p[i];
++        i += 1;
++        let n = u16::from_be_bytes([p[i], p[i + 1]]) as usize;
++        if n < 2 || n > p.len() - i {
++            return false;
++        }
++        if marker == 0xc0 {
++            if frame {
++                return false;
++            }
++            frame = n == 17
++                && p[i + 2..i + 8] == [8, 4, 56, 7, 128, 3]
++                && p[i + 9] == 0x21
++                && p[i + 12] == 0x11
++                && p[i + 15] == 0x11;
++            if !frame {
++                return false;
++            }
++        } else if marker == 0xda {
++            return frame && n == 12 && p[i + 2] == 3 && i + n < p.len() - 2;
++        } else if !matches!(marker, 0xc4 | 0xdb | 0xdd | 0xe0..=0xef | 0xfe) {
++            return false;
++        }
++        i += n;
++    }
++    false
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn bounded_422_header_and_sequence_wrap() {
++        let mut b = [
++            255, 216, 255, 192, 0, 17, 8, 4, 56, 7, 128, 3, 1, 33, 0, 2, 17, 1, 3, 17, 1, 255, 218,
++            0, 12, 3, 1, 0, 2, 17, 3, 17, 0, 63, 0, 0, 255, 217,
++        ];
++        assert!(baseline422(&b));
++        for i in 0..b.len() {
++            assert!(!baseline422(&b[..i]));
++        }
++        let mut duplicate = b[..21].to_vec();
++        duplicate.extend_from_slice(&b[2..]);
++        assert!(!baseline422(&duplicate));
++        for pos in [22, 24, 25, 37] {
++            let mut invalid = b;
++            invalid[pos] = 0;
++            assert!(!baseline422(&invalid));
++        }
++        b[13] = 34;
++        assert!(!baseline422(&b));
++        b[3] = 194;
++        assert!(!baseline422(&b));
++        assert_eq!(missing(u32::MAX, 0).unwrap(), 0);
++        assert_eq!(missing(42, 45).unwrap(), 2);
++        assert!(missing(12, 11).is_err());
++        assert!(missing(12, 12).is_err());
++    }
++}
++
++#[test]
++fn ahead_budget_protects_fifo_and_output_leases() {
++    assert!(allow_pair(768 * 1024, 768 * 1024, 1));
++    assert!(!allow_pair(768 * 1024, 768 * 1024 + 1, 0));
++    assert!(!allow_pair(1, 1, 2));
++    assert!(!allow_pair(usize::MAX, 10, 0));
++}
++
++#[test]
++fn mmap_test_is_explicit_and_bounded() {
++    assert_eq!(MmapTest::parse("defer2").unwrap().slots(), 2);
++    assert_eq!(MmapTest::parse("copy3").unwrap().slots(), 3);
++    assert_eq!(MmapTest::parse("defer3").unwrap().slots(), 3);
++    for bad in ["", "defer1", "defer4", "auto", "DEFER2"] {
++        assert!(MmapTest::parse(bad).is_err());
++    }
++}
+diff --git a/engine/src/fragments.rs b/engine/src/fragments.rs
+new file mode 100644
+--- /dev/null
++++ b/engine/src/fragments.rs
+@@ -0,0 +1,277 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++//! Lazy FU-A for single-slice Annex B pictures. The ordinary payloader
++//! retains ownership of parameter sets, SEI and unusual access units.
++use super::{EncodedFrame, Header, Packet, Packetizer, RTP_PAYLOAD};
++use bytes::Bytes;
++use memchr::memmem;
++
++const CHUNK: usize = RTP_PAYLOAD - 2;
++const START: &[u8] = &[0, 0, 1];
++
++fn strip_prefix(data: &[u8]) -> Option<&[u8]> {
++    data.strip_prefix(START)
++        .or_else(|| data.strip_prefix(&[0, 0, 0, 1]))
++}
++
++// A complete SPS + PPS + optional SEI + one IDR clears any partial
++// parameter sets in the library. Other layouts keep using its state.
++fn idr_offset(data: &[u8]) -> Option<usize> {
++    strip_prefix(data)?;
++    let mut starts = memmem::find_iter(data, START).map(|p| p + START.len());
++    let sps = starts.next()?;
++    let pps = starts.next()?;
++    if *data.get(sps)? & 31 != 7 || *data.get(pps)? & 31 != 8 {
++        return None;
++    }
++    while let Some(pos) = starts.next() {
++        match *data.get(pos)? & 0x9f {
++            6 => continue,
++            5 if starts.next().is_none() => return Some(pos),
++            _ => return None,
++        }
++    }
++    None
++}
++
++pub(super) struct Fragments<'a> {
++    remaining: &'a [u8],
++    tag: u8,
++    first: bool,
++    sequence: u16,
++    timestamp: u32,
++}
++
++impl Packetizer {
++    fn fragments<'a>(&mut self, nal: &'a [u8], pts: i64) -> Fragments<'a> {
++        let sequence = self.sequence;
++        let remaining = &nal[1..];
++        // Reserve the complete sequence range even if the sender disconnects.
++        self.sequence = self
++            .sequence
++            .wrapping_add(remaining.len().div_ceil(CHUNK) as u16);
++        Fragments {
++            remaining,
++            tag: nal[0],
++            first: true,
++            sequence,
++            timestamp: self.origin.wrapping_add((pts as u32).wrapping_mul(90)),
++        }
++    }
++}
++
++impl Iterator for Fragments<'_> {
++    type Item = Packet;
++
++    fn next(&mut self) -> Option<Self::Item> {
++        if self.remaining.is_empty() {
++            return None;
++        }
++        let (chunk, rest) = self.remaining.split_at(self.remaining.len().min(CHUNK));
++        let last = rest.is_empty();
++        let mut payload = Vec::with_capacity(chunk.len() + 2);
++        payload.push(28 | (self.tag & 0x60));
++        payload.push((self.tag & 31) | (u8::from(self.first) << 7) | (u8::from(last) << 6));
++        payload.extend_from_slice(chunk);
++        self.first = false;
++        self.remaining = rest;
++        let sequence_number = self.sequence;
++        self.sequence = self.sequence.wrapping_add(1);
++        Some(Packet {
++            header: Header {
++                version: 2,
++                sequence_number,
++                timestamp: self.timestamp,
++                marker: last,
++                ..Default::default()
++            },
++            payload: Bytes::from(payload),
++        })
++    }
++}
++
++pub(super) enum Batch<'a> {
++    Ready(std::vec::IntoIter<Packet>),
++    Lazy(std::iter::Chain<std::vec::IntoIter<Packet>, Fragments<'a>>),
++}
++
++impl Packetizer {
++    pub(super) fn prepare<'a>(&mut self, frame: &'a EncodedFrame) -> Result<Batch<'a>, rtp::Error> {
++        if frame.key != 0 {
++            let offset = idr_offset(&frame.data);
++            self.stream_ready = offset.is_some();
++            if let Some(pos) = offset.filter(|&p| frame.data.len() - p > RTP_PAYLOAD) {
++                // Feed the library through the IDR header to flush SPS/PPS
++                // exactly as usual. The final one-byte NAL is never sent.
++                let head = EncodedFrame {
++                    data: frame.data.slice(..=pos),
++                    pts: frame.pts,
++                    key: frame.key,
++                };
++                let start = self.sequence;
++                let mut prefix = self.packets(&head)?;
++                if let Some(end) = prefix.pop() {
++                    if end.header.marker && end.payload.as_ref() == &frame.data[pos..=pos] {
++                        self.sequence = end.header.sequence_number;
++                        let tail = self.fragments(&frame.data[pos..], frame.pts);
++                        return Ok(Batch::Lazy(prefix.into_iter().chain(tail)));
++                    }
++                }
++                // Unexpected library behavior. Replay the self-contained
++                // parameter sets from the original sequence number.
++                self.sequence = start;
++                self.stream_ready = false;
++            }
++        } else if self.stream_ready {
++            let nal = strip_prefix(&frame.data).unwrap_or_default();
++            if !nal.is_empty() && nal[0] & 0x9f == 1 && memmem::find(nal, START).is_none() {
++                if nal.len() > RTP_PAYLOAD {
++                    let tail = self.fragments(nal, frame.pts);
++                    return Ok(Batch::Lazy(Vec::new().into_iter().chain(tail)));
++                }
++                // The library already shares the original buffer for small slices.
++            } else {
++                self.stream_ready = false;
++            }
++        }
++        self.packets(frame).map(|v| Batch::Ready(v.into_iter()))
++    }
++}
++
++impl Batch<'_> {
++    pub(super) fn is_empty(&self) -> bool {
++        matches!(self, Self::Ready(p) if p.len() == 0)
++    }
++}
++
++impl Iterator for Batch<'_> {
++    type Item = Packet;
++    fn next(&mut self) -> Option<Packet> {
++        match self {
++            Self::Ready(p) => p.next(),
++            Self::Lazy(p) => p.next(),
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    fn compare(data: &[(bool, Vec<u8>)]) -> usize {
++        let mut from = Packetizer::new();
++        let mut to = Packetizer::new();
++        from.sequence = 65534;
++        to.sequence = from.sequence;
++        from.origin = u32::MAX - 42;
++        to.origin = from.origin;
++        let mut fast = 0;
++        for (i, (key, sample)) in data.iter().enumerate() {
++            let f = EncodedFrame {
++                data: sample.clone().into(),
++                pts: i as i64 * 33 + 1,
++                key: i32::from(*key),
++            };
++            let expected = from.packets(&f).unwrap();
++            let batch = to.prepare(&f).unwrap();
++            fast += usize::from(matches!(&batch, Batch::Lazy(_)));
++            assert_eq!(expected, batch.collect::<Vec<_>>(), "frame {i}");
++            assert_eq!(from.sequence, to.sequence);
++        }
++        fast
++    }
++
++    fn slice(n: usize) -> Vec<u8> {
++        let mut d = vec![0, 0, 0, 1, 0x41];
++        d.resize(n + 4, 0x55);
++        d
++    }
++    fn key() -> Vec<u8> {
++        vec![
++            0, 0, 1, 0x67, 66, 0, 40, 0, 0, 1, 0x68, 1, 0, 0, 1, 6, 5, 0, 0, 1, 0x65, 1,
++        ]
++    }
++    #[test]
++    fn mtu_prefixes_and_wrapping_headers() {
++        for prefix in [3, 4] {
++            for tag in [1, 33, 65, 97] {
++                let mut input = vec![(true, key())];
++                for n in [1, 2, 1149, 1150, 1151, 2296, 2297, 2298, 65536] {
++                    let mut b = slice(n);
++                    b[4] = tag;
++                    input.push((false, b[4 - prefix..].to_vec()));
++                }
++                assert_eq!(compare(&input), 5);
++            }
++        }
++    }
++
++    #[test]
++    fn respects_pending_parameter_sets_and_unusual_layouts() {
++        let large = slice(3500);
++        let mut multiple = large.clone();
++        multiple.extend_from_slice(&[0, 0, 0, 0, 1, 0x41, 1]);
++        let mut late = key();
++        late.extend_from_slice(&[0, 0, 1, 0x67, 5, 0, 0, 1, 0x68, 8]);
++        assert_eq!(
++            compare(&[
++                (true, vec![0, 0, 1, 0x67, 1]),
++                (true, vec![0, 0, 1, 0x68, 2]),
++                (false, large.clone()),
++                (true, late),
++                (false, large.clone()),
++                (true, key()),
++                (false, multiple),
++                (false, vec![]),
++                (false, vec![0, 0, 1]),
++                (false, vec![0x41; 3000]),
++                (true, key()),
++                (false, large)
++            ]),
++            1
++        );
++    }
++
++    #[test]
++    fn streams_only_a_final_single_idr_and_keeps_prefix_markers() {
++        let mut idr = key();
++        idr.resize(70000, 0x33);
++        let mut more = idr.clone();
++        more.extend_from_slice(&[0, 0, 1, 0x65, 0x22]);
++        let mut sei = vec![0, 0, 0, 1, 0x67, 66, 0, 40, 0, 0, 1, 0x68, 1, 0, 0, 1, 0x06];
++        sei.resize(4500, 0x44);
++        sei.extend_from_slice(&[0, 0, 0, 1, 0x65]);
++        sei.resize(13000, 0x77);
++        assert_eq!(
++            compare(&[(true, idr), (false, slice(3400)), (true, more), (true, sei)]),
++            3
++        );
++    }
++
++    #[test]
++    fn abandoned_batch_reserves_all_sequence_numbers() {
++        let mut p = Packetizer::new();
++        p.sequence = 65535;
++        let f = EncodedFrame {
++            data: slice(2600).into(),
++            pts: 0,
++            key: 0,
++        };
++        assert_eq!(
++            p.prepare(&f)
++                .unwrap()
++                .next()
++                .unwrap()
++                .header
++                .sequence_number,
++            65535
++        );
++        assert_eq!(
++            p.prepare(&f)
++                .unwrap()
++                .next()
++                .unwrap()
++                .header
++                .sequence_number,
++            2
++        );
++    }
++}
+diff --git a/engine/src/latest.rs b/engine/src/latest.rs
+new file mode 100644
+--- /dev/null
++++ b/engine/src/latest.rs
+@@ -0,0 +1,117 @@
++//! One replaceable, decoded picture between a single VDEC and a single encoder.
++//! Once taken, the encoder owns the picture until its input queue returns it.
++use std::sync::{Condvar, Mutex};
++
++pub(super) struct Latest<T> {
++    state: Mutex<(Option<T>, bool)>,
++    changed: Condvar,
++}
++
++impl<T> Latest<T> {
++    pub(super) fn new() -> Self {
++        Self {
++            state: Mutex::new((None, false)),
++            changed: Condvar::new(),
++        }
++    }
++
++    // Return a displaced lease so the caller releases it *outside* the lock.
++    pub(super) fn offer(&self, item: T) -> Result<Option<T>, T> {
++        let mut state = self.state.lock().unwrap();
++        if state.1 {
++            return Err(item);
++        }
++        let old = state.0.replace(item);
++        if old.is_none() {
++            self.changed.notify_one();
++        }
++        Ok(old)
++    }
++
++    pub(super) fn take(&self) -> Option<T> {
++        let mut state = self.state.lock().unwrap();
++        while state.0.is_none() && !state.1 {
++            state = self.changed.wait(state).unwrap();
++        }
++        state.0.take()
++    }
++
++    pub(super) fn finish(&self) {
++        self.state.lock().unwrap().1 = true;
++        self.changed.notify_one();
++    }
++
++    pub(super) fn abort(&self) {
++        let old = {
++            let mut state = self.state.lock().unwrap();
++            state.1 = true;
++            state.0.take()
++        };
++        self.changed.notify_one();
++        drop(old);
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use std::sync::Arc;
++    #[test]
++    fn current_is_never_replaced_and_eof_drains_the_last_frame() {
++        let slot = Latest::new();
++        assert_eq!(slot.offer(1), Ok(None));
++        let encoding = slot.take();
++        for frame in 2..=5000 {
++            let old = slot.offer(frame).unwrap();
++            assert_eq!(old, if frame == 2 { None } else { Some(frame - 1) });
++        }
++        slot.finish();
++        assert_eq!(encoding, Some(1));
++        assert_eq!(slot.offer(5001), Err(5001));
++        assert_eq!(slot.take(), Some(5000));
++        assert_eq!(slot.take(), None);
++    }
++    #[test]
++    fn abort_releases_only_pending_and_wakes_waiters() {
++        let lease = Arc::new(());
++        let slot = Latest::new();
++        slot.offer(lease.clone()).unwrap();
++        let encoding = slot.take();
++        slot.offer(lease.clone()).unwrap();
++        slot.abort();
++        assert_eq!(Arc::strong_count(&lease), 2);
++        assert!(slot.take().is_none());
++        drop(encoding);
++        assert_eq!(Arc::strong_count(&lease), 1);
++        let empty = Arc::new(Latest::<i32>::new());
++        let worker = empty.clone();
++        let thread = std::thread::spawn(move || worker.take());
++        empty.abort();
++        assert_eq!(thread.join().unwrap(), None);
++    }
++    #[test]
++    fn concurrent_reader_gets_monotonic_ids_and_exact_accounting() {
++        let slot = Arc::new(Latest::new());
++        let worker = slot.clone();
++        let reader = std::thread::spawn(move || {
++            let mut last = 0;
++            let mut taken = 0;
++            while let Some(id) = worker.take() {
++                assert!(id > last);
++                last = id;
++                taken += 1;
++            }
++            (last, taken)
++        });
++        let mut dropped = 0;
++        for i in 1..=10000 {
++            if slot.offer(i).unwrap().is_some() {
++                dropped += 1;
++            }
++        }
++        slot.finish();
++        let (last, taken) = reader.join().unwrap();
++        assert_eq!(last, 10000);
++        assert_eq!(taken + dropped, 10000);
++    }
++}
+diff --git a/engine/src/mailbox.rs b/engine/src/mailbox.rs
+--- a/engine/src/mailbox.rs
++++ b/engine/src/mailbox.rs
+@@ -9,6 +9,7 @@
+     encoder_ready: bool,
+     closed: bool,
+     failure: Option<io::Error>,
++    drain_error: Option<io::Error>,
+     dropped: u64,
+ }
+ 
+@@ -36,7 +37,19 @@
+     pub fn finish(&self, error: Option<io::Error>) {
+         let mut state = self.state.lock().unwrap();
+         state.closed = true;
+-        state.failure = error;
++        // A final lease return may fail immediately before normal encoder EOF.
++        if state.failure.is_none() {
++            state.failure = error;
++        }
++        self.changed.notify_one();
++    }
++
++    // Called only by the managed camera producer once it has stopped submitting.
++    // Leave already decoded frames available to the encoder until all leases return.
++    pub fn finish_after_drain(&self, error: io::Error) {
++        let mut state = self.state.lock().unwrap();
++        state.closed = true;
++        state.drain_error.get_or_insert(error);
+         self.changed.notify_one();
+     }
+ 
+@@ -59,6 +72,9 @@
+                 return Ok(Work::Input(frame));
+             }
+             if state.closed && !pending_outputs {
++                if let Some(error) = state.drain_error.take() {
++                    return Err(error);
++                }
+                 return Ok(Work::End);
+             }
+             state = self.changed.wait(state).unwrap();
+@@ -73,6 +89,16 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++
++    #[test]
++    fn camera_error_is_preserved_through_drain_and_normal_finish() {
++        let frames = Mailbox::default();
++        frames.output_ready();
++        frames.finish_after_drain(io::Error::other("stop failed"));
++        frames.finish(None);
++        assert!(matches!(frames.work(true), Ok(Work::Output)));
++        assert!(matches!(frames.work(false), Err(e) if e.to_string() == "stop failed"));
++    }
+ 
+     #[test]
+     fn prioritizes_completed_output_and_keeps_only_the_latest_capture() {
+@@ -96,3 +122,11 @@
+         assert!(matches!(frames.work(false).unwrap(), Work::End));
+     }
+ }
++
++#[test]
++fn normal_finish_preserves_a_pending_return_error() {
++    let mailbox = Mailbox::default();
++    mailbox.finish(Some(io::Error::other("return failed")));
++    mailbox.finish(None);
++    assert!(mailbox.work(false).is_err());
++}
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -4,13 +4,21 @@
+ mod protocol;
+ 
+ #[cfg(target_os = "linux")]
++mod direct;
++#[cfg(target_os = "linux")]
+ mod h264_color;
+ #[cfg(target_os = "linux")]
++mod latest;
++#[cfg(target_os = "linux")]
+ mod mjpeg_h264_dmabuf;
+ #[cfg(target_os = "linux")]
+ mod mjpeg_v4l2;
+ #[cfg(target_os = "linux")]
+ mod parallel;
++#[cfg(target_os = "linux")]
++mod refresh;
++#[cfg(target_os = "linux")]
++mod shared_input;
+ #[cfg(target_os = "linux")]
+ mod software;
+ #[cfg(all(target_os = "linux", feature = "webrtc-output"))]
+@@ -133,6 +141,14 @@
+         pub(super) kbps: u32,
+         pub(super) full_range: bool,
+         pub(super) cpu_workers: usize,
++        pub(super) camera: Option<PathBuf>,
++        pub(super) stop_on_eof: bool,
++        pub(super) fixed_imports: bool,
++        pub(super) capture_limit: u64,
++        pub(super) mmap_test: Option<crate::direct::MmapTest>,
++        pub(super) shared_input: bool,
++        pub(super) ahead_ms: Option<u32>,
++        pub(super) latest: bool,
+     }
+ 
+     impl Options {
+@@ -161,6 +177,7 @@
+ 
+     #[derive(Default)]
+     pub struct Metrics {
++        pub refresh: Option<Arc<crate::refresh::Refresh>>,
+         pub decode: Stage,
+         pub cpu_decode: Stage,
+         pub encode: Stage,
+@@ -258,7 +275,7 @@
+     }
+ 
+     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH]";
++        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin] [--fixed-imports]";
+         let args: Vec<_> = std::env::args_os().skip(1).collect();
+         if args.len() == 5 && args[0] == "--probe" {
+             return probe(&args[1..]);
+@@ -308,9 +325,18 @@
+             kbps,
+             full_range: false,
+             cpu_workers: 2,
++            camera: None,
++            stop_on_eof: false,
++            fixed_imports: false,
++            capture_limit: 0,
++            mmap_test: None,
++            shared_input: false,
++            ahead_ms: None,
++            latest: false,
+         };
+         #[cfg(feature = "webrtc-output")]
+         let mut socket = None::<PathBuf>;
++        let mut interval = None;
+         for flag in &args[6..] {
+             let flag = flag.to_str().ok_or(USAGE)?;
+             #[cfg(feature = "webrtc-output")]
+@@ -318,7 +344,46 @@
+                 socket = Some(path.into());
+                 continue;
+             }
+-            if let Some(mode) = flag.strip_prefix("--mode=") {
++            if let Some(value) = flag.strip_prefix("--uvc-gop-sec=") {
++                if interval.is_some() {
++                    return Err("duplicate GOP interval".into());
++                }
++                interval = Some(match value {
++                    "1" => 1,
++                    "2" => 2,
++                    _ => return Err("expected GOP interval 1 or 2".into()),
++                });
++            } else if let Some(name) = flag.strip_prefix("--uvc-mmap=") {
++                if options.mmap_test.is_some() {
++                    return Err("duplicate MMAP test".into());
++                }
++                options.mmap_test = Some(crate::direct::MmapTest::parse(name)?);
++            } else if flag == "--fixed-imports" {
++                if options.fixed_imports {
++                    return Err("duplicate fixed imports".into());
++                }
++                options.fixed_imports = true;
++            } else if flag == "--uvc-stop-stdin" {
++                if options.stop_on_eof {
++                    return Err("duplicate stop pipe".into());
++                }
++                options.stop_on_eof = true;
++            } else if flag == "--uvc-latest" {
++                if options.latest {
++                    return Err("duplicate latest flag".into());
++                }
++                options.latest = true;
++            } else if let Some(ms) = flag.strip_prefix("--uvc-ahead-ms=") {
++                if options.ahead_ms.replace(ms.parse()?).is_some() {
++                    return Err("duplicate ahead timing".into());
++                }
++            } else if flag == "--uvc-shared" {
++                options.shared_input = true;
++            } else if let Some(path) = flag.strip_prefix("--uvc=") {
++                options.camera = Some(path.into());
++            } else if let Some(n) = flag.strip_prefix("--capture-limit=") {
++                options.capture_limit = n.parse()?;
++            } else if let Some(mode) = flag.strip_prefix("--mode=") {
+                 options.mode = match mode {
+                     "hardware" => Mode::Hardware,
+                     "software" => Mode::Software,
+@@ -335,43 +400,145 @@
+                 return Err(USAGE.into());
+             }
+         }
++        if interval.is_some()
++            && (options.mode != Mode::Hardware
++                || !matches!(fps, 30 | 60)
++                || (size.width, size.height) != (1920, 1080)
++                || !(1..=1200).contains(&options.capture_limit)
++                || !options
++                    .camera
++                    .as_ref()
++                    .is_some_and(|p| p.to_string_lossy().starts_with("fd:")))
++        {
++            return Err(
++                "GOP test requires inherited hardware UVC 1080p30/60 and limit 1..1200".into(),
++            );
++        }
++        if options.mmap_test.is_some()
++            && (options.shared_input
++                || options.mode != Mode::Hardware
++                || !matches!(fps, 30 | 60)
++                || (size.width, size.height) != (1920, 1080)
++                || !(1..=1200).contains(&options.capture_limit)
++                || !options
++                    .camera
++                    .as_ref()
++                    .is_some_and(|p| p.to_string_lossy().starts_with("fd:")))
++        {
++            return Err(
++                "MMAP test requires non-shared inherited hardware UVC 1080p30/60 and limit 1..1200"
++                    .into(),
++            );
++        }
++        if options.latest
++            && (options.mode != Mode::Hardware
++                || !matches!(fps, 30 | 60)
++                || (size.width, size.height) != (1920, 1080)
++                || !(1..=1200).contains(&options.capture_limit)
++                || !options
++                    .camera
++                    .as_ref()
++                    .is_some_and(|p| p.to_string_lossy().starts_with("fd:")))
++        {
++            return Err(
++                "latest requires inherited hardware UVC 1080p30/60 and limit 1..1200".into(),
++            );
++        }
++        if let Some(ms) = options.ahead_ms {
++            if ms > 32
++                || fps != 60
++                || (size.width, size.height) != (1920, 1080)
++                || options.mode != Mode::Hardware
++                || !(1..=1200).contains(&options.capture_limit)
++                || !options
++                    .camera
++                    .as_ref()
++                    .is_some_and(|p| p.to_string_lossy().starts_with("fd:"))
++            {
++                return Err("ahead requires hardware 1080p60, inherited UVC, limit 1..1200 and delay 0..32 ms".into());
++            }
++        }
++        if options.shared_input
++            && (options.camera.is_none() || !(1..=3600).contains(&options.capture_limit))
++        {
++            return Err("shared input requires --uvc=fd:N and --capture-limit=1..3600".into());
++        }
++        if options.capture_limit != 0 && options.camera.is_none() {
++            return Err("capture limit requires a direct camera".into());
++        }
++        if options.camera.is_some() && options.mode != Mode::Hardware {
++            return Err("direct capture requires hardware mode".into());
++        }
+         if !(1..=4).contains(&options.cpu_workers) {
+             return Err("cpu-workers must be between 1 and 4".into());
+         }
+ 
++        if options.fixed_imports
++            && (!options.stop_on_eof
++                || !(1..=3600).contains(&options.capture_limit)
++                || !options
++                    .camera
++                    .as_ref()
++                    .is_some_and(|p| p.to_string_lossy().starts_with("fd:")))
++        {
++            return Err("fixed imports require managed direct input and limit 1..3600".into());
++        }
++        if options.stop_on_eof {
++            use std::os::unix::fs::FileTypeExt;
++            if options.camera.is_none()
++                || fps != 30
++                || (!options.shared_input && !options.fixed_imports && options.capture_limit != 0)
++                || options.latest
++                || interval.is_some()
++                || options.ahead_ms.is_some()
++                || options.mmap_test.is_some()
++                || !std::fs::metadata("/proc/self/fd/0")?.file_type().is_fifo()
++            {
++                return Err("stop pipe requires inherited hardware UVC 1080p30, plain MMAP without a limit or bounded shared/fixed input, and a pipe on stdin".into());
++            }
++        }
++
+         let mailbox = Arc::new(Mailbox::default());
+-        let metrics = Arc::new(Metrics::default());
++        let metrics = Arc::new(Metrics {
++            refresh: interval.map(|s| Arc::new(crate::refresh::Refresh::new(s))),
++            ..Default::default()
++        });
+         let decoder = (options.mode != Mode::Software).then_some(options.decoder.as_path());
+         let mut codec =
+             ParallelMjpegH264::open(&options, decoder, mailbox.clone(), metrics.clone())?;
+         #[cfg(feature = "webrtc-output")]
+-        let mut transport = socket.as_deref().map(Transport::bind).transpose()?;
+-        let read_mailbox = mailbox.clone();
+-        let read_metrics = metrics.clone();
+-        std::thread::Builder::new()
+-            .name("jpeg-input".into())
+-            .spawn(move || {
+-                let mut input = io::stdin().lock();
+-                loop {
+-                    match read_jpeg(&mut input) {
+-                        Ok(Some(frame)) => {
+-                            read_metrics.received.fetch_add(1, Ordering::Relaxed);
+-                            read_metrics
+-                                .received_bytes
+-                                .fetch_add(frame.data.len() as u64, Ordering::Relaxed);
+-                            read_mailbox.push(frame);
+-                        }
+-                        Ok(None) => {
+-                            read_mailbox.finish(None);
+-                            break;
+-                        }
+-                        Err(error) => {
+-                            read_mailbox.finish(Some(error));
+-                            break;
++        let mut transport = socket
++            .as_deref()
++            .map(|path| Transport::with_refresh(path, metrics.refresh.clone()))
++            .transpose()?;
++        if options.camera.is_none() {
++            let read_mailbox = mailbox.clone();
++            let read_metrics = metrics.clone();
++            std::thread::Builder::new()
++                .name("jpeg-input".into())
++                .spawn(move || {
++                    let mut input = io::stdin().lock();
++                    loop {
++                        match read_jpeg(&mut input) {
++                            Ok(Some(frame)) => {
++                                read_metrics.received.fetch_add(1, Ordering::Relaxed);
++                                read_metrics
++                                    .received_bytes
++                                    .fetch_add(frame.data.len() as u64, Ordering::Relaxed);
++                                read_mailbox.push(frame);
++                            }
++                            Ok(None) => {
++                                read_mailbox.finish(None);
++                                break;
++                            }
++                            Err(error) => {
++                                read_mailbox.finish(Some(error));
++                                break;
++                            }
+                         }
+                     }
+-                }
+-            })?;
++                })?;
++        }
+ 
+         let started = Instant::now();
+         let mut last_report = started;
+@@ -403,6 +570,22 @@
+             }
+         }
+         report(&metrics, &mailbox, started.elapsed());
++        if options.stop_on_eof {
++            drop(codec);
++            // Recheck for lease failures reported during the final worker joins.
++            if !matches!(mailbox.work(false)?, Work::End) {
++                return Err("unexpected work after direct drain".into());
++            }
++            eprintln!(r#"{{"uvc_stopped":true}}"#);
++        }
++        if let Some(g) = &metrics.refresh {
++            eprintln!(
++                "GOP {} {} {}",
++                fps * g.seconds,
++                g.requested.load(Ordering::Relaxed),
++                g.forced.load(Ordering::Relaxed)
++            );
++        }
+         Ok(())
+     }
+ }
+diff --git a/engine/src/mjpeg_h264_dmabuf.rs b/engine/src/mjpeg_h264_dmabuf.rs
+--- a/engine/src/mjpeg_h264_dmabuf.rs
++++ b/engine/src/mjpeg_h264_dmabuf.rs
+@@ -20,6 +20,7 @@
+ use super::mjpeg_v4l2::{
+     dequeue, map_buffer, queue_buffer, set_format, V4l2MjpegDecoder, CAPTURE, INPUT,
+ };
++use crate::mailbox::Mailbox;
+ use crate::{AppError, EncodedFrame, Resolution, Result};
+ 
+ const ENCODE_TIMEOUT: Duration = Duration::from_secs(2);
+@@ -40,8 +41,66 @@
+     Ok(bytes_used)
+ }
+ 
++// The slot comes from VDEC DQBUF, never from a round-robin prediction.
++// The exported plane vector lives for the entire encoder session.
++fn input_index<T>(
++    fixed: bool,
++    slot: Option<u32>,
++    exported: &[Arc<Vec<T>>],
++    planes: &[T],
++) -> Result<u32> {
++    if planes.len() != 3 {
++        return Err(video_error("expected three source planes"));
++    }
++    if !fixed {
++        return Ok(0);
++    }
++    let slot = slot.ok_or_else(|| video_error("missing VDEC lease"))?;
++    if !exported
++        .get(slot as usize)
++        .is_some_and(|v| std::ptr::eq(v.as_slice(), planes))
++    {
++        return Err(video_error("VDEC lease and exported planes differ"));
++    }
++    Ok(slot)
++}
++
++#[derive(Default)]
++struct Imports {
++    last: [Option<u32>; 4],
++    bound: u64,
++    changed: u64,
++    reused: u64,
++    queue_ns: u128,
++}
++
++impl Imports {
++    fn record(&mut self, index: u32, slot: u32, elapsed: Duration) {
++        match self.last[index as usize].replace(slot) {
++            None => self.bound += 1,
++            Some(old) if old != slot => self.changed += 1,
++            Some(_) => self.reused += 1,
++        }
++        self.queue_ns += elapsed.as_nanos();
++    }
++
++    fn report(&self, fixed: bool) {
++        eprintln!(
++            r#"{{"hcodec_indices":{},"binds":{},"changes":{},"reuses":{},"qbuf_ns":{}}}"#,
++            if fixed { 4 } else { 1 },
++            self.bound,
++            self.changed,
++            self.reused,
++            self.queue_ns
++        );
++    }
++}
++
+ pub(super) struct DmaH264Encoder {
+     device: File,
++    fixed: bool,
++    managed: Option<Arc<Mailbox>>,
++    imports: Imports,
+     pub(super) sources: Vec<DmaPlanes>,
+     output: Vec<PlaneMapping>,
+     pub(super) sizes: [usize; 3],
+@@ -61,6 +120,8 @@
+         bitrate: u32,
+         gop: u32,
+         jpeg_bt601_full_range: bool,
++        fixed: bool,
++        managed: Option<Arc<Mailbox>>,
+     ) -> Result<Self> {
+         let mut device = crate::linux::open_device(path, true).map_err(video_error)?;
+         let cap = ioctl::querycap::<Capability>(&device).map_err(video_error)?;
+@@ -69,7 +130,7 @@
+         }
+         let input = set_format(&mut device, INPUT, resolution, b"YM12", 3)?;
+         set_format(&mut device, CAPTURE, resolution, b"H264", 1)?;
+-        let sources = decoder
++        let sources: Vec<DmaPlanes> = decoder
+             .map(|source| source.export_capture(&input))
+             .transpose()?
+             .unwrap_or_default()
+@@ -96,12 +157,20 @@
+         };
+ 
+         let flags = MemoryConsistency::empty();
+-        if ioctl::reqbufs::<usize>(&device, INPUT, MemoryType::DmaBuf, 1, flags)
++        if fixed && (managed.is_none() || sources.len() != 4) {
++            return Err(video_error("fixed imports require four VDEC surfaces"));
++        }
++        // Only the DMA-BUF descriptor table grows. Keep a single encoded output.
++        let count = if fixed { 4 } else { 1 };
++        let granted = ioctl::reqbufs::<usize>(&device, INPUT, MemoryType::DmaBuf, count, flags)
++            .map_err(video_error)?;
++        if granted != count as usize {
++            let _ = ioctl::reqbufs::<usize>(&device, INPUT, MemoryType::DmaBuf, 0, flags);
++            return Err(video_error("unexpected encoder input count"));
++        }
++        if ioctl::reqbufs::<usize>(&device, CAPTURE, MemoryType::Mmap, 1, flags)
+             .map_err(video_error)?
+             != 1
+-            || ioctl::reqbufs::<usize>(&device, CAPTURE, MemoryType::Mmap, 1, flags)
+-                .map_err(video_error)?
+-                != 1
+         {
+             return Err(video_error("unexpected encoder queue size"));
+         }
+@@ -111,6 +180,9 @@
+         Ok(Self {
+             device,
+             sources,
++            fixed,
++            managed,
++            imports: Imports::default(),
+             output,
+             sizes,
+             strides,
+@@ -139,15 +211,17 @@
+ 
+     pub(super) fn encode_planes(
+         &mut self,
++        slot: Option<u32>,
+         sources: &[DmaBufHandle<File>],
+         bytes_used: [usize; 3],
+         pts: i64,
+         request_idr: bool,
+     ) -> Result<Option<EncodedFrame>> {
++        let index = input_index(self.fixed, slot, &self.sources, sources)?;
+         if request_idr {
+             set_control(&self.device, V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME, 0)?;
+         }
+-        let mut input = QBuffer::<DmaBufHandle<File>>::new(INPUT, 0);
++        let mut input = QBuffer::<DmaBufHandle<File>>::new(INPUT, index);
+         for ((source, bytes_used), required) in sources.iter().zip(bytes_used).zip(self.sizes) {
+             if bytes_used < required {
+                 return Err(video_error(
+@@ -158,7 +232,15 @@
+                 .planes
+                 .push(QBufPlane::new_from_handle(source, bytes_used));
+         }
++        let before = self.managed.as_ref().map(|_| Instant::now());
+         ioctl::qbuf::<_, ()>(&self.device, input).map_err(video_error)?;
++        if let (Some(start), Some(slot)) = (before, slot) {
++            self.imports.record(index, slot, start.elapsed());
++            let frames = self.imports.bound + self.imports.changed + self.imports.reused;
++            if frames == 1 || frames % 30 == 0 {
++                self.imports.report(self.fixed);
++            }
++        }
+         if !self.output_streaming {
+             ioctl::streamon(&self.device, INPUT).map_err(video_error)?;
+             self.output_streaming = true;
+@@ -171,6 +253,9 @@
+         )?;
+         let consumed = ioctl::dqbuf::<V4l2Buffer>(&self.device, INPUT, MemoryType::DmaBuf)
+             .map_err(video_error)?;
++        if consumed.index() != index || encoded.index() != 0 {
++            return Err(video_error("unexpected HCODEC completion index"));
++        }
+         if encoded.flags().contains(BufferFlags::ERROR)
+             || consumed.flags().contains(BufferFlags::ERROR)
+         {
+@@ -204,10 +289,32 @@
+ 
+ impl Drop for DmaH264Encoder {
+     fn drop(&mut self) {
+-        if self.output_streaming {
+-            let _ = ioctl::streamoff(&self.device, INPUT);
+-        }
+-        let _ = ioctl::streamoff(&self.device, CAPTURE);
++        let input_ok = !self.output_streaming || ioctl::streamoff(&self.device, INPUT).is_ok();
++        let output_ok = ioctl::streamoff(&self.device, CAPTURE).is_ok();
++        if let Some(mailbox) = &self.managed {
++            // The inherited descriptor can outlive our duplicate. Explicitly
++            // release imported planes while the VDEC exports are still valid.
++            let released = matches!(
++                ioctl::reqbufs::<usize>(
++                    &self.device,
++                    INPUT,
++                    MemoryType::DmaBuf,
++                    0,
++                    MemoryConsistency::empty()
++                ),
++                Ok(0)
++            );
++            self.imports.report(self.fixed);
++            eprintln!(
++                "HCODEC_RELEASE {} {} {}",
++                u8::from(input_ok),
++                u8::from(output_ok),
++                u8::from(released)
++            );
++            if !input_ok || !output_ok || !released {
++                mailbox.finish(Some(std::io::Error::other("HCODEC import cleanup failed")));
++            }
++        }
+     }
+ }
+ 
+@@ -226,3 +333,36 @@
+ fn video_error(error: impl std::fmt::Display) -> AppError {
+     AppError::VideoError(format!("Meson DMA MJPEG to H.264: {error}"))
+ }
++
++#[cfg(test)]
++mod import_tests {
++    use super::*;
++
++    #[test]
++    fn binding_follows_the_lease_and_rejects_a_different_allocation() {
++        let planes: Vec<_> = (0..4).map(|_| Arc::new(vec![1, 2, 3])).collect();
++        for i in [3, 1, 1, 2, 0] {
++            let view = &planes[i as usize];
++            assert_eq!(input_index(true, Some(i), &planes, view).unwrap(), i);
++            assert_eq!(input_index(false, Some(i), &planes, view).unwrap(), 0);
++        }
++        for wrong in [None, Some(0), Some(4), Some(u32::MAX)] {
++            assert!(input_index(true, wrong, &planes, &planes[1]).is_err());
++        }
++        assert!(input_index(true, Some(1), &planes, &[1, 2, 3]).is_err());
++        assert!(input_index(true, Some(1), &planes, &planes[1][..2]).is_err());
++    }
++
++    #[test]
++    fn distinguishes_initial_binding_from_reuse_and_rebinding() {
++        let mut single = Imports::default();
++        let mut fixed = Imports::default();
++        for slot in [3, 1, 1, 2, 0, 2] {
++            single.record(0, slot, Duration::from_nanos(20));
++            fixed.record(slot, slot, Duration::from_nanos(20));
++        }
++        assert_eq!((single.bound, single.changed, single.reused), (1, 4, 1));
++        assert_eq!((fixed.bound, fixed.changed, fixed.reused), (4, 0, 2));
++        assert_eq!(fixed.queue_ns, 120);
++    }
++}
+diff --git a/engine/src/mjpeg_v4l2.rs b/engine/src/mjpeg_v4l2.rs
+--- a/engine/src/mjpeg_v4l2.rs
++++ b/engine/src/mjpeg_v4l2.rs
+@@ -14,18 +14,19 @@
+ use v4l2r::memory::{DmaBufHandle, MemoryType, MmapHandle};
+ use v4l2r::{Format, PlaneLayout, QueueType};
+ 
+-use crate::{AppError, Resolution, Result};
++use crate::{shared_input::Layout, AppError, Resolution, Result};
+ 
+ pub(super) const INPUT: QueueType = QueueType::VideoOutputMplane;
+ pub(super) const CAPTURE: QueueType = QueueType::VideoCaptureMplane;
+ const CAPTURE_BUFFERS: u32 = 4;
+-const DECODE_TIMEOUT: Duration = Duration::from_millis(250);
++pub(super) const DECODE_TIMEOUT: Duration = Duration::from_millis(250);
+ const PARSER_MIN_BUFFER: usize = 4096 + 512;
+ const PARSER_MAX_OVERHEAD: usize = 1024 + 7 + 512;
+ 
+ pub(super) struct V4l2MjpegDecoder {
+     device: File,
+-    input: PlaneMapping,
++    input: Option<PlaneMapping>,
++    shared: Option<Layout>,
+     capture: Vec<Vec<PlaneMapping>>,
+     stride: [usize; 3],
+     width: usize,
+@@ -36,14 +37,23 @@
+ 
+ impl V4l2MjpegDecoder {
+     pub(super) fn open(path: &Path, resolution: Resolution) -> Result<Self> {
+-        Self::open_with_mapping(path, resolution, true)
+-    }
+-
+-    pub(super) fn open_for_dma(path: &Path, resolution: Resolution) -> Result<Self> {
+-        Self::open_with_mapping(path, resolution, false)
+-    }
+-
+-    fn open_with_mapping(path: &Path, resolution: Resolution, map_capture: bool) -> Result<Self> {
++        Self::open_with_mapping(path, resolution, true, None)
++    }
++
++    pub(super) fn open_for_dma(
++        path: &Path,
++        resolution: Resolution,
++        shared: Option<Layout>,
++    ) -> Result<Self> {
++        Self::open_with_mapping(path, resolution, false, shared)
++    }
++
++    fn open_with_mapping(
++        path: &Path,
++        resolution: Resolution,
++        map_capture: bool,
++        shared: Option<Layout>,
++    ) -> Result<Self> {
+         let (width, height) = (resolution.width, resolution.height);
+         if !(256..=1920).contains(&width)
+             || !(144..=1080).contains(&height)
+@@ -85,16 +95,26 @@
+         } else {
+             uncached
+         };
+-        if request(INPUT, 1, uncached)? == 0
+-            || request(CAPTURE, CAPTURE_BUFFERS, capture_flags)
+-                .or_else(|_| request(CAPTURE, CAPTURE_BUFFERS, uncached))?
+-                != CAPTURE_BUFFERS as usize
++        if let Some(layout) = shared {
++            layout.allocate(&device, out_format)?;
++        } else if request(INPUT, 1, uncached)? == 0 {
++            return Err(video_error("missing decoder input queue"));
++        }
++        if request(CAPTURE, CAPTURE_BUFFERS, capture_flags)
++            .or_else(|_| request(CAPTURE, CAPTURE_BUFFERS, uncached))?
++            != CAPTURE_BUFFERS as usize
+         {
+             return Err(video_error("decoder did not allocate the required buffers"));
+         }
+-        let input = map_buffer(&device, INPUT, 0, 1)?
+-            .pop()
+-            .ok_or_else(|| video_error("missing decoder input plane"))?;
++        let input = if shared.is_some() {
++            None
++        } else {
++            Some(
++                map_buffer(&device, INPUT, 0, 1)?
++                    .pop()
++                    .ok_or_else(|| video_error("missing decoder input plane"))?,
++            )
++        };
+         let mut capture = Vec::with_capacity(CAPTURE_BUFFERS as usize);
+         for index in 0..CAPTURE_BUFFERS {
+             if map_capture {
+@@ -107,6 +127,7 @@
+         Ok(Self {
+             device,
+             input,
++            shared,
+             capture,
+             stride,
+             width,
+@@ -118,39 +139,97 @@
+ 
+     /// A rejected frame is recoverable once neither queue owns its buffers.
+     pub(super) fn decode_frame(&mut self, jpeg: &[u8]) -> Result<Option<V4l2Buffer>> {
+-        if self.input.len() < PARSER_MIN_BUFFER {
++        if !self.stage_jpeg(jpeg)? {
++            return Ok(None);
++        }
++        let stamp = self.submit_jpeg(0, jpeg.len())?;
++        let deadline = Instant::now() + DECODE_TIMEOUT;
++        let decoded = dequeue(&self.device, CAPTURE, PollFlags::POLLIN, deadline)?;
++        let input = dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)?;
++        if input.flags().contains(BufferFlags::ERROR) {
++            self.release_frame(decoded.index())?;
++            return Ok(None);
++        }
++        self.check_picture(decoded, stamp)
++    }
++
++    pub(super) fn capture_file(&self) -> &File {
++        &self.device
++    }
++
++    pub(super) fn stage_jpeg(&mut self, jpeg: &[u8]) -> Result<bool> {
++        let input = self
++            .input
++            .as_mut()
++            .ok_or_else(|| video_error("not a copy-mode decoder"))?;
++        if input.len() < PARSER_MIN_BUFFER {
+             return Err(video_error("MJPEG input buffer is too small"));
+         }
+-        if !jpeg.starts_with(&[0xff, 0xd8]) || jpeg.len() > self.input.len() - PARSER_MAX_OVERHEAD {
+-            return Ok(None);
+-        }
+-
+-        self.input[..jpeg.len()].copy_from_slice(jpeg);
++        if !jpeg.starts_with(&[0xff, 0xd8]) || jpeg.len() > input.len() - PARSER_MAX_OVERHEAD {
++            return Ok(false);
++        }
++
++        input[..jpeg.len()].copy_from_slice(jpeg);
++        Ok(true)
++    }
++
++    pub(super) fn submit_jpeg(&mut self, index: u32, length: usize) -> Result<u64> {
++        let capacity = match (self.shared, &self.input) {
++            (Some(layout), None) if index < layout.count => 1 << 20,
++            (None, Some(mapped)) if index == 0 => mapped.size(),
++            _ => return Err(video_error("unexpected decoder input slot")),
++        };
++        if length < 4 || length > capacity.saturating_sub(PARSER_MAX_OVERHEAD) {
++            return Err(video_error("invalid staged JPEG length"));
++        }
+         let timestamp_us = self.next_timestamp_us;
+         self.next_timestamp_us += 1;
+-        let mut input = QBuffer::<MmapHandle>::new(INPUT, 0).set_timestamp(
++        let mut input = QBuffer::<MmapHandle>::new(INPUT, index).set_timestamp(
+             (timestamp_us / 1_000_000) as _,
+             (timestamp_us % 1_000_000) as _,
+         );
+-        let expected = input.timestamp;
+-        input.planes.push(QBufPlane::new(jpeg.len()));
++        input.planes.push(QBufPlane::new(length));
+         ioctl::qbuf::<_, ()>(&self.device, input).map_err(video_error)?;
+         if !self.output_streaming {
+             ioctl::streamon(&self.device, INPUT).map_err(video_error)?;
+             self.output_streaming = true;
+         }
+ 
+-        let deadline = Instant::now() + DECODE_TIMEOUT;
++        Ok(timestamp_us)
++    }
++
++    pub(super) fn parser_done(&self, index: u32, deadline: Instant) -> Result<()> {
++        let src = dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)?;
++        if src.index() != index
++            || src.memory() != MemoryType::Mmap
++            || src.queue() != INPUT
++            || src.flags().contains(BufferFlags::ERROR)
++        {
++            return Err(video_error("decoder input completion failed"));
++        }
++        Ok(())
++    }
++
++    pub(super) fn picture(&self, stamp: u64, deadline: Instant) -> Result<Option<V4l2Buffer>> {
+         let decoded = dequeue(&self.device, CAPTURE, PollFlags::POLLIN, deadline)?;
+-        let input_done = dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)?;
+-        if decoded.flags().contains(BufferFlags::ERROR)
+-            || input_done.flags().contains(BufferFlags::ERROR)
+-        {
++        self.check_picture(decoded, stamp)
++    }
++
++    fn check_picture(&self, decoded: V4l2Buffer, stamp: u64) -> Result<Option<V4l2Buffer>> {
++        if decoded.queue() != CAPTURE
++            || decoded.memory() != MemoryType::Mmap
++            || decoded.index() >= CAPTURE_BUFFERS
++        {
++            return Err(video_error("unexpected decoder output slot"));
++        }
++        if decoded.flags().contains(BufferFlags::ERROR) {
+             self.release_frame(decoded.index())?;
+             return Ok(None);
+         }
+         let timestamp = decoded.timestamp();
+-        if timestamp.tv_sec != expected.tv_sec() || timestamp.tv_usec != expected.tv_usec() {
++        if u64::try_from(timestamp.tv_sec) != Ok(stamp / 1_000_000)
++            || u64::try_from(timestamp.tv_usec) != Ok(stamp % 1_000_000)
++        {
+             return Err(video_error("decoder returned an out-of-order MJPEG frame"));
+         }
+         Ok(Some(decoded))
+@@ -316,8 +395,18 @@
+     events: PollFlags,
+     deadline: Instant,
+ ) -> Result<V4l2Buffer> {
++    dequeue_with_memory(device, queue, events, deadline, MemoryType::Mmap)
++}
++
++pub(super) fn dequeue_with_memory(
++    device: &File,
++    queue: QueueType,
++    events: PollFlags,
++    deadline: Instant,
++    memory: MemoryType,
++) -> Result<V4l2Buffer> {
+     loop {
+-        match ioctl::dqbuf::<V4l2Buffer>(device, queue, MemoryType::Mmap) {
++        match ioctl::dqbuf::<V4l2Buffer>(device, queue, memory) {
+             Ok(buffer) => return Ok(buffer),
+             Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
+             Err(error) => return Err(video_error(error)),
+diff --git a/engine/src/parallel.rs b/engine/src/parallel.rs
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -10,6 +10,7 @@
+ 
+ use v4l2r::memory::DmaBufHandle;
+ 
++use crate::latest::Latest;
+ use crate::mailbox::Mailbox;
+ use crate::mjpeg_h264_dmabuf::{
+     decoder_plane_sizes, DmaH264Encoder, DmaPlanes, MAX_CONSECUTIVE_FRAME_ERRORS,
+@@ -22,13 +23,21 @@
+ const BUFFERS_PER_CPU_WORKER: usize = 2;
+ 
+ struct CaptureLease {
++    notify: Option<Arc<Mailbox>>,
+     device: Arc<File>,
+     index: u32,
+ }
+ 
+ impl Drop for CaptureLease {
+     fn drop(&mut self) {
+-        let _ = queue_buffer(&self.device, CAPTURE, self.index, &[0, 0, 0]);
++        if let Err(err) = queue_buffer(&self.device, CAPTURE, self.index, &[0, 0, 0]) {
++            if let Some(mailbox) = &self.notify {
++                mailbox.finish(Some(std::io::Error::other(format!(
++                    "VDEC return failed for slot {}: {}",
++                    self.index, err
++                ))));
++            }
++        }
+     }
+ }
+ 
+@@ -83,6 +92,55 @@
+ }
+ 
+ impl Decoder {
++    fn capture(
++        &mut self,
++        camera: &mut crate::direct::Camera,
++        metrics: &Metrics,
++    ) -> Result<Option<Decoded>> {
++        let Self::Hardware {
++            codec,
++            device,
++            planes,
++        } = self
++        else {
++            return Err(error("direct input requires VDEC"));
++        };
++        // The decoder owns one Arc. Each outstanding YUV lease owns one more.
++        // Only this worker can create new leases during the following call.
++        let held = Arc::strong_count(device).saturating_sub(1);
++        let Some((pts, decoded)) = camera.decode(codec, metrics, held)? else {
++            return Ok(None);
++        };
++        Self::wrap(device, planes, pts, decoded)
++    }
++
++    fn wrap(
++        device: &Arc<File>,
++        planes: &[DmaPlanes],
++        pts: i64,
++        decoded: v4l2r::ioctl::V4l2Buffer,
++    ) -> Result<Option<Decoded>> {
++        let index = decoded.index();
++        let lease = CaptureLease {
++            notify: None,
++            device: device.clone(),
++            index,
++        };
++        let dma = planes
++            .get(index as usize)
++            .cloned()
++            .ok_or_else(|| error("invalid VDEC buffer index"))?;
++        let bytes = decoder_plane_sizes(&decoded)?;
++        Ok(Some(Decoded {
++            storage: FrameStorage::Hardware {
++                planes: dma,
++                _lease: lease,
++            },
++            bytes,
++            pts,
++        }))
++    }
++
+     fn decode(&mut self, frame: Jpeg) -> Result<Option<Decoded>> {
+         let pts = frame.pts_ms;
+         match self {
+@@ -94,24 +152,7 @@
+                 let Some(decoded) = codec.decode_frame(&frame.data)? else {
+                     return Ok(None);
+                 };
+-                let index = decoded.index();
+-                let lease = CaptureLease {
+-                    device: device.clone(),
+-                    index,
+-                };
+-                let dma = planes
+-                    .get(index as usize)
+-                    .cloned()
+-                    .ok_or_else(|| error("invalid VDEC buffer index"))?;
+-                let bytes = decoder_plane_sizes(&decoded)?;
+-                Ok(Some(Decoded {
+-                    storage: FrameStorage::Hardware {
+-                        planes: dma,
+-                        _lease: lease,
+-                    },
+-                    bytes,
+-                    pts,
+-                }))
++                Self::wrap(device, planes, pts, decoded)
+             }
+             Self::Software {
+                 yuv,
+@@ -146,6 +187,103 @@
+ }
+ 
+ impl Worker {
++    fn capture(
++        mut camera: crate::direct::Camera,
++        latest: Option<Arc<Latest<Decoded>>>,
++        mut decoder: Decoder,
++        output: Sender<Result<Option<Decoded>>>,
++        mailbox: Arc<Mailbox>,
++        metrics: Arc<Metrics>,
++    ) -> Result<Self> {
++        // No JPEG jobs in this mode. Closing the channel requests shutdown.
++        let (jobs, stop) = sync_channel(1);
++        let thread = Builder::new()
++            .name("uvc-vdec".into())
++            .spawn(move || {
++                camera.cleanup_notice = Some(mailbox.clone());
++                let mut rejected = 0;
++                while !camera.finished() && matches!(stop.try_recv(), Err(TryRecvError::Empty)) {
++                    match camera.stop_requested() {
++                        Ok(true) => break,
++                        Ok(false) => {}
++                        Err(err) => {
++                            mailbox.finish_after_drain(err);
++                            break;
++                        }
++                    }
++                    let mut result = decoder.capture(&mut camera, &metrics);
++                    if camera.stop_on_eof {
++                        if let Ok(Some(frame)) = &mut result {
++                            if let FrameStorage::Hardware { _lease, .. } = &mut frame.storage {
++                                _lease.notify = Some(mailbox.clone());
++                            }
++                        }
++                    }
++                    if matches!(result, Ok(None)) {
++                        rejected += 1;
++                        if rejected >= MAX_CONSECUTIVE_FRAME_ERRORS {
++                            result = Err(error("three consecutive invalid direct frames"));
++                        }
++                    } else {
++                        rejected = 0;
++                    }
++                    if let Some(slot) = &latest {
++                        match result {
++                            Ok(Some(mut frame)) => {
++                                if let FrameStorage::Hardware { _lease, .. } = &mut frame.storage {
++                                    _lease.notify = Some(mailbox.clone());
++                                }
++                                match slot.offer(frame) {
++                                    Ok(Some(old)) => {
++                                        drop(old);
++                                        metrics.ready_drops.fetch_add(1, Ordering::Relaxed);
++                                    }
++                                    Ok(None) => {}
++                                    Err(_) => break,
++                                }
++                                continue;
++                            }
++                            Ok(None) => {
++                                metrics.decode_drops.fetch_add(1, Ordering::Relaxed);
++                                continue;
++                            }
++                            Err(_) => {
++                                // Notify the main loop before closing the input. Otherwise
++                                // encoder EOF can beat the decoder error to the mailbox.
++                                let _ = output.send(result);
++                                mailbox.output_ready();
++                                slot.abort();
++                                break;
++                            }
++                        }
++                    }
++                    let fatal = result.is_err();
++                    if output.send(result).is_err() {
++                        return;
++                    }
++                    mailbox.output_ready();
++                    if fatal {
++                        break;
++                    }
++                }
++                drop(camera);
++                // With direct handoff the encoder owns EOF and drains the last slot.
++                if let Some(slot) = latest {
++                    slot.finish();
++                } else {
++                    mailbox.finish(None);
++                }
++                // VDEC must outlive every encoder lease, including the last one.
++                let _ = stop.recv();
++            })
++            .map_err(|cause| error(cause.to_string()))?;
++        Ok(Self {
++            jobs: Some(jobs),
++            busy: Arc::new(AtomicBool::new(false)),
++            thread: Some(thread),
++        })
++    }
++
+     fn start(
+         mut decoder: Decoder,
+         id: usize,
+@@ -226,29 +364,80 @@
+     }
+ }
+ 
++type Outcome = Result<Option<EncodedFrame>>;
++enum CompletionSender {
++    Normal(Sender<Outcome>),
++    Bounded(SyncSender<Outcome>),
++}
++impl CompletionSender {
++    fn send(
++        &self,
++        result: Outcome,
++    ) -> std::result::Result<(), std::sync::mpsc::SendError<Outcome>> {
++        match self {
++            Self::Normal(tx) => tx.send(result),
++            Self::Bounded(tx) => tx.send(result),
++        }
++    }
++}
++
+ struct EncodeWorker {
++    latest: Option<Arc<Latest<Decoded>>>,
+     jobs: Option<SyncSender<Decoded>>,
+-    completed: Receiver<Result<Option<EncodedFrame>>>,
++    completed: Option<Receiver<Outcome>>,
+     thread: Option<JoinHandle<()>>,
+ }
+ 
+ impl EncodeWorker {
+     fn start(
+         mut encoder: DmaH264Encoder,
++        latest: Option<Arc<Latest<Decoded>>>,
+         mailbox: Arc<Mailbox>,
+         metrics: Arc<Metrics>,
+     ) -> Result<Self> {
+         let (jobs, pending) = sync_channel::<Decoded>(1);
+-        let (output, completed) = channel();
++        let (output, completed) = if latest.is_some() {
++            // A stalled consumer must not grow an unbounded H.264 queue.
++            let (tx, rx) = sync_channel(1);
++            (CompletionSender::Bounded(tx), rx)
++        } else {
++            let (tx, rx) = channel();
++            (CompletionSender::Normal(tx), rx)
++        };
++        let input = latest.clone();
+         let thread = Builder::new()
+             .name("v4l2-h264-encoder".into())
+             .spawn(move || {
+                 let mut want_key = true;
++                let mut last_request = crate::refresh::Gate::default();
+                 let mut failures = 0;
+-                while let Ok(frame) = pending.recv() {
++                let recv = || match &input {
++                    None => pending.recv().ok(),
++                    Some(slot) => slot.take(),
++                };
++                while let Some(frame) = recv() {
++                    if input.is_some() {
++                        metrics.submitted.fetch_add(1, Ordering::Relaxed);
++                    }
+                     let started = Instant::now();
+-                    let mut result =
+-                        encoder.encode_planes(frame.planes(), frame.bytes, frame.pts, want_key);
++                    let refresh = !want_key
++                        && metrics
++                            .refresh
++                            .as_ref()
++                            .is_some_and(|g| g.take(&mut last_request, started));
++                    let mut result = encoder.encode_planes(
++                        match &frame.storage {
++                            FrameStorage::Hardware { _lease, .. } => Some(_lease.index),
++                            FrameStorage::Software(_) => None,
++                        },
++                        frame.planes(),
++                        frame.bytes,
++                        frame.pts,
++                        want_key || refresh,
++                    );
++                    if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
++                        result = Err(error("HCODEC ignored requested keyframe"));
++                    }
+                     match result {
+                         Ok(Some(_)) => {
+                             metrics.encode.record(started.elapsed());
+@@ -272,6 +461,9 @@
+                         // Stream off before the current DMA buffer is returned to its producer.
+                         drop(encoder);
+                         drop(frame);
++                        if let Some(slot) = &input {
++                            slot.abort();
++                        }
+                         let _ = output.send(result);
+                         mailbox.output_ready();
+                         return;
+@@ -282,11 +474,15 @@
+                     }
+                     mailbox.output_ready();
+                 }
++                if input.is_some() {
++                    mailbox.finish(None);
++                }
+             })
+             .map_err(|cause| error(cause.to_string()))?;
+         Ok(Self {
++            latest,
+             jobs: Some(jobs),
+-            completed,
++            completed: Some(completed),
+             thread: Some(thread),
+         })
+     }
+@@ -294,6 +490,11 @@
+ 
+ impl Drop for EncodeWorker {
+     fn drop(&mut self) {
++        if let Some(slot) = &self.latest {
++            slot.abort();
++        }
++        // Disconnect before joining. A bounded sender may be waiting for room.
++        self.completed.take();
+         self.jobs.take();
+         if let Some(thread) = self.thread.take() {
+             let _ = thread.join();
+@@ -307,6 +508,7 @@
+     results: Receiver<Result<Option<Decoded>>>,
+     has_hardware: bool,
+     next_cpu: usize,
++    direct: bool,
+     in_flight: usize,
+     encoding: usize,
+     ready: Option<Decoded>,
+@@ -321,8 +523,10 @@
+         mailbox: Arc<Mailbox>,
+         metrics: Arc<Metrics>,
+     ) -> Result<Self> {
++        let latest = options.latest.then(|| Arc::new(Latest::new()));
++        let shared = crate::shared_input::Layout::probe(options)?;
+         let hardware = decoder
+-            .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size))
++            .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size, shared))
+             .transpose()?;
+         let encoder = DmaH264Encoder::open(
+             hardware.as_ref(),
+@@ -330,8 +534,10 @@
+             options.size,
+             options.fps,
+             options.kbps,
+-            options.fps,
++            options.fps * metrics.refresh.as_ref().map_or(1, |g| g.seconds),
+             options.full_range,
++            options.fixed_imports,
++            options.stop_on_eof.then(|| mailbox.clone()),
+         )?;
+         let (send, results) = channel();
+         let has_hardware = hardware.is_some();
+@@ -341,6 +547,7 @@
+             results,
+             has_hardware,
+             next_cpu: 0,
++            direct: options.camera.is_some(),
+             in_flight: 0,
+             encoding: 0,
+             ready: None,
+@@ -349,18 +556,29 @@
+         };
+         if let Some(codec) = hardware {
+             let device = Arc::new(codec.release_handle()?);
++            let camera = options
++                .camera
++                .as_deref()
++                .map(|path| crate::direct::Camera::open(path, options, &codec, shared))
++                .transpose()?;
+             let worker = Decoder::Hardware {
+                 codec,
+                 device,
+                 planes: encoder.sources.clone(),
+             };
+-            pipeline.workers.push(Worker::start(
+-                worker,
+-                0,
+-                send.clone(),
+-                mailbox.clone(),
+-                metrics.clone(),
+-            )?);
++            let hw = if let Some(camera) = camera {
++                Worker::capture(
++                    camera,
++                    latest.clone(),
++                    worker,
++                    send.clone(),
++                    mailbox.clone(),
++                    metrics.clone(),
++                )?
++            } else {
++                Worker::start(worker, 0, send.clone(), mailbox.clone(), metrics.clone())?
++            };
++            pipeline.workers.push(hw);
+         }
+         if options.cpu_count() != 0 {
+             let heap = open_heap(&options.heap)?;
+@@ -392,7 +610,7 @@
+                 )?);
+             }
+         }
+-        pipeline.encoder = Some(EncodeWorker::start(encoder, mailbox, metrics)?);
++        pipeline.encoder = Some(EncodeWorker::start(encoder, latest, mailbox, metrics)?);
+         Ok(pipeline)
+     }
+ 
+@@ -441,17 +659,26 @@
+         let encoder = self.encoder.as_ref().unwrap();
+         let mut encoded = Vec::new();
+         loop {
+-            match encoder.completed.try_recv() {
++            match encoder.completed.as_ref().unwrap().try_recv() {
+                 Ok(result) => {
+-                    self.encoding -= 1;
++                    if encoder.latest.is_none() {
++                        self.encoding -= 1;
++                    }
+                     encoded.extend(result?);
++                    // Do not move a bounded completion queue into an unbounded batch.
++                    if encoder.latest.is_some() {
++                        break;
++                    }
+                 }
+                 Err(TryRecvError::Empty) => break,
++                Err(TryRecvError::Disconnected) if encoder.latest.is_some() => break,
+                 Err(TryRecvError::Disconnected) => return Err(error("H.264 worker stopped")),
+             }
+         }
+         while let Ok(result) = self.results.try_recv() {
+-            self.in_flight -= 1;
++            if !self.direct {
++                self.in_flight -= 1;
++            }
+             let Some(frame) = result? else {
+                 self.metrics.decode_drops.fetch_add(1, Ordering::Relaxed);
+                 continue;
+@@ -536,6 +763,7 @@
+             results,
+             has_hardware: true,
+             next_cpu: 0,
++            direct: false,
+             in_flight: 1,
+             encoding: 0,
+             ready: None,
+@@ -575,6 +803,7 @@
+             results,
+             has_hardware: true,
+             next_cpu: 0,
++            direct: false,
+             in_flight: 0,
+             encoding: 0,
+             ready: None,
+diff --git a/engine/src/refresh.rs b/engine/src/refresh.rs
+new file mode 100644
+--- /dev/null
++++ b/engine/src/refresh.rs
+@@ -0,0 +1,73 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++//! Explicit, short direct-camera sessions only. Keep recovery IDRs independent
++//! from the rate limiter for optional receiver requests.
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
++use std::time::{Duration, Instant};
++
++pub(crate) struct Refresh {
++    pub seconds: u32,
++    pending: AtomicBool,
++    pub requested: AtomicU64,
++    pub forced: AtomicU64,
++}
++
++// One extra early refresh after the first request of a short session.
++// The first optional request usually provides the viewer's join frame.
++#[derive(Default)]
++pub(crate) struct Gate {
++    last: Option<Instant>,
++    count: u64,
++}
++
++impl Refresh {
++    pub fn new(seconds: u32) -> Self {
++        Self {
++            seconds,
++            pending: AtomicBool::new(false),
++            requested: AtomicU64::new(0),
++            forced: AtomicU64::new(0),
++        }
++    }
++
++    pub fn request(&self) {
++        self.requested.fetch_add(1, Relaxed);
++        self.pending.store(true, Relaxed);
++    }
++
++    // A single encoder owns last. Preserve one pending request during cooldown.
++    pub fn take(&self, gate: &mut Gate, now: Instant) -> bool {
++        let minimum = if gate.count == 1 { 120 } else { 500 };
++        if gate
++            .last
++            .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(minimum))
++            || !self.pending.swap(false, Relaxed)
++        {
++            return false;
++        }
++        gate.last = Some(now);
++        gate.count += 1;
++        self.forced.fetch_add(1, Relaxed);
++        true
++    }
++}
++
++#[test]
++fn requests_coalesce_and_survive_cooldown() {
++    let r = Refresh::new(2);
++    let mut last = Gate::default();
++    let t = Instant::now();
++    assert!(!r.take(&mut last, t));
++    for _ in 0..100 {
++        r.request();
++    }
++    assert!(r.take(&mut last, t));
++    assert!(!r.take(&mut last, t + Duration::from_millis(119)));
++    r.request();
++    assert!(!r.take(&mut last, t + Duration::from_millis(119)));
++    assert!(r.take(&mut last, t + Duration::from_millis(120)));
++    r.request();
++    assert!(!r.take(&mut last, t + Duration::from_millis(619)));
++    assert!(r.take(&mut last, t + Duration::from_millis(620)));
++    assert!(!r.take(&mut last, t + Duration::from_secs(2)));
++    assert_eq!(r.forced.load(Relaxed), 3);
++}
+diff --git a/engine/src/shared_input.rs b/engine/src/shared_input.rs
+new file mode 100644
+--- /dev/null
++++ b/engine/src/shared_input.rs
+@@ -0,0 +1,247 @@
++//! Experimental shared compressed buffers. Only the decoder allocates storage.
++//! VDEC OUTPUT index i and UVC CAPTURE index i refer to the same DMA-BUF.
++use std::{fs::File, os::fd::AsRawFd};
++use v4l2r::{
++    bindings::{v4l2_create_buffers, v4l2_format},
++    ioctl::{
++        self, ExpbufFlags, QBufPlane, QBuffer, QueryBuffer, V4l2Buffer, V4l2PlanesWithBacking,
++    },
++    memory::{DmaBufHandle, MemoryType},
++    Format, QueueType,
++};
++
++use crate::{mjpeg_v4l2::INPUT, AppError, Options, Result};
++
++const MIB: u32 = 1 << 20;
++const UVC: QueueType = QueueType::VideoCapture;
++const READ: u64 = 1;
++const END: u64 = 4;
++
++fn err(e: impl std::fmt::Display) -> AppError {
++    AppError::VideoError(format!("shared MJPEG: {e}"))
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(super) struct Layout {
++    pub count: u32,
++    pub bytes: u32,
++    pub uvc_bytes: u32,
++}
++
++impl Layout {
++    fn plan(size: u32, fps: u32) -> Result<Self> {
++        if size == 0 || size > 4 * MIB || !matches!(fps, 30 | 60) {
++            return Err(err("unsupported capture size or rate"));
++        }
++        Ok(Self {
++            count: if fps == 60 { 3 } else { 2 },
++            bytes: size.max(MIB),
++            uvc_bytes: size,
++        })
++    }
++
++    pub fn probe(options: &Options) -> Result<Option<Self>> {
++        if !options.shared_input {
++            return Ok(None);
++        }
++        let path = options
++            .camera
++            .as_deref()
++            .ok_or_else(|| err("missing UVC"))?;
++        if !path.to_string_lossy().starts_with("fd:")
++            || options.cpu_count() != 0
++            || (options.size.width, options.size.height) != (1920, 1080)
++        {
++            return Err(err("requires inherited 1080p hardware input"));
++        }
++        let file = crate::linux::open_device(path, true).map_err(err)?;
++        let fmt = ioctl::g_fmt::<Format>(&file, UVC).map_err(err)?;
++        if fmt.plane_fmt.len() != 1
++            || fmt.pixelformat != b"MJPG".into()
++            || (fmt.width, fmt.height) != (1920, 1080)
++        {
++            return Err(err("unexpected camera format"));
++        }
++        Self::plan(fmt.plane_fmt[0].sizeimage, options.fps).map(Some)
++    }
++
++    pub fn allocate(self, device: &File, mut fmt: Format) -> Result<()> {
++        // Do not raise S_FMT sizeimage. This would switch the N1 decoder's
++        // 2 MiB parser FIFO to 16 MiB. CREATE_BUFS only sizes the backing.
++        if fmt.plane_fmt[0].sizeimage != MIB {
++            return Err(err("expected the N1 1 MiB MJPEG format"));
++        }
++        let original = fmt.clone();
++        fmt.plane_fmt[0].sizeimage = self.bytes;
++        let request = v4l2_format::try_from((INPUT, &fmt)).map_err(err)?;
++        let created: v4l2_create_buffers =
++            ioctl::create_bufs(device, self.count, MemoryType::Mmap, request).map_err(err)?;
++        if created.index != 0
++            || created.count != self.count
++            || ioctl::g_fmt::<Format>(device, INPUT).map_err(err)? != original
++        {
++            return Err(err("incomplete allocation or changed decoder format"));
++        }
++        Ok(())
++    }
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++enum Owner {
++    App,
++    Camera,
++    Decoder,
++}
++
++#[derive(Debug)]
++struct Owners(Vec<Owner>);
++impl Owners {
++    fn new(n: u32) -> Self {
++        Self(vec![Owner::App; n as usize])
++    }
++    fn change(&mut self, i: u32, from: Owner, to: Owner) -> Result<()> {
++        let live = self
++            .0
++            .get_mut(i as usize)
++            .ok_or_else(|| err("unknown buffer"))?;
++        if *live != from {
++            return Err(err("buffer already belongs to the other queue"));
++        }
++        *live = to;
++        Ok(())
++    }
++}
++
++struct Slot {
++    dma: DmaBufHandle<File>,
++    mapping: ioctl::PlaneMapping,
++}
++
++pub(super) struct Pool {
++    slots: Vec<Slot>,
++    owners: Owners,
++}
++
++impl Pool {
++    pub fn export(device: &File, layout: Layout) -> Result<Self> {
++        let mut slots = Vec::new();
++        for i in 0..layout.count as usize {
++            let buf = ioctl::querybuf::<QueryBuffer>(device, INPUT, i).map_err(err)?;
++            if buf.planes.len() != 1 || !(layout.bytes..=4 * MIB).contains(&buf.planes[0].length) {
++                return Err(err("bad decoder allocation"));
++            }
++            let file = ioctl::expbuf::<File>(
++                device,
++                INPUT,
++                i,
++                0,
++                ExpbufFlags::CLOEXEC | ExpbufFlags::RDWR,
++            )
++            .map_err(err)?;
++            let len = file.metadata().map_err(err)?.len();
++            if len < buf.planes[0].length as u64 || len > u64::from(4 * MIB) {
++                return Err(err("bad export length"));
++            }
++            let dma = DmaBufHandle::from(file);
++            let mapping = dma.map().map_err(err)?;
++            slots.push(Slot { dma, mapping });
++        }
++        Ok(Self {
++            slots,
++            owners: Owners::new(layout.count),
++        })
++    }
++
++    pub fn bytes(&self) -> usize {
++        self.slots.iter().map(|s| s.mapping.size()).sum()
++    }
++
++    pub fn queue(&mut self, camera: &File, index: u32) -> Result<()> {
++        self.owners.change(index, Owner::App, Owner::Camera)?;
++        let slot = &self.slots[index as usize];
++        let mut buf = QBuffer::<DmaBufHandle<File>>::new(UVC, index);
++        let plane = QBufPlane::new_from_handle(&slot.dma, 0);
++        if plane.0.length as usize != slot.mapping.size() {
++            return Err(err("export length changed"));
++        }
++        buf.planes.push(plane);
++        // A failed queue operation is fatal. Never try the other queue.
++        ioctl::qbuf::<_, ()>(camera, buf).map_err(err)
++    }
++
++    pub fn receive(&mut self, buf: &V4l2Buffer, len: usize) -> Result<()> {
++        let i = buf.index();
++        self.owners.change(i, Owner::Camera, Owner::App)?;
++        let slot = &self.slots[i as usize];
++        let V4l2PlanesWithBacking::DmaBuf(mut planes) = buf.planes_with_backing_iter() else {
++            return Err(err("camera did not return a DMA-BUF"));
++        };
++        let plane = planes.next().ok_or_else(|| err("missing UVC plane"))?;
++        if plane.fd() != slot.dma.0.as_raw_fd() || len > slot.mapping.size() {
++            return Err(err("camera returned the wrong backing"));
++        }
++        Ok(())
++    }
++
++    pub fn jpeg_ok(&self, i: u32, len: usize) -> Result<bool> {
++        if self.owners.0.get(i as usize) != Some(&Owner::App) {
++            return Err(err("slot not readable"));
++        }
++        let slot = &self.slots[i as usize];
++        if len > slot.mapping.size() {
++            return Err(err("JPEG too large"));
++        }
++        crate::software::sync(&slot.dma.0, READ)?;
++        let valid = {
++            let jpeg = &slot.mapping[..len];
++            crate::direct::baseline422(jpeg)
++        };
++        crate::software::sync(&slot.dma.0, READ | END)?;
++        Ok(valid)
++    }
++
++    pub fn submit(&mut self, i: u32) -> Result<()> {
++        self.owners.change(i, Owner::App, Owner::Decoder)
++    }
++    pub fn release(&mut self, i: u32) -> Result<()> {
++        self.owners.change(i, Owner::Decoder, Owner::App)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn limit_reserved_memory() {
++        for (fps, count) in [(30, 2), (60, 3)] {
++            for size in [1, MIB, MIB + 1, 4 * MIB] {
++                let plan = Layout::plan(size, fps).unwrap();
++                assert_eq!(plan.count, count);
++                assert_eq!(plan.bytes, size.max(MIB));
++                assert_eq!(plan.uvc_bytes, size);
++            }
++            assert!(Layout::plan(0, fps).is_err());
++            assert!(Layout::plan(4 * MIB + 1, fps).is_err());
++        }
++        assert!(Layout::plan(MIB, 59).is_err());
++    }
++
++    #[test]
++    fn never_requeue_before_parser_completion() {
++        use Owner::*;
++        let mut slots = Owners::new(3);
++        for i in 0..3 {
++            slots.change(i, App, Camera).unwrap();
++        }
++        slots.change(2, Camera, App).unwrap();
++        slots.change(2, App, Decoder).unwrap();
++        assert!(slots.change(2, App, Camera).is_err());
++        assert!(slots.change(2, Camera, App).is_err());
++        assert!(slots.change(0, Decoder, App).is_err());
++        assert!(slots.change(3, Decoder, App).is_err());
++        slots.change(2, Decoder, App).unwrap();
++        assert!(slots.change(2, Decoder, App).is_err());
++        slots.change(2, App, Camera).unwrap();
++        assert_eq!(slots.0, vec![Camera; 3]);
++    }
++}
+diff --git a/engine/src/software.rs b/engine/src/software.rs
+--- a/engine/src/software.rs
++++ b/engine/src/software.rs
+@@ -190,7 +190,7 @@
+     crate::linux::open_device(path, false).map_err(error)
+ }
+ 
+-fn sync(file: &File, flags: u64) -> Result<()> {
++pub(super) fn sync(file: &File, flags: u64) -> Result<()> {
+     loop {
+         // Only the worker that owns this buffer can enter its CPU access interval.
+         match unsafe { dma_sync(file.as_raw_fd(), &flags) } {
+diff --git a/engine/src/webrtc_output.rs b/engine/src/webrtc_output.rs
+--- a/engine/src/webrtc_output.rs
++++ b/engine/src/webrtc_output.rs
+@@ -28,7 +28,10 @@
+ use webrtc::track::track_local::TrackLocalWriter;
+ 
+ use crate::h264_color::next_start_code;
++use crate::refresh::Refresh;
+ use crate::EncodedFrame;
++use std::sync::atomic::AtomicBool;
++use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
+ 
+ const MAX_SIGNAL: u64 = 65536;
+ const RTP_PAYLOAD: usize = 1150;
+@@ -41,6 +44,7 @@
+     config: watch::Sender<Option<VideoConfig>>,
+     skipped: Arc<AtomicU64>,
+     wait_for_key: bool,
++    refresh: Option<Arc<Refresh>>,
+ }
+ 
+ #[derive(Clone, PartialEq, Eq)]
+@@ -79,6 +83,11 @@
+ 
+ impl Transport {
+     pub(crate) fn bind(path: &Path) -> io::Result<Self> {
++        Self::with_refresh(path, None)
++    }
++
++    pub(crate) fn with_refresh(path: &Path, refresh: Option<Arc<Refresh>>) -> io::Result<Self> {
++        let receiver_refresh = refresh.clone();
+         let socket = std::os::unix::net::UnixListener::bind(path)?;
+         socket.set_nonblocking(true)?;
+         let runtime = tokio::runtime::Builder::new_current_thread()
+@@ -93,7 +102,16 @@
+             .spawn(move || {
+                 runtime.block_on(async move {
+                     match UnixListener::from_std(socket) {
+-                        Ok(listener) => run(listener, config_rx, encoded, receiver_skipped).await,
++                        Ok(listener) => {
++                            run(
++                                listener,
++                                config_rx,
++                                encoded,
++                                receiver_skipped,
++                                receiver_refresh,
++                            )
++                            .await
++                        }
+                         Err(error) => eprintln!("WebRTC socket failed: {error}"),
+                     }
+                 });
+@@ -103,6 +121,7 @@
+             config,
+             skipped,
+             wait_for_key: true,
++            refresh,
+         })
+     }
+ 
+@@ -125,12 +144,23 @@
+         }
+         self.wait_for_key = self.frames.try_send(frame).is_err();
+         if self.wait_for_key {
++            if let Some(g) = &self.refresh {
++                g.request();
++            }
+             self.skipped.fetch_add(1, Relaxed);
+         }
+     }
+ }
+ 
++fn accepts_pli(packet: &dyn webrtc::rtcp::packet::Packet, ssrc: u32) -> bool {
++    packet
++        .as_any()
++        .downcast_ref::<PictureLossIndication>()
++        .is_some_and(|p| p.media_ssrc == ssrc)
++}
++
+ struct Viewer {
++    pli: Arc<AtomicBool>,
+     connection: RTCPeerConnection,
+     track: Arc<TrackLocalStaticRTP>,
+ }
+@@ -138,6 +168,7 @@
+ async fn create_viewer(
+     config: VideoConfig,
+     offer: RTCSessionDescription,
++    feedback: bool,
+ ) -> TransportResult<(Viewer, RTCSessionDescription)> {
+     let capability = config.rtp_capability();
+     let mut media = MediaEngine::default();
+@@ -163,9 +194,29 @@
+         "h264".into(),
+         "n1".into(),
+     ));
++    let pli = Arc::new(AtomicBool::new(false));
+     let result = async {
+         let sender = connection.add_track(track.clone()).await?;
+-        tokio::spawn(async move { while sender.read_rtcp().await.is_ok() {} });
++        let notice = pli.clone();
++        tokio::spawn(async move {
++            while let Ok((packets, _)) = sender.read_rtcp().await {
++                if feedback
++                    && packets
++                        .iter()
++                        .any(|p| p.as_any().is::<PictureLossIndication>())
++                {
++                    let params = sender.get_parameters().await;
++                    if params
++                        .encodings
++                        .iter()
++                        .any(|e| packets.iter().any(|p| accepts_pli(p.as_ref(), e.ssrc)))
++                    {
++                        // Viewer-local flag. A superseded peer cannot refresh its successor.
++                        notice.store(true, Relaxed);
++                    }
++                }
++            }
++        });
+         connection.set_remote_description(offer).await?;
+         let answer = connection.create_answer(None).await?;
+         let mut gathering = connection.gathering_complete_promise().await;
+@@ -186,7 +237,14 @@
+     }
+     .await;
+     match result {
+-        Ok(local) => Ok((Viewer { connection, track }, local)),
++        Ok(local) => Ok((
++            Viewer {
++                connection,
++                track,
++                pli,
++            },
++            local,
++        )),
+         Err(error) => {
+             let _ = connection.close().await;
+             Err(error)
+@@ -198,6 +256,7 @@
+     mut socket: UnixStream,
+     mut config: watch::Receiver<Option<VideoConfig>>,
+     viewer: Arc<Mutex<Option<Arc<Viewer>>>>,
++    feedback: bool,
+ ) -> TransportResult<()> {
+     let mut request = Vec::new();
+     timeout(
+@@ -217,7 +276,7 @@
+         .and_then(Result::ok)
+         .and_then(|value| value.clone());
+     let reply = if let Some(settings) = settings {
+-        match create_viewer(settings, offer).await {
++        match create_viewer(settings, offer, feedback).await {
+             Ok((candidate, answer)) => {
+                 let previous = viewer.lock().await.replace(Arc::new(candidate));
+                 if let Some(previous) = previous {
+@@ -241,10 +300,27 @@
+     bytes: u64,
+     packets: u64,
+     payload_us: u64,
++    #[cfg(feature = "rtp-stream")]
++    fragment_time: Duration,
+     completed: u64,
+ }
+ 
++impl Counters {
++    fn total_payload_us(&self) -> u64 {
++        #[cfg(feature = "rtp-stream")]
++        return self.payload_us + self.fragment_time.as_micros() as u64;
++        #[cfg(not(feature = "rtp-stream"))]
++        self.payload_us
++    }
++}
++
++#[cfg(feature = "rtp-stream")]
++#[path = "fragments.rs"]
++mod fragments;
++
+ struct Packetizer {
++    #[cfg(feature = "rtp-stream")]
++    stream_ready: bool,
+     payloader: H264Payloader,
+     sequence: u16,
+     origin: u32,
+@@ -253,6 +329,8 @@
+ impl Packetizer {
+     fn new() -> Self {
+         Self {
++            #[cfg(feature = "rtp-stream")]
++            stream_ready: true,
+             payloader: H264Payloader::default(),
+             sequence: rand::random(),
+             origin: rand::random(),
+@@ -335,6 +413,41 @@
+             next[0].header.sequence_number,
+             first.last().unwrap().header.sequence_number.wrapping_add(1)
+         );
++    }
++
++    #[test]
++    fn feedback_only_for_our_media_stream() {
++        let pli = PictureLossIndication {
++            sender_ssrc: 42,
++            media_ssrc: 9,
++        };
++        assert!(accepts_pli(&pli, 9));
++        assert!(!accepts_pli(&pli, 42));
++    }
++
++    #[test]
++    fn backpressure_requests_a_fresh_key_and_suppresses_dependents() {
++        let (frames, mut rx) = mpsc::channel(1);
++        let (config, _) = watch::channel(None);
++        let g = Arc::new(Refresh::new(2));
++        let mut t = Transport {
++            frames,
++            config,
++            skipped: Arc::new(AtomicU64::new(0)),
++            wait_for_key: true,
++            refresh: Some(g.clone()),
++        };
++        t.push(frame(0));
++        t.push(frame(1));
++        assert_eq!(rx.try_recv().unwrap().pts, 0);
++        let mut dependent = frame(2);
++        dependent.key = 0;
++        t.push(dependent);
++        assert!(rx.try_recv().is_err());
++        assert_eq!(g.requested.load(Relaxed), 1);
++        assert_eq!(t.skipped.load(Relaxed), 2);
++        t.push(frame(3));
++        assert_eq!(rx.try_recv().unwrap().pts, 3);
+     }
+ 
+     #[tokio::test]
+@@ -428,12 +541,16 @@
+     config: watch::Receiver<Option<VideoConfig>>,
+     mut frames: mpsc::Receiver<EncodedFrame>,
+     skipped: Arc<AtomicU64>,
++    refresh: Option<Arc<Refresh>>,
+ ) {
++    let feedback = refresh.is_some();
+     let viewer = Arc::new(Mutex::new(None::<Arc<Viewer>>));
+     let signal_viewer = viewer.clone();
+     let signaling = tokio::spawn(async move {
+         while let Ok((socket, _)) = listener.accept().await {
+-            if let Err(error) = signal(socket, config.clone(), signal_viewer.clone()).await {
++            if let Err(error) =
++                signal(socket, config.clone(), signal_viewer.clone(), feedback).await
++            {
+                 eprintln!("WebRTC signaling failed: {error}");
+             }
+         }
+@@ -441,6 +558,7 @@
+     let mut packetizer = Packetizer::new();
+     let mut active_viewer: Option<Arc<Viewer>> = None;
+     let mut await_idr = true;
++    let mut asked = false;
+     let mut counters = Counters::default();
+     let started = Instant::now();
+     let mut report = tokio::time::interval(Duration::from_secs(1));
+@@ -452,28 +570,66 @@
+                 let Some(current) = current else { continue };
+                 if current.connection.connection_state() != RTCPeerConnectionState::Connected {
+                     await_idr = true;
++                    asked = false;
+                     continue;
+                 }
+                 if !active_viewer.as_ref().is_some_and(|old| Arc::ptr_eq(old, &current)) {
+                     active_viewer = Some(current.clone());
+                     packetizer = Packetizer::new();
+                     await_idr = true;
++                    asked = false;
++                }
++                if let Some(g) = &refresh {
++                    let lost = current.pli.swap(false, Relaxed);
++                    if frame.key == 0 && (lost || (await_idr && !asked)) {
++                        g.request();
++                        asked = true;
++                    }
+                 }
+                 if await_idr && frame.key == 0 {
+                     continue;
+                 }
+                 let time = Instant::now();
+-                let Ok(packets) = packetizer.packets(&frame) else { continue };
++                #[cfg(feature = "rtp-stream")]
++                let prepared = packetizer.prepare(&frame);
++                #[cfg(not(feature = "rtp-stream"))]
++                let prepared = packetizer.packets(&frame);
++                let Ok(packets) = prepared else {
++                    if let Some(g) = &refresh {
++                        await_idr = true;
++                        asked = true;
++                        g.request();
++                    }
++                    continue;
++                };
+                 if packets.is_empty() {
++                    if let Some(g) = &refresh {
++                        await_idr = true;
++                        asked = true;
++                        g.request();
++                    }
+                     continue;
+                 }
+                 counters.payload_us += time.elapsed().as_micros() as u64;
+                 counters.frames += 1;
+                 await_idr = false;
++                asked = false;
++                #[cfg(feature = "rtp-stream")]
++                let packets = {
++                    let mut batch = packets;
++                    let elapsed = &mut counters.fragment_time;
++                    std::iter::from_fn(move || {
++                        let start = Instant::now();
++                        let result = batch.next();
++                        *elapsed += start.elapsed();
++                        result
++                    })
++                };
+                 for packet in packets {
+                     let sent = current.track.write_rtp(&packet).await;
+                     if !matches!(sent, Ok(n) if n > 0) {
+                         await_idr = true;
++                        if let Some(g) = &refresh { g.request(); asked = true; }
+                         break;
+                     }
+                     counters.packets += 1;
+@@ -488,7 +644,7 @@
+                     "rtp_sent_frames": counters.completed,
+                     "rtp_bytes": counters.bytes,
+                     "rtp_packets": counters.packets,
+-                    "rtp_payload_us": counters.payload_us,
++                    "rtp_payload_us": counters.total_payload_us(),
+                     "rtp_queue_drops": skipped.load(Relaxed),
+                 }));
+             }
+diff --git a/hardware.py b/hardware.py
+--- a/hardware.py
++++ b/hardware.py
+@@ -15,7 +15,8 @@
+ DEC, ENC = RELEASE / "meson-vdec.ko", RELEASE / "amvenc_avc.ko"
+ PARAMS = RELEASE / "encoder.parameters"
+ D, E, H = "/dev/video0", "/dev/video3", "/dev/dma_heap/linux,cma"
+-NODES = {b"H": (D, E), b"S": (E, H), b"M": (D, E, H)}
++UVC = "/dev/video1"
++NODES = {b"D": (D, E), b"U": (D, E), b"H": (D, E), b"S": (E, H), b"M": (D, E, H)}
+ HASHES = {
+     DEC: "736a83bf918f053efdfafe58e86b4798093f7314a4e9013486bf3af2bb54b4c2",
+     ENC: "f7bfb85aec40bb744b5c74101a4dc541f1605fa2baa4dec1f048edef522b442c",
+@@ -75,12 +76,55 @@
+     raise RuntimeError("codec still busy")
+ 
+ 
++def reserve_camera(shared=False):
++    # Fixed aarch64 Linux UAPI. No VIDIOC_S_FMT, S_PARM or STREAMON here.
++    check = subprocess.run(["fuser", UVC, "/dev/video2"], capture_output=True, timeout=3)
++    require(check.returncode == 1 and not check.stderr and not check.stdout, "camera busy or unknown")
++    fd = os.open(UVC, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
++    try:
++        # Pin the verified node and get exclusive buffer ownership on this open
++        # file description. Engine REQBUFS on the same fd replaces unmapped slots.
++        sysfs = Path("/sys/class/video4linux/video1")
++        device = os.fstat(fd).st_rdev
++        require((sysfs / "dev").read_text().strip() == f"{os.major(device)}:{os.minor(device)}"
++                and (sysfs / "device/driver").resolve(strict=True).name == "uvcvideo", "unexpected camera")
++        fmt = bytearray(208)
++        struct.pack_into("I", fmt, 0, 1)
++        fcntl.ioctl(fd, 0xc0d05604, fmt)  # VIDIOC_G_FMT
++        require(struct.unpack_from("II4s", fmt, 8) == (1920, 1080, b"MJPG"), "requires 1080p MJPEG")
++        parm = bytearray(204)
++        struct.pack_into("I", parm, 0, 1)
++        fcntl.ioctl(fd, 0xc0cc5615, parm)  # VIDIOC_G_PARM
++        num, den = struct.unpack_from("II", parm, 12)
++        require(num > 0 and den == 30 * num, "requires 30 fps")
++        if shared:
++            size = struct.unpack_from("I", fmt, 28)[0]
++            require(0 < size <= 4 << 20, "unsupported MJPEG size")
++        # Reserve in the same memory mode the engine will use. Do not switch
++        # ownership or release the queue between this check and FD transfer.
++        request = bytearray(struct.pack("5I", 2, 1, 4 if shared else 1, 0, 0))
++        fcntl.ioctl(fd, 0xc0145608, request)  # VIDIOC_REQBUFS, VIDEO_CAPTURE, MMAP
++        count, kind, memory = struct.unpack_from("III", request)
++        require(kind == 1 and memory == (4 if shared else 1), "wrong camera queue")
++        require(count == 2 if shared else 2 <= count <= 4, "unexpected camera buffers")
++        return fd
++    except BaseException:
++        os.close(fd)
++        raise
++
++
+ def lease(peer, mode):
+     original = preflight()
+     params = PARAMS.read_text().split()
+     decoder = encoder = removed = False
+     handles = []
+     try:
++        if mode in (b"U", b"D"):
++            try:
++                handles.append(reserve_camera(shared=mode == b"D"))
++            except (OSError, RuntimeError, subprocess.TimeoutExpired):
++                peer.sendall(b"B")
++                return
+         command("rmmod", "meson_vdec")
+         removed = True
+         command("insmod", DEC, "mjpeg_test_422=1")
+diff --git a/mjpeg_source.py b/mjpeg_source.py
+--- a/mjpeg_source.py
++++ b/mjpeg_source.py
+@@ -26,7 +26,7 @@
+     pass
+ 
+ 
+-def capture_source_info(port, session):
++def capture_source_info(port, session, *, direct=False):
+     """Whitelist metadata only. Never proxy arbitrary URLs, headers or media."""
+     if not SESSION.fullmatch(session):
+         raise SourceAuthError("请先登录 OneKVM。")
+@@ -68,8 +68,10 @@
+     stream = get("/api/stream/mode")
+     mode = stream.get("mode")
+     device = config.get("device")
++    if direct and device != "/dev/video1":
++        raise SourceError("OneKVM 所选设备与直采设备不一致。")
+     signal = {}
+-    if isinstance(device, str) and re.fullmatch(r"/dev/video[0-9]{1,5}", device):
++    if not direct and isinstance(device, str) and re.fullmatch(r"/dev/video[0-9]{1,5}", device):
+         try:
+             signal = get("/api/video/input-status?" + urlencode({"device": device}))
+         except SourceAuthError:
+diff --git a/monitor.py b/monitor.py
+--- a/monitor.py
++++ b/monitor.py
+@@ -1,5 +1,6 @@
+ """Sample N1 resource usage and calculate rates from cumulative engine counters."""
+ 
++import os
+ from pathlib import Path
+ 
+ 
+@@ -79,3 +80,32 @@
+         "rtp_mbps": delta("rtp_bytes") * 8 / seconds / 1_000_000,
+         "transport_drops_per_second": delta("rtp_queue_drops") / seconds,
+     }
++
++def process_sample(pid, now, proc=Path("/proc")):
++    """Process CPU ticks and proportional memory of the engine, including RTC."""
++    try:
++        root = proc / str(pid)
++        values = (root / "stat").read_text().rsplit(")", 1)[1].split()
++        seconds = (int(values[11]) + int(values[12])) / os.sysconf("SC_CLK_TCK")
++        identity = (pid, int(values[19]))
++    except (OSError, IndexError, ValueError, AttributeError):
++        return None
++    pss = None
++    try:
++        for line in (root / "smaps_rollup").read_text().splitlines():
++            if line.startswith("Pss:"):
++                pss = int(line.split()[1]) * 1024
++                break
++    except (OSError, ValueError, IndexError):
++        pass
++    return identity, now, seconds, pss
++
++
++def process_rates(previous, current):
++    if not current:
++        return {}
++    identity, now, seconds, pss = current
++    result = {"pss_bytes": pss}
++    if previous and previous[0] == identity and now > previous[1] and seconds >= previous[2]:
++        result["cpu_percent"] = 100 * (seconds - previous[2]) / (now - previous[1])
++    return result
+diff --git a/test_direct.py b/test_direct.py
+new file mode 100644
+--- /dev/null
++++ b/test_direct.py
+@@ -0,0 +1,368 @@
++"""Offline control-plane and descriptor tests. No UVC or kernel module operations."""
++from http.client import HTTPConnection
++import json
++import os
++from pathlib import Path
++import socket
++import struct
++import subprocess
++import sys
++import tempfile
++import threading
++from time import monotonic, sleep
++from types import SimpleNamespace
++import unittest
++from unittest.mock import Mock, patch
++
++import control
++from monitor import process_sample, process_rates
++from mjpeg_source import SourceAuthError, SourceError, capture_source_info
++
++
++def engine(seconds=0, fixed=0):
++    return control.EngineRun(SimpleNamespace(
++        enable_engine=True, on_demand=True, direct_uvc=True, width=1920, height=1080,
++        fps=60, workers=2, one_kvm_port=1, decoder="d", encoder="e", heap="h",
++        engine="dummy", kbps=3000, shared_trial_seconds=seconds, fixed_import_seconds=fixed))
++
++
++class GateTests(unittest.TestCase):
++    def test_opt_in_requires_all_three_flags(self):
++        for name in ("enable_engine", "on_demand", "direct_uvc"):
++            args = engine().args
++            setattr(args, name, False)
++            e = control.EngineRun(args)
++            self.assertFalse(e.status()["direct_enabled"])
++            self.assertFalse(e.status()["direct_active"])
++            self.assertEqual(e.start("hardware", "owner", True)[0], 409)
++
++    def test_no_metadata_probe_when_another_request_is_running(self):
++        e = engine()
++        e.session = "owner"
++        e.direct = True
++        with patch("control.capture_source_info") as auth:
++            self.assertEqual(e.start("software", "other")[0], 409)
++            auth.assert_not_called()
++
++    def test_wrong_route_and_missing_auth(self):
++        e = engine()
++        with patch("control.capture_source_info", side_effect=SourceAuthError("denied")) as auth:
++            for mode in ("software", "hybrid"):
++                self.assertEqual(e.start(mode, "owner", True)[0], 409)
++            auth.assert_not_called()
++            self.assertEqual(e.start("hardware", "owner", True)[0], 401)
++            e.direct_enabled = False
++            self.assertEqual(e.start("hardware", "owner", True)[0], 409)
++            self.assertIsNone(e.session)
++
++    def test_trial_gate(self):
++        with patch("control.capture_source_info") as source:
++            self.assertEqual(engine().start("hardware", "x", True, True)[0], 409)
++            for seconds in (4, 91, -1, 6.5):
++                with self.assertRaises(ValueError):
++                    engine(seconds)
++            for mode, direct in (("hardware", False), ("software", True), ("hybrid", True)):
++                self.assertEqual(engine(90).start(mode, "x", direct, True)[0], 409)
++            source.assert_not_called()
++
++    def test_fixed_import_policy(self):
++        self.assertEqual(engine().status()["fixed_import_seconds"], 0)
++        for bad in (-1, 4, 91, 5.5):
++            with self.assertRaises(ValueError):
++                engine(fixed=bad)
++        args = engine(fixed=5).args
++        args.direct_uvc = False
++        with self.assertRaises(ValueError):
++            control.EngineRun(args)
++        e = engine(fixed=5)
++        e.process = Mock()
++        e.process.poll.return_value = None
++        e._expire_trial(e.process)
++        e.process.stdin.close.assert_not_called()
++        e.direct = True
++        e._expire_trial(e.process)
++        e.process.stdin.close.assert_called_once_with()
++
++    def test_import_metrics(self):
++        e = engine()
++        e.direct = True
++        data = dict(hcodec_indices=4, binds=4, changes=0, reuses=26, qbuf_ns=5000000)
++        e._read_statistics(map(json.dumps, [data, dict(data, binds=5), dict(data, qbuf_ns=-1),
++                                             dict(data, changes=True), dict(data, hcodec_indices=3)]))
++        self.assertEqual(e.status()["hcodec_imports"], data)
++
++    def test_timer_cannot_stop_next_run(self):
++        e = engine(5)
++        e.direct = e.shared = True
++        child = Mock()
++        child.poll.return_value = None
++        e.process = child
++        e._expire_trial(Mock())
++        self.assertFalse(e.stop_requested)
++        child.stdin.close.assert_not_called()
++        e._expire_trial(child)
++        self.assertTrue(e.stop_requested)
++        child.stdin.close.assert_called_once_with()
++
++    def test_http_gate(self):
++        with control.ControlServer(("127.0.0.1", 0), control.Handler) as server:
++            server.origin = f"http://127.0.0.1:{server.server_port}"
++            server.engine = engine()
++            t = threading.Thread(target=server.serve_forever, daemon=True)
++            t.start()
++            def send(flag, origin=server.origin, cookie="one_kvm_session=demo", shared=False):
++                conn = HTTPConnection("127.0.0.1", server.server_port, timeout=2)
++                try:
++                    conn.request("POST", "/api/start", json.dumps(dict(mode="hardware", direct=flag, shared=shared)),
++                                 headers={"Content-Type": "application/json", "Origin": origin, "Cookie": cookie})
++                    return conn.getresponse().status
++                finally:
++                    conn.close()
++            try:
++                with patch.object(server.engine, "start", return_value=(202, "test")) as launch:
++                    self.assertEqual(send(True, "https://other.invalid"), 403)
++                    self.assertEqual(send(True, cookie=""), 401)
++                    self.assertEqual(send(1), 400)
++                    self.assertEqual(send("true"), 400)
++                    self.assertEqual(send(True, shared=1), 400)
++                    launch.assert_not_called()
++                    self.assertEqual(send(True), 202)
++                    launch.assert_called_once_with("hardware", "demo", True, False)
++                    self.assertEqual(send(True, shared=True), 202)
++                    launch.assert_called_with("hardware", "demo", True, True)
++                with patch.object(server.engine, "stop", return_value=(202, "test")) as stop:
++                    for body, code in ((None, 202), ("{}", 202), ("1", 400), ("{", 400)):
++                        conn = HTTPConnection("127.0.0.1", server.server_port, timeout=2)
++                        try:
++                            conn.request("POST", "/api/stop", body, headers={"Origin":server.origin,
++                                         "Content-Type":"application/json","Cookie":"one_kvm_session=demo"})
++                            reply = conn.getresponse()
++                            self.assertEqual(reply.status, code)
++                            self.assertIn("message", json.loads(reply.read()))
++                        finally:
++                            conn.close()
++                    self.assertEqual(stop.call_count, 2)
++            finally:
++                server.shutdown()
++                t.join(2)
++
++    def test_direct_auth_reads_metadata_only(self):
++        with patch("mjpeg_source.HTTPConnection") as http:
++            response = http.return_value.getresponse.return_value
++            response.status = 200
++            response.read.side_effect = [
++                b'{"device":"/dev/video1"}', b'{"mode":"mjpeg","switching":false}',
++                b'{"device":"/dev/video2"}', b'{"mode":"mjpeg","switching":false}']
++            self.assertEqual(capture_source_info(1, "owner", direct=True)["stream_mode"], "mjpeg")
++            with self.assertRaises(SourceError):
++                capture_source_info(1, "owner", direct=True)
++            self.assertEqual([call.args[1] for call in http.return_value.request.call_args_list],
++                             ["/api/config/video", "/api/stream/mode"] * 2)
++
++    def test_heartbeat_stall_peer_and_reauth(self):
++        e = engine()
++        proc = Mock()
++        proc.poll.return_value = None
++        with patch("control.monotonic", return_value=100), patch("control.select.select") as ready:
++            with self.assertRaisesRegex(SourceError, "\u79bb\u7ebf"):
++                e._watch_direct(proc, None, "owner")
++            e.owner_seen = 100
++            with self.assertRaisesRegex(SourceError, "H.264"):
++                e._watch_direct(proc, None, "owner")
++            e.last_encoded = 100
++            ready.return_value = ([1], [], [])
++            with self.assertRaisesRegex(SourceError, "\u65ad\u5f00"):
++                e._watch_direct(proc, None, "owner")
++            ready.return_value = ([], [], [])
++            e.last_encoded = 116
++            with patch("control.monotonic", side_effect=[100, 116]), \
++                    patch.object(e, "source_info", side_effect=SourceAuthError("expired")):
++                with self.assertRaises(SourceAuthError):
++                    e._watch_direct(proc, None, "owner")
++
++
++@unittest.skipUnless(sys.platform.startswith("linux"), "Linux UVC and SCM_RIGHTS")
++class LinuxTests(unittest.TestCase):
++    def test_process_samples(self):
++        a = process_sample(os.getpid(), 1)
++        self.assertGreater(a[3], 0)
++        b = (a[0], 3, a[2] + 1, None)
++        self.assertEqual(process_rates(a, b), {"cpu_percent": 50, "pss_bytes": None})
++        self.assertNotIn("cpu_percent", process_rates(a, ((0, 1), 2, 2, 1)))
++
++    def test_refuse_busy_before_driver_swap(self):
++        import hardware
++        peer = Mock()
++        with patch("hardware.preflight"), patch("hardware.PARAMS"), patch("hardware.command") as cmd, \
++                patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=0)):
++            hardware.lease(peer, b"U")
++            cmd.assert_not_called()
++            peer.sendall.assert_called_once_with(b"B")
++
++    def test_shared_reservation_rejects_mismatches(self):
++        import hardware
++        for size, count, memory in ((1<<20, 2, 4), (0, 2, 4), (1<<23, 2, 4),
++                                    (1<<20, 3, 4), (1<<20, 2, 1)):
++            def ioctl(fd, op, buf):
++                if op == 0xc0d05604:
++                    struct.pack_into("II4s", buf, 8, 1920, 1080, b"MJPG")
++                    struct.pack_into("I", buf, 28, size)
++                elif op == 0xc0cc5615:
++                    struct.pack_into("II", buf, 12, 1, 30)
++                else:
++                    self.assertEqual(op, 0xc0145608)
++                    self.assertEqual(struct.unpack("5I", buf), (2, 1, 4, 0, 0))
++                    struct.pack_into("III", buf, 0, count, 1, memory)
++            with patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"")),                     patch("hardware.UVC", "/dev/null"), patch("hardware.fcntl.ioctl", ioctl),                     patch("hardware.Path.read_text", return_value="1:3"),                     patch("hardware.Path.resolve", return_value=Path("/uvcvideo")):
++                if size == 1<<20 and count == 2 and memory == 4:
++                    os.close(hardware.reserve_camera(True))
++                else:
++                    with self.assertRaises(RuntimeError):
++                        hardware.reserve_camera(True)
++
++    def test_reserve_format_cadence_exclusivity(self):
++        import hardware
++        for fmt, fps, busy in ((b"MJPG", 30, False), (b"YUYV", 30, False), (b"MJPG", 60, False),
++                               (b"MJPG", 30, True)):
++            calls = []
++            def ioctl(fd, op, buf):
++                calls.append(op)
++                if op == 0xc0d05604:
++                    struct.pack_into("II4s", buf, 8, 1920, 1080, fmt)
++                elif op == 0xc0cc5615:
++                    struct.pack_into("II", buf, 12, 1, fps)
++                else:
++                    self.assertEqual(op, 0xc0145608)
++                    self.assertEqual(struct.unpack("5I", buf), (2, 1, 1, 0, 0))
++                    if busy:
++                        raise OSError("busy")
++            with patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"")), \
++                    patch("hardware.UVC", "/dev/null"), patch("hardware.fcntl.ioctl", ioctl), \
++                    patch("hardware.Path.read_text", return_value="1:3"), \
++                    patch("hardware.Path.resolve", return_value=Path("/uvcvideo")):
++                if fmt == b"MJPG" and fps == 30 and not busy:
++                    fd = hardware.reserve_camera()
++                    self.assertFalse(os.get_blocking(fd))
++                    os.close(fd)
++                else:
++                    with self.assertRaises((OSError, RuntimeError)):
++                        hardware.reserve_camera()
++                self.assertEqual(len(calls), 1 if fmt != b"MJPG" else 2 if fps != 30 else 3)
++
++    def test_camera_handoff_and_rollback(self):
++        for mode in (b"U", b"D"):
++            self.check_handoff(mode)
++
++    def check_handoff(self, mode):
++        import hardware
++        op = os.open
++        def open_node(path, flags):
++            return op("/dev/zero" if path == hardware.D else "/dev/null", flags)
++        calls = []
++        def cmd(*args):
++            calls.append(args)
++            return "YM12 MJPG H264"
++        left, right = socket.socketpair()
++        with left, right, patch("hardware.preflight", return_value="baseline"), \
++                patch("hardware.PARAMS"), patch("hardware.baseline", return_value="baseline"), \
++                patch("hardware.command", cmd), patch("hardware.os.open", side_effect=open_node), \
++                patch("hardware.reserve_camera", side_effect=lambda shared: op("/dev/full", os.O_RDWR)) as reserve, \
++                patch("hardware.name", side_effect=lambda i: "meson-video-decoder" if i == 0 else "meson-venc-h264"), \
++                patch("hardware.unload", side_effect=lambda mod: calls.append(("unload", mod))):
++            right.shutdown(socket.SHUT_WR)
++            hardware.lease(left, mode)
++            reserve.assert_called_once_with(shared=mode == b"D")
++            reply, handles, _, _ = socket.recv_fds(right, 1, 3)
++            try:
++                self.assertEqual(reply, b"K")
++                self.assertEqual([os.readlink(f"/proc/self/fd/{n}") for n in handles],
++                                 ["/dev/full", "/dev/zero", "/dev/null"])
++                self.assertEqual(calls[-4:-1], [("unload", "amvenc_avc"), ("unload", "meson_vdec"),
++                                                ("insmod", hardware.STOCK)])
++            finally:
++                for fd in handles:
++                    os.close(fd)
++
++    def test_direct_lifecycle(self):
++        for exit_case in ("stop", "no_restore", "early_exit", "lease_lost", "no_ack", "bad_exit", "stuck"):
++            with self.subTest(exit_case=exit_case):
++                self.run_engine(exit_case)
++
++    def run_engine(self, exit_case):
++        e = engine()
++        original = subprocess.Popen
++        cmdlog = []
++        with tempfile.TemporaryDirectory() as root, socket.socket(socket.AF_UNIX) as server:
++            path = root + "/broker"
++            server.bind(path)
++            server.listen()
++            server.settimeout(4)
++            messages = []
++            def broker():
++                with server.accept()[0] as peer, open("/dev/null", "rb") as fd:
++                    messages.append(peer.recv(1))
++                    socket.send_fds(peer, [b"K"], [fd.fileno()] * 3)
++                    if exit_case != "lease_lost":
++                        messages.append(peer.recv(1))
++                        if exit_case != "no_restore":
++                            peer.sendall(b"R")
++            def launch(cmd, **kw):
++                cmdlog.append((cmd, kw))
++                code = """
++import sys, os, time, pathlib
++for fd in sys.argv[2:]: os.fstat(int(fd))
++pathlib.Path(sys.argv[1]).touch()
++print('{"sample_ms":1000,"h264_frames":30}', file=sys.stderr, flush=True)
++assert sys.stdin.buffer.read(1) == b""
++"""
++                if exit_case == "stuck":
++                    code += "time.sleep(8)"
++                elif exit_case != "no_ack":
++                    code += """print('{"uvc_stopped":true}', file=sys.stderr, flush=True)
++"""
++                if exit_case == "bad_exit":
++                    code += "raise SystemExit(1)"
++                if exit_case == "early_exit":
++                    code = "raise SystemExit(1)"
++                return original([sys.executable, "-IB", "-c", code, cmd[-1].split("=", 1)[1],
++                                 *map(str, kw["pass_fds"])], **kw)
++            t = threading.Thread(target=broker, daemon=True)
++            t.start()
++            with patch("control.one_kvm_source") as upstream, patch("control.LEASE_PATH", path), \
++                    patch("control.subprocess.Popen", side_effect=launch), \
++                    patch("control.capture_source_info", return_value={"switching": False, "stream_mode": "mjpeg"}):
++                self.assertEqual(e.start("hardware", "owner", True)[0], 202)
++                until = monotonic() + 4
++                while e.state == "starting" and monotonic() < until:
++                    sleep(.01)
++                try:
++                    if exit_case not in ("early_exit", "lease_lost"):
++                        self.assertEqual(e.state, "running")
++                        self.assertEqual(e.status()["active_capture"]["fps"], 30)
++                        self.assertTrue(e.status()["direct_active"])
++                        self.assertEqual(e.stop("other")[0], 403)
++                        self.assertEqual(e.start("hardware", "owner", True)[0], 409)
++                        self.assertEqual(e.offer("other", {})[0], 403)
++                        self.assertEqual(e.stop("owner")[0], 202)
++                    while e.session is not None and monotonic() < until:
++                        sleep(.01)
++                    self.assertIsNone(e.session)
++                    self.assertFalse(e.status()["direct_active"])
++                    self.assertEqual(e.state, "idle" if exit_case == "stop" else "error")
++                    if exit_case in ("no_restore", "lease_lost"):
++                        self.assertIn("\u672a\u786e\u8ba4", e.error)
++                    if exit_case in ("no_ack", "bad_exit", "stuck"):
++                        self.assertIn("回收", e.error)
++                    upstream.assert_not_called()
++                    cmd, kw = cmdlog[0]
++                    uvc, dec, enc = kw["pass_fds"]
++                    self.assertEqual(kw["stdin"], subprocess.PIPE)
++                    self.assertIn("--uvc-stop-stdin", cmd)
++                    self.assertEqual(cmd[1:6], [f"fd:{dec}", f"fd:{enc}", "1920", "1080", "30"])
++                    self.assertIn(f"--uvc=fd:{uvc}", cmd)
++                    self.assertIn("--mode=hardware", cmd)
++                    self.assertFalse(any("heap" in v for v in cmd))
++                    t.join(2)
++                    self.assertEqual(messages, [b"U"] if exit_case == "lease_lost" else [b"U", b""])
++                finally:
++                    e.stop("owner")
+diff --git a/test_direct_ui.py b/test_direct_ui.py
+new file mode 100644
+--- /dev/null
++++ b/test_direct_ui.py
+@@ -0,0 +1,98 @@
++"""Render the local UI against a mock API in a disposable Chrome profile."""
++from pathlib import Path
++import sys, subprocess, tempfile, shutil
++
++stub = """
++const fixture = {state:'idle', enabled:true, direct_enabled:true, direct_active:false,
++  engine:{},host:{},process:{},transport:{},capture:{width:1920,height:1080,fps:60}};
++const requests = [];
++window.fetch = async (url,opts) => {
++  if(url==='/api/start') requests.push(JSON.parse(opts.body));
++  const value = url==='/api/status' ? fixture :
++    url==='/api/source' ? {configured:{format:'MJPEG',width:1920,height:1080,fps:30},input:{},stream_mode:'mjpeg'} : {message:'本地演示 · 仅验证界面，未连接采集卡'};
++  return {ok:true,json:async()=>value};
++};
++"""
++checks = """
++window.addEventListener('load', () => {
++  const check = (ok) => { if(!ok) throw Error("fixture check failed") };
++  const card = byId('direct');
++  const share = byId("shared");
++  const modes = byId('controls').elements.mode;
++  check(!card.disabled && !card.checked && !byId("direct-row").hidden);
++  card.click();
++  check(card.checked && byId("capture").textContent.endsWith("30 fps"));
++  check(byId("shared-row").hidden && share.disabled);
++  check(byId("fixed-trial").hidden);
++  fixture.fixed_import_seconds = 45;
++  fixture.shared_trial_seconds = 30;
++  render(fixture);
++  check(!byId("shared-row").hidden && !share.disabled && !share.checked);
++  share.click();
++  check(share.checked);
++  check(byId("fixed-trial").textContent.includes("30 秒"));
++  modes[2].click();
++  check(byId("fixed-trial").hidden);
++  check(!share.checked && share.disabled && byId("shared-row").hidden);
++  check(!card.checked && card.disabled);
++  modes[1].click();
++  check(!card.disabled && !card.checked);
++  card.click();
++  check(byId("fixed-trial").textContent.includes("45 秒"));
++  share.click();
++  byId('start').click();
++  check(requests.length===1 && requests[0].shared===true && requests[0].direct===true && requests[0].mode==='hardware');
++  const running = {...fixture,state:'running',mode:'hardware',direct_active:true,shared_active:true,
++    hcodec_imports:{hcodec_indices:4,binds:4,changes:0,reuses:26,qbuf_ns:6000000},
++    jpeg_input:{jpeg_shared:true,jpeg_copied:0,jpeg_submitted:1048576,jpeg_returns:30,jpeg_gaps:0},
++    active_capture:{width:1920,height:1080,fps:30},process:{cpu_percent:12.5,pss_bytes:15728640},
++    engine:{source_mbps:50,h264_mbps:2.5}};
++  render(running);
++  check(share.disabled && share.checked && !byId("jpeg-input").hidden);
++  check(byId("jpeg-input").textContent.includes("0.00 MiB"));
++  check(byId("jpeg-input").textContent.includes("0.200 ms"));
++  check(byId("jpeg-input").children.length===8);
++  check(byId("jpeg-input").children[6].querySelector("strong").textContent==="26");
++  check(card.disabled && card.checked && byId("stop").disabled===false);
++  check(byId("process-cpu").textContent.includes('12.5') && byId("process-pss").textContent.includes('15.00'));
++  check(byId("reduction").textContent.includes('95.0'));
++  render(fixture);
++  check(!card.checked && !card.disabled);
++  check(!share.checked && byId("shared-row").hidden && byId("jpeg-input").hidden);
++  render({...fixture,direct_enabled:false});
++  check(byId('direct-row').hidden);
++  render(fixture);
++  card.click();
++  share.click();
++  Object.assign(fixture, running);
++  render(fixture);
++  byId("connection").textContent="模拟数据 · 未连接设备";
++  check(document.documentElement.scrollWidth<=window.innerWidth);
++  document.body.dataset.passed = "yes";
++  if (window!==parent && innerWidth===390) parent.postMessage("ok","*");
++});
++"""
++if __name__ == "__main__":
++    chrome = sys.argv[1] if len(sys.argv)>1 else 'C:/Program Files/Google/Chrome/Application/chrome.exe'
++    with tempfile.TemporaryDirectory(prefix="n1-direct-ui-") as tmp:
++        d = Path(tmp)
++        for name in ["style.css", "app.js"]:
++            shutil.copyfile(Path("web")/name, d/name)
++        html = Path("web/index.html").read_text("utf8").replace('"/style.css"', '"style.css"')
++        html = html.replace('<script defer src="/app.js"></script>',
++             '<script>'+stub+'</script><script defer src="app.js"></script><script>'+checks+'</script>')
++        (d/"index.html").write_text(html,encoding='utf8')
++        # Chromium enforces a minimum top-level window size. Use an actual 390px viewport.
++        (d/"mobile.html").write_text("""<!doctype html><style>body{margin:0}iframe{border:0}</style>
++        <script>addEventListener("message",e=>{if(e.data==="ok")document.body.dataset.passed="yes"})</script>
++        <iframe src="index.html" width="390" height="1700"></iframe>""", encoding="utf8")
++        for width,height in [(1400,1080),(390,1700)]:
++            cmd=[chrome,'--headless=new','--user-data-dir='+str(d/'profile'),'--no-first-run',
++                 '--disable-extensions','--disable-sync','--disable-background-networking',
++                 '--no-default-browser-check',f'--window-size={width},{height}','--force-device-scale-factor=1',
++                 '--hide-scrollbars','--virtual-time-budget=500','--dump-dom','--screenshot='+str(Path(f"ui-{width}.png").resolve()),
++                 (d/('index.html' if width>390 else 'mobile.html')).as_uri()]
++            r=subprocess.run(cmd,capture_output=True,timeout=25,check=True)
++            if b'data-passed="yes"' not in r.stdout:
++                raise RuntimeError(f"UI assertions failed at {width}")
++            print("UI checks passed",width,height)
+diff --git a/test_uvc_abi.c b/test_uvc_abi.c
+new file mode 100644
+--- /dev/null
++++ b/test_uvc_abi.c
+@@ -0,0 +1,8 @@
++// Cross-compile only. Verify the broker's aarch64 Linux ioctl layout.
++#include <linux/videodev2.h>
++#include <stddef.h>
++_Static_assert(VIDIOC_G_FMT == 0xc0d05604 && offsetof(struct v4l2_format, fmt.pix.width) == 8, "format");
++_Static_assert(VIDIOC_G_PARM == 0xc0cc5615 && offsetof(struct v4l2_streamparm, parm.capture.timeperframe) == 12, "cadence");
++_Static_assert(VIDIOC_REQBUFS == 0xc0145608 && sizeof(struct v4l2_requestbuffers) == 20, "buffers");
++_Static_assert(V4L2_BUF_TYPE_VIDEO_CAPTURE == 1 && V4L2_MEMORY_MMAP == 1, "type");
++_Static_assert(V4L2_MEMORY_DMABUF == 4 && offsetof(struct v4l2_format, fmt.pix.sizeimage) == 28, "import");
+diff --git a/web/app.js b/web/app.js
+--- a/web/app.js
++++ b/web/app.js
+@@ -89,16 +89,86 @@
+   ["encoder-output", "encoded_fps", "fps"], ["encoder-delay", "encode_ms", "ms"],
+ ];
+ 
++let lastStatus;
++const direct = byId("direct");
++const shared = byId("shared");
++function updateRoute(status) {
++  const busy = active.includes(status.state);
++  const hardware = byId("controls").elements.mode.value === "hardware";
++  byId("direct-row").hidden = !status.direct_enabled;
++  direct.disabled = busy || !hardware || !status.direct_enabled;
++  if (busy) direct.checked = !!status.direct_active;
++  else if (direct.disabled || lastStatus?.direct_active) direct.checked = false;
++  const selected = busy ? status.direct_active : direct.checked;
++  const allowShared = selected && status.shared_trial_seconds > 0;
++  byId("shared-row").hidden = !allowShared;
++  const fixedSeconds = status.fixed_import_seconds || 0;
++  const sharedSeconds = status.shared_trial_seconds || 0;
++  const together = fixedSeconds ? Math.min(fixedSeconds, sharedSeconds) : sharedSeconds;
++  byId("shared-duration").textContent = together || "";
++  shared.disabled = busy || !allowShared;
++  if (busy) shared.checked = !!status.shared_active;
++  else if (!allowShared || lastStatus?.direct_active) shared.checked = false;
++  const useShared = busy ? status.shared_active : shared.checked;
++  const inp = status.jpeg_input;
++  const detail = byId("jpeg-input");
++  detail.hidden = !(busy && selected && inp && typeof inp.jpeg_shared === "boolean");
++  detail.replaceChildren();
++  if (!detail.hidden) {
++    const item = (name, value) => {
++      const cell = document.createElement("div");
++      const label = document.createElement("span");
++      const number = document.createElement("strong");
++      label.textContent = name;
++      number.textContent = value;
++      cell.append(label, number);
++      detail.append(cell);
++    };
++    item("JPEG 输入", inp.jpeg_shared ? "DMA-BUF" : "MMAP");
++    item("累计复制", format(inp.jpeg_copied / 1048576, "MiB", 2));
++    item("累计提交", format(inp.jpeg_submitted / 1048576, "MiB", 2));
++    item("归还 / 序号缺口", inp.jpeg_returns + " / " + inp.jpeg_gaps);
++    const bindings = status.hcodec_imports;
++    const count = bindings && bindings.binds + bindings.changes + bindings.reuses;
++    if (count > 0) {
++      item("HCODEC 输入索引", bindings.hcodec_indices + " 个");
++      item("首次绑定 / 换绑", bindings.binds + " / " + bindings.changes);
++      item("复用次数", bindings.reuses);
++      item("平均入队", format(bindings.qbuf_ns / count / 1e6, "ms", 3));
++    }
++  }
++  const trial = byId("fixed-trial");
++  trial.hidden = !(selected && fixedSeconds);
++  trial.textContent = trial.hidden ? "" : "固定索引试验 · " +
++    (useShared ? together : fixedSeconds) + " 秒后自动停止";
++  byId("route").textContent = selected ? (useShared ? "共享输入" : "MMAP 输入") : "经 OneKVM";
++  byId("source-summary").textContent = status.source_label ||
++    (selected ? "USB 直采 → VDEC → DMA-BUF → HCODEC → WebRTC" : "OneKVM 采集 → MJPEG 解码 → H.264 硬编码");
++  const target = status.active_capture || (selected ? {width:1920, height:1080, fps:30} : status.capture);
++  byId("capture-label").textContent = status.active_capture ? "本次转码参数" : "转码预设";
++  byId("capture").textContent = `${target.width} × ${target.height} / ${target.fps} fps`;
++  if (status.state === "idle" && !status.source_label && status.enabled && message.dataset.action !== "error")
++    message.textContent = selected ? "手动启动 · 采集卡忙时不会抢占或自动切换输入。" : "按需启动 · 硬解档最高 30 fps，60 fps 输入会抽帧。";
++  for (const radio of byId("controls").elements.mode) {
++    if (busy) radio.checked = radio.value === status.mode;
++    radio.disabled = busy;
++  }
++  lastStatus = status;
++  return target;
++}
++
+ function render(status) {
+-  const {host, engine, transport, capture, state, mode, source_label: sourceLabel} = status;
++  const {host, engine, transport, state, mode, source_label: sourceLabel} = status;
+   connection.textContent = "控制服务在线";
+   connection.classList.add("online");
+-  const target = status.active_capture || capture;
+-  byId("capture-label").textContent = status.active_capture ? "本次转码参数" : "转码预设";
+-  byId("capture").textContent = `${target.width} × ${target.height} / ${target.fps} fps`;
++  const target = updateRoute(status);
++  const proc = status.process || {};
++  byId("process-cpu").textContent = format(proc.cpu_percent, "%");
++  byId("process-pss").textContent = format(proc.pss_bytes == null ? NaN : proc.pss_bytes / 1048576, "MiB", 2);
++  byId("reduction").textContent = engine.source_mbps > 0
++    ? format(100 * (1 - engine.h264_mbps / engine.source_mbps), "%") : "—";
+   byId("arrivals").textContent = format(engine.arrival_fps ?? engine.source_fps, "fps");
+   byId("run-state").textContent = sourceLabel ?? (stateLabels[state] + (active.includes(state) ? ` · ${modeLabels[mode]}` : ""));
+-  if (sourceLabel) byId("source-summary").textContent = sourceLabel;
+   start.disabled = !status.enabled || active.includes(state);
+   stop.disabled = !status.enabled || !["running", "starting"].includes(state);
+   if (peer && state !== "running") closePlayback("独立转码已停止");
+@@ -106,9 +176,12 @@
+   if (status.error) message.textContent = status.error;
+   else if (sourceLabel) message.textContent = "当前仅回放编码样本。";
+   else if (!status.enabled) message.textContent = "监控已开启，独立转码尚未启用。";
++  else if (state === "running" && status.direct_active && status.fixed_import_seconds)
++    message.textContent = "固定索引试验中，点击「连接播放」查看画面。可随时停止。";
++  else if (state === "running" && status.shared_active)
++    message.textContent = "共享输入试验中，点击「连接播放」查看画面。到时自动停止，也可手动停止。";
+   else if (state === "running") message.textContent = "转码中，点击「连接播放」查看画面。离开控制页约 90 秒后自动停止。";
+   else if (state === "stopping") message.textContent = "正在释放设备并检查原驱动。";
+-  else if (state === "idle" && message.dataset.action !== "error") message.textContent = "按需启动 · 硬解档最高 30 fps，60 fps 输入会抽帧。";
+   byId("cpu").textContent = format(host.cpu_percent, "%", 0);
+   byId("memory").textContent = format(host.memory_bytes / 1073741824, "GiB", 2);
+   byId("memory-total").textContent = host.memory_total_bytes
+@@ -153,14 +226,16 @@
+     if (!response.ok) throw new Error(info.message);
+     const {configured, input, switching, stream_mode: mode} = info;
+     byId("configured").textContent = describeSource(configured);
+-    byId("reported").textContent = input.state === "locked" ? describeSource(input)
++    byId("reported").textContent = lastStatus?.direct_active ? "直采期间暂停回读" : input.state === "locked" ? describeSource(input)
+       : input.state === "no_signal" ? "无信号" : "设备未报告";
+     const differs = input.state === "locked" && ["width", "height", "fps", "format"].some(
+       k => input[k] && configured[k] && input[k] !== configured[k]);
+     const notes = [switching ? "正在切换串流" : mode === "mjpeg" ? "纯 MJPEG"
+       : mode ? `WebRTC · ${mode.toUpperCase()}，独立转码需切换到纯 MJPEG` : "串流模式未知"];
+     if (differs) notes.push("保存设置与设备回读不同");
+-    notes.push("设备参数可能随串流启动改变，实测帧率仅在独立转码时显示");
++    notes.push(lastStatus?.direct_active
++      ? "直采独占设备，实际到达帧率由引擎报告"
++      : "设备参数可能随串流启动改变，实测帧率仅在独立转码时显示");
+     note.textContent = notes.join("。") + "。";
+     note.classList.toggle("warn", differs || input.state === "no_signal");
+   } catch (error) {
+@@ -355,8 +430,11 @@
+ 
+ byId("controls").addEventListener("submit", (event) => {
+   event.preventDefault();
+-  submit("start", {mode: new FormData(event.currentTarget).get("mode")});
++  const mode = new FormData(event.currentTarget).get("mode");
++  submit("start", {mode, direct: !direct.disabled && direct.checked,
++    shared: !shared.disabled && shared.checked});
+ });
++byId("controls").addEventListener("change", () => { if (lastStatus) updateRoute(lastStatus); });
+ stop.addEventListener("click", () => submit("stop", {}));
+ play.addEventListener("click", connectPlayback);
+ refresh();
+diff --git a/web/index.html b/web/index.html
+--- a/web/index.html
++++ b/web/index.html
+@@ -49,6 +49,18 @@
+             <span class="choice"><strong>硬解优先 ＋ CPU 补帧</strong><small>硬件优先，空闲 CPU 线程并行解码其他原始帧。实际帧率以下方数据为准。</small></span>
+           </label>
+         </div>
++        <label class="direct" id="direct-row" hidden>
++          <input type="checkbox" id="direct" autocomplete="off">
++          <span><strong>采集卡直连</strong><small>仅限硬件解码 · 1080p30 MJPEG。请先关闭 OneKVM 画面预览。直连期间独占采集卡，停止后释放。</small></span>
++          <span class="route" id="route">经 OneKVM</span>
++        </label>
++        <label class="direct" id="shared-row" hidden>
++          <input type="checkbox" id="shared" autocomplete="off">
++          <span><strong>共享 MJPEG 缓冲 · 限时试验</strong><small>采集卡与 VDEC 共用 DMA-BUF，减少压缩帧复制。导入失败会停止，启动后最多运行 <b id="shared-duration"></b> 秒。</small></span>
++          <span class="route">DMA-BUF</span>
++        </label>
++        <p id="fixed-trial" hidden></p>
++        <div id="jpeg-input" hidden></div>
+         <div class="actions">
+           <button id="start" disabled type="submit">启动转码</button>
+           <button id="stop" disabled type="button">停止</button>
+@@ -95,12 +107,17 @@
+         </article>
+       </div>
+       <section class="panel pipeline" aria-labelledby="pipeline-title">
++        <div class="process" aria-label="引擎资源">
++          <span>引擎 CPU · 单核基准 <strong id="process-cpu">—</strong></span>
++          <span>引擎内存 PSS <strong id="process-pss">—</strong></span>
++          <span>输入输出码率降幅 <strong id="reduction">—</strong></span>
++        </div>
+         <h3 id="pipeline-title">处理链路</h3>
+         <div class="table-scroll">
+           <table>
+             <thead><tr><th scope="col">阶段</th><th scope="col">帧率</th><th scope="col">平均耗时</th><th scope="col">参与资源</th></tr></thead>
+             <tbody>
+-              <tr><th scope="row">送入解码器</th><td id="source-rate">—</td><td>—</td><td id="source-bitrate">—</td></tr>
++              <tr><th scope="row">MJPEG 输入</th><td id="source-rate">—</td><td>—</td><td id="source-bitrate">—</td></tr>
+               <tr><th scope="row">MJPEG 硬解</th><td id="hardware-rate">—</td><td id="hardware-delay">—</td><td>GXL VDEC</td></tr>
+               <tr><th scope="row">MJPEG 软解</th><td id="software-rate">—</td><td id="software-delay">—</td><td id="software-workers">—</td></tr>
+               <tr><th scope="row">送入 H.264</th><td id="encoder-input">—</td><td>—</td><td>DMA-BUF</td></tr>
+diff --git a/web/style.css b/web/style.css
+--- a/web/style.css
++++ b/web/style.css
+@@ -86,3 +86,35 @@
+   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+   .metrics > :last-child { grid-column: 1 / -1; }
+ }
++
++.direct:not([hidden]) {
++  display: flex; align-items: center; gap: 14px; margin-top: 14px;
++  padding: 14px 16px; background: #121d22; border-radius: 10px; border: 1px solid var(--border);
++}
++.direct:has(input:checked) { border-color: #68a483; background: #1a312e; }
++.direct input { margin: 0; width: 19px; height: 19px; flex: none; accent-color: var(--accent); }
++.direct small { display: block; color: var(--muted); font-size: .82rem; margin-top: 3px; }
++.route { margin-left: auto; color: var(--accent); font-size: .83rem; white-space: nowrap; }
++.process {
++  display: flex; flex-wrap: wrap; gap: 8px 28px; padding-bottom: 15px; margin-bottom: 14px;
++  border-bottom: 1px solid var(--border); color: var(--muted); font-size: .85rem;
++}
++.process strong { color: var(--accent); margin-left: .5em; font-variant-numeric: tabular-nums; }
++@media (max-width: 550px) {
++  .direct:not([hidden]) { align-items: start; padding: 12px; }
++  .direct input { margin-top: 3px; }
++  .route { display: none; }
++  .process { display: grid; }
++}
++
++#fixed-trial { color: var(--accent); margin-top: 12px; font-size: .85rem; }
++#jpeg-input:not([hidden]) {
++  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;
++  border-block: 1px solid var(--border); margin-top: 14px; padding: 16px 0;
++  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
++}
++#jpeg-input span { display: block; color: var(--muted); font-size: .8rem; margin-bottom: 4px; }
++#jpeg-input strong { font-size: 1rem; }
++@media (max-width: 660px) {
++  #jpeg-input:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++}

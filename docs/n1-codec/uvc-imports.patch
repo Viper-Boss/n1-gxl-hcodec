@@ -1,0 +1,694 @@
+diff --git a/control.py b/control.py
+--- a/control.py
++++ b/control.py
+@@ -94,6 +94,11 @@
+         seconds = getattr(args, "shared_trial_seconds", 0)
+         if seconds and (not self.direct_enabled or type(seconds) is not int or not 5 <= seconds <= 90):
+             raise ValueError("shared trial requires direct mode and 5..90 seconds")
++        self.fixed_seconds = getattr(args, "fixed_import_seconds", 0)
++        if self.fixed_seconds and (not self.direct_enabled or type(self.fixed_seconds) is not int
++                                   or not 5 <= self.fixed_seconds <= 90):
++            raise ValueError("fixed imports require direct mode and 5..90 seconds")
++        self.imports = {}
+         self.shared_seconds = seconds
+         self.shared = False
+         self.jpeg_input = {}
+@@ -134,6 +139,7 @@
+                 "active_capture": self.active_capture,
+                 "direct_enabled": self.direct_enabled, "direct_active": self.direct,
+                 "shared_trial_seconds": self.shared_seconds, "shared_active": self.shared,
++                "fixed_import_seconds": self.fixed_seconds, "hcodec_imports": self.imports,
+                 "jpeg_input": self.jpeg_input,
+                 "startup_skipped": self.startup_skipped,
+                 "cpu_workers": self.args.workers,
+@@ -169,6 +175,7 @@
+             self.session = session
+             self.direct = direct
+             self.shared = shared
++            self.imports = {}
+             self.jpeg_input = {}
+             self.direct_stopped = False
+             self.last_encoded = self.encoded_count = 0
+@@ -256,16 +263,19 @@
+                 recheck = monotonic() + 15
+         raise SourceError("直采已退出，请检查输入信号、帧率和硬件状态。")
+ 
+-    def _expire_shared(self, child):
++    def _expire_trial(self, child):
+         # A late callback must never stop a subsequent run.
+         with self.lock:
+-            if self.process is child and self.shared and child.poll() is None:
++            if self.process is child and self.direct and (self.shared or self.fixed_seconds) and child.poll() is None:
+                 self.stop_requested = True
+                 self.state = "stopping"
+                 child.stdin.close()
+ 
+     def _run(self, session, mode, direct=False, shared=False):
+         timer = None
++        fixed = bool(direct and self.fixed_seconds)
++        timeout = min((n for n in (self.shared_seconds if shared else 0,
++                                   self.fixed_seconds if fixed else 0) if n), default=0)
+         args = self.args
+         process = None
+         readers = []
+@@ -312,7 +322,11 @@
+                     inputs = ([f"--uvc={nodes[3]}", "--uvc-stop-stdin"] if direct else
+                               [f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}"])
+                     if shared:
+-                        inputs.extend(["--uvc-shared", "--capture-limit=3600"])
++                        inputs.append("--uvc-shared")
++                    if fixed:
++                        inputs.append("--fixed-imports")
++                    if timeout:
++                        inputs.append("--capture-limit=3600")
+                     command = [str(args.engine), *nodes[:2], str(point["width"]),
+                                str(point["height"]), str(point["fps"]), str(args.kbps), f"--mode={mode}",
+                                *inputs,
+@@ -325,8 +339,8 @@
+                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             pass_fds=tuple(handles)
+                         )
+-                    if shared:
+-                        timer = threading.Timer(self.shared_seconds, self._expire_shared, (process,))
++                    if timeout:
++                        timer = threading.Timer(timeout, self._expire_trial, (process,))
+                         timer.daemon = True
+                         timer.start()
+                     for fd in handles:
+@@ -353,6 +367,9 @@
+                     if shared and (self.jpeg_input.get("jpeg_shared") is not True
+                                    or self.jpeg_input.get("jpeg_copied") != 0):
+                         raise SourceError("未确认 DMA-BUF 共享输入，已停止。")
++                    if fixed and (self.imports.get("hcodec_indices") != 4
++                                  or self.imports.get("changes") != 0 or not self.imports.get("binds")):
++                        raise SourceError("未确认 HCODEC 固定导入索引，已停止。")
+                     self.startup_skipped = skipped
+                     self.transport_path = path
+                     self.active_capture = point
+@@ -416,6 +433,7 @@
+                 self.process_sample = None
+                 self.direct = False
+                 self.shared = False
++                self.imports = {}
+                 self.jpeg_input = {}
+                 self.active_capture = None
+                 self.startup_skipped = None
+@@ -440,6 +458,14 @@
+                 if current == {"uvc_stopped": True} and current["uvc_stopped"] is True:
+                     with self.lock:
+                         self.direct_stopped = True
++                elif isinstance(current, dict) and "hcodec_indices" in current:
++                    keys = ("hcodec_indices", "binds", "changes", "reuses", "qbuf_ns")
++                    if (all(type(current.get(k)) is int and current[k] >= 0 for k in keys)
++                            and current["hcodec_indices"] in (1, 4)
++                            and current["binds"] <= current["hcodec_indices"]):
++                        with self.lock:
++                            if self.direct:
++                                self.imports = {k: current[k] for k in keys}
+                 elif isinstance(current, dict) and type(current.get("jpeg_shared")) is bool:
+                     keys = ("jpeg_copied", "jpeg_submitted", "jpeg_returns", "jpeg_gaps")
+                     if all(type(current.get(k)) is int and current[k] >= 0 for k in keys):
+@@ -604,6 +630,8 @@
+     cli.add_argument("--one-kvm-port", type=int, default=3389)
+     cli.add_argument("--enable-engine", action="store_true")
+     cli.add_argument("--on-demand", action="store_true")
++    cli.add_argument("--fixed-import-seconds", type=int, default=0,
++                     help="Use four HCODEC DMA-BUF indices on manual direct runs, 5..90 seconds")
+     cli.add_argument("--shared-trial-seconds", type=int, default=0,
+                      help="Expose a manual DMA-BUF direct trial for 5..90 seconds (default off)")
+     cli.add_argument("--direct-uvc", action="store_true", help="Offer exclusive 1080p30 hardware capture")
+@@ -621,6 +649,8 @@
+         cli.error("--direct-uvc requires --enable-engine --on-demand")
+     if args.shared_trial_seconds and (not args.direct_uvc or not 5 <= args.shared_trial_seconds <= 90):
+         cli.error("--shared-trial-seconds requires --direct-uvc and 5..90 seconds")
++    if args.fixed_import_seconds and (not args.direct_uvc or not 5 <= args.fixed_import_seconds <= 90):
++        cli.error("--fixed-import-seconds requires --direct-uvc and 5..90 seconds")
+     if args.on_demand and not handshake():
+         raise SystemExit("Local codec broker unavailable")
+     with ControlServer((args.bind, args.port), Handler, args.allow_cidr) as http:
+diff --git a/test_direct.py b/test_direct.py
+--- a/test_direct.py
++++ b/test_direct.py
+@@ -19,11 +19,11 @@
+ from mjpeg_source import SourceAuthError, SourceError, capture_source_info
+ 
+ 
+-def engine(seconds=0):
++def engine(seconds=0, fixed=0):
+     return control.EngineRun(SimpleNamespace(
+         enable_engine=True, on_demand=True, direct_uvc=True, width=1920, height=1080,
+         fps=60, workers=2, one_kvm_port=1, decoder="d", encoder="e", heap="h",
+-        engine="dummy", kbps=3000, shared_trial_seconds=seconds))
++        engine="dummy", kbps=3000, shared_trial_seconds=seconds, fixed_import_seconds=fixed))
+ 
+ 
+ class GateTests(unittest.TestCase):
+@@ -65,16 +65,42 @@
+                 self.assertEqual(engine(90).start(mode, "x", direct, True)[0], 409)
+             source.assert_not_called()
+ 
++    def test_fixed_import_policy(self):
++        self.assertEqual(engine().status()["fixed_import_seconds"], 0)
++        for bad in (-1, 4, 91, 5.5):
++            with self.assertRaises(ValueError):
++                engine(fixed=bad)
++        args = engine(fixed=5).args
++        args.direct_uvc = False
++        with self.assertRaises(ValueError):
++            control.EngineRun(args)
++        e = engine(fixed=5)
++        e.process = Mock()
++        e.process.poll.return_value = None
++        e._expire_trial(e.process)
++        e.process.stdin.close.assert_not_called()
++        e.direct = True
++        e._expire_trial(e.process)
++        e.process.stdin.close.assert_called_once_with()
++
++    def test_import_metrics(self):
++        e = engine()
++        e.direct = True
++        data = dict(hcodec_indices=4, binds=4, changes=0, reuses=26, qbuf_ns=5000000)
++        e._read_statistics(map(json.dumps, [data, dict(data, binds=5), dict(data, qbuf_ns=-1),
++                                             dict(data, changes=True), dict(data, hcodec_indices=3)]))
++        self.assertEqual(e.status()["hcodec_imports"], data)
++
+     def test_timer_cannot_stop_next_run(self):
+         e = engine(5)
+-        e.shared = True
++        e.direct = e.shared = True
+         child = Mock()
+         child.poll.return_value = None
+         e.process = child
+-        e._expire_shared(Mock())
++        e._expire_trial(Mock())
+         self.assertFalse(e.stop_requested)
+         child.stdin.close.assert_not_called()
+-        e._expire_shared(child)
++        e._expire_trial(child)
+         self.assertTrue(e.stop_requested)
+         child.stdin.close.assert_called_once_with()
+ 
+diff --git a/test_direct_ui.py b/test_direct_ui.py
+--- a/test_direct_ui.py
++++ b/test_direct_ui.py
+@@ -23,26 +23,36 @@
+   card.click();
+   check(card.checked && byId("capture").textContent.endsWith("30 fps"));
+   check(byId("shared-row").hidden && share.disabled);
++  check(byId("fixed-trial").hidden);
++  fixture.fixed_import_seconds = 45;
+   fixture.shared_trial_seconds = 30;
+   render(fixture);
+   check(!byId("shared-row").hidden && !share.disabled && !share.checked);
+   share.click();
+   check(share.checked);
++  check(byId("fixed-trial").textContent.includes("30 秒"));
+   modes[2].click();
++  check(byId("fixed-trial").hidden);
+   check(!share.checked && share.disabled && byId("shared-row").hidden);
+   check(!card.checked && card.disabled);
+   modes[1].click();
+   check(!card.disabled && !card.checked);
+   card.click();
++  check(byId("fixed-trial").textContent.includes("45 秒"));
+   share.click();
+   byId('start').click();
+   check(requests.length===1 && requests[0].shared===true && requests[0].direct===true && requests[0].mode==='hardware');
+-  render({...fixture,state:'running',mode:'hardware',direct_active:true,shared_active:true,
++  const running = {...fixture,state:'running',mode:'hardware',direct_active:true,shared_active:true,
++    hcodec_imports:{hcodec_indices:4,binds:4,changes:0,reuses:26,qbuf_ns:6000000},
+     jpeg_input:{jpeg_shared:true,jpeg_copied:0,jpeg_submitted:1048576,jpeg_returns:30,jpeg_gaps:0},
+     active_capture:{width:1920,height:1080,fps:30},process:{cpu_percent:12.5,pss_bytes:15728640},
+-    engine:{source_mbps:50,h264_mbps:2.5}});
++    engine:{source_mbps:50,h264_mbps:2.5}};
++  render(running);
+   check(share.disabled && share.checked && !byId("jpeg-input").hidden);
+   check(byId("jpeg-input").textContent.includes("0.00 MiB"));
++  check(byId("jpeg-input").textContent.includes("0.200 ms"));
++  check(byId("jpeg-input").children.length===8);
++  check(byId("jpeg-input").children[6].querySelector("strong").textContent==="26");
+   check(card.disabled && card.checked && byId("stop").disabled===false);
+   check(byId("process-cpu").textContent.includes('12.5') && byId("process-pss").textContent.includes('15.00'));
+   check(byId("reduction").textContent.includes('95.0'));
+@@ -54,6 +64,9 @@
+   render(fixture);
+   card.click();
+   share.click();
++  Object.assign(fixture, running);
++  render(fixture);
++  byId("connection").textContent="模拟数据 · 未连接设备";
+   check(document.documentElement.scrollWidth<=window.innerWidth);
+   document.body.dataset.passed = "yes";
+   if (window!==parent && innerWidth===390) parent.postMessage("ok","*");
+@@ -72,8 +85,8 @@
+         # Chromium enforces a minimum top-level window size. Use an actual 390px viewport.
+         (d/"mobile.html").write_text("""<!doctype html><style>body{margin:0}iframe{border:0}</style>
+         <script>addEventListener("message",e=>{if(e.data==="ok")document.body.dataset.passed="yes"})</script>
+-        <iframe src="index.html" width="390" height="1400"></iframe>""", encoding="utf8")
+-        for width,height in [(1400,1000),(390,1400)]:
++        <iframe src="index.html" width="390" height="1700"></iframe>""", encoding="utf8")
++        for width,height in [(1400,1080),(390,1700)]:
+             cmd=[chrome,'--headless=new','--user-data-dir='+str(d/'profile'),'--no-first-run',
+                  '--disable-extensions','--disable-sync','--disable-background-networking',
+                  '--no-default-browser-check',f'--window-size={width},{height}','--force-device-scale-factor=1',
+diff --git a/web/app.js b/web/app.js
+--- a/web/app.js
++++ b/web/app.js
+@@ -102,7 +102,10 @@
+   const selected = busy ? status.direct_active : direct.checked;
+   const allowShared = selected && status.shared_trial_seconds > 0;
+   byId("shared-row").hidden = !allowShared;
+-  byId("shared-duration").textContent = status.shared_trial_seconds || "";
++  const fixedSeconds = status.fixed_import_seconds || 0;
++  const sharedSeconds = status.shared_trial_seconds || 0;
++  const together = fixedSeconds ? Math.min(fixedSeconds, sharedSeconds) : sharedSeconds;
++  byId("shared-duration").textContent = together || "";
+   shared.disabled = busy || !allowShared;
+   if (busy) shared.checked = !!status.shared_active;
+   else if (!allowShared || lastStatus?.direct_active) shared.checked = false;
+@@ -110,11 +113,34 @@
+   const inp = status.jpeg_input;
+   const detail = byId("jpeg-input");
+   detail.hidden = !(busy && selected && inp && typeof inp.jpeg_shared === "boolean");
+-  detail.textContent = detail.hidden ? "" :
+-    (inp.jpeg_shared ? "DMA-BUF 共享" : "MMAP 复制") +
+-    " · 累计复制 " + format(inp.jpeg_copied / 1048576, "MiB", 2) +
+-    " · 已提交 " + format(inp.jpeg_submitted / 1048576, "MiB", 2) +
+-    " · 输入归还 " + inp.jpeg_returns + " 帧 · 采集序号缺口 " + inp.jpeg_gaps;
++  detail.replaceChildren();
++  if (!detail.hidden) {
++    const item = (name, value) => {
++      const cell = document.createElement("div");
++      const label = document.createElement("span");
++      const number = document.createElement("strong");
++      label.textContent = name;
++      number.textContent = value;
++      cell.append(label, number);
++      detail.append(cell);
++    };
++    item("JPEG 输入", inp.jpeg_shared ? "DMA-BUF" : "MMAP");
++    item("累计复制", format(inp.jpeg_copied / 1048576, "MiB", 2));
++    item("累计提交", format(inp.jpeg_submitted / 1048576, "MiB", 2));
++    item("归还 / 序号缺口", inp.jpeg_returns + " / " + inp.jpeg_gaps);
++    const bindings = status.hcodec_imports;
++    const count = bindings && bindings.binds + bindings.changes + bindings.reuses;
++    if (count > 0) {
++      item("HCODEC 输入索引", bindings.hcodec_indices + " 个");
++      item("首次绑定 / 换绑", bindings.binds + " / " + bindings.changes);
++      item("复用次数", bindings.reuses);
++      item("平均入队", format(bindings.qbuf_ns / count / 1e6, "ms", 3));
++    }
++  }
++  const trial = byId("fixed-trial");
++  trial.hidden = !(selected && fixedSeconds);
++  trial.textContent = trial.hidden ? "" : "固定索引试验 · " +
++    (useShared ? together : fixedSeconds) + " 秒后自动停止";
+   byId("route").textContent = selected ? (useShared ? "共享输入" : "MMAP 输入") : "经 OneKVM";
+   byId("source-summary").textContent = status.source_label ||
+     (selected ? "USB 直采 → VDEC → DMA-BUF → HCODEC → WebRTC" : "OneKVM 采集 → MJPEG 解码 → H.264 硬编码");
+@@ -150,6 +176,8 @@
+   if (status.error) message.textContent = status.error;
+   else if (sourceLabel) message.textContent = "当前仅回放编码样本。";
+   else if (!status.enabled) message.textContent = "监控已开启，独立转码尚未启用。";
++  else if (state === "running" && status.direct_active && status.fixed_import_seconds)
++    message.textContent = "固定索引试验中，点击「连接播放」查看画面。可随时停止。";
+   else if (state === "running" && status.shared_active)
+     message.textContent = "共享输入试验中，点击「连接播放」查看画面。到时自动停止，也可手动停止。";
+   else if (state === "running") message.textContent = "转码中，点击「连接播放」查看画面。离开控制页约 90 秒后自动停止。";
+diff --git a/web/index.html b/web/index.html
+--- a/web/index.html
++++ b/web/index.html
+@@ -59,7 +59,8 @@
+           <span><strong>共享 MJPEG 缓冲 · 限时试验</strong><small>采集卡与 VDEC 共用 DMA-BUF，减少压缩帧复制。导入失败会停止，启动后最多运行 <b id="shared-duration"></b> 秒。</small></span>
+           <span class="route">DMA-BUF</span>
+         </label>
+-        <p id="jpeg-input" hidden></p>
++        <p id="fixed-trial" hidden></p>
++        <div id="jpeg-input" hidden></div>
+         <div class="actions">
+           <button id="start" disabled type="submit">启动转码</button>
+           <button id="stop" disabled type="button">停止</button>
+diff --git a/web/style.css b/web/style.css
+--- a/web/style.css
++++ b/web/style.css
+@@ -106,3 +106,15 @@
+   .route { display: none; }
+   .process { display: grid; }
+ }
++
++#fixed-trial { color: var(--accent); margin-top: 12px; font-size: .85rem; }
++#jpeg-input:not([hidden]) {
++  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;
++  border-block: 1px solid var(--border); margin-top: 14px; padding: 16px 0;
++  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
++}
++#jpeg-input span { display: block; color: var(--muted); font-size: .8rem; margin-bottom: 4px; }
++#jpeg-input strong { font-size: 1rem; }
++@media (max-width: 660px) {
++  #jpeg-input:not([hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++}
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -143,6 +143,7 @@
+         pub(super) cpu_workers: usize,
+         pub(super) camera: Option<PathBuf>,
+         pub(super) stop_on_eof: bool,
++        pub(super) fixed_imports: bool,
+         pub(super) capture_limit: u64,
+         pub(super) mmap_test: Option<crate::direct::MmapTest>,
+         pub(super) shared_input: bool,
+@@ -274,7 +275,7 @@
+     }
+ 
+     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin]";
++        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin] [--fixed-imports]";
+         let args: Vec<_> = std::env::args_os().skip(1).collect();
+         if args.len() == 5 && args[0] == "--probe" {
+             return probe(&args[1..]);
+@@ -326,6 +327,7 @@
+             cpu_workers: 2,
+             camera: None,
+             stop_on_eof: false,
++            fixed_imports: false,
+             capture_limit: 0,
+             mmap_test: None,
+             shared_input: false,
+@@ -356,6 +358,11 @@
+                     return Err("duplicate MMAP test".into());
+                 }
+                 options.mmap_test = Some(crate::direct::MmapTest::parse(name)?);
++            } else if flag == "--fixed-imports" {
++                if options.fixed_imports {
++                    return Err("duplicate fixed imports".into());
++                }
++                options.fixed_imports = true;
+             } else if flag == "--uvc-stop-stdin" {
+                 if options.stop_on_eof {
+                     return Err("duplicate stop pipe".into());
+@@ -466,18 +473,28 @@
+             return Err("cpu-workers must be between 1 and 4".into());
+         }
+ 
++        if options.fixed_imports
++            && (!options.stop_on_eof
++                || !(1..=3600).contains(&options.capture_limit)
++                || !options
++                    .camera
++                    .as_ref()
++                    .is_some_and(|p| p.to_string_lossy().starts_with("fd:")))
++        {
++            return Err("fixed imports require managed direct input and limit 1..3600".into());
++        }
+         if options.stop_on_eof {
+             use std::os::unix::fs::FileTypeExt;
+             if options.camera.is_none()
+                 || fps != 30
+-                || (!options.shared_input && options.capture_limit != 0)
++                || (!options.shared_input && !options.fixed_imports && options.capture_limit != 0)
+                 || options.latest
+                 || interval.is_some()
+                 || options.ahead_ms.is_some()
+                 || options.mmap_test.is_some()
+                 || !std::fs::metadata("/proc/self/fd/0")?.file_type().is_fifo()
+             {
+-                return Err("stop pipe requires inherited hardware UVC 1080p30, plain MMAP without a limit or bounded shared input, and a pipe on stdin".into());
++                return Err("stop pipe requires inherited hardware UVC 1080p30, plain MMAP without a limit or bounded shared/fixed input, and a pipe on stdin".into());
+             }
+         }
+ 
+diff --git a/engine/src/parallel.rs b/engine/src/parallel.rs
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -426,6 +426,10 @@
+                             .as_ref()
+                             .is_some_and(|g| g.take(&mut last_request, started));
+                     let mut result = encoder.encode_planes(
++                        match &frame.storage {
++                            FrameStorage::Hardware { _lease, .. } => Some(_lease.index),
++                            FrameStorage::Software(_) => None,
++                        },
+                         frame.planes(),
+                         frame.bytes,
+                         frame.pts,
+@@ -532,6 +536,8 @@
+             options.kbps,
+             options.fps * metrics.refresh.as_ref().map_or(1, |g| g.seconds),
+             options.full_range,
++            options.fixed_imports,
++            options.stop_on_eof.then(|| mailbox.clone()),
+         )?;
+         let (send, results) = channel();
+         let has_hardware = hardware.is_some();
+diff --git a/engine/src/mjpeg_h264_dmabuf.rs b/engine/src/mjpeg_h264_dmabuf.rs
+--- a/engine/src/mjpeg_h264_dmabuf.rs
++++ b/engine/src/mjpeg_h264_dmabuf.rs
+@@ -20,6 +20,7 @@
+ use super::mjpeg_v4l2::{
+     dequeue, map_buffer, queue_buffer, set_format, V4l2MjpegDecoder, CAPTURE, INPUT,
+ };
++use crate::mailbox::Mailbox;
+ use crate::{AppError, EncodedFrame, Resolution, Result};
+ 
+ const ENCODE_TIMEOUT: Duration = Duration::from_secs(2);
+@@ -40,8 +41,66 @@
+     Ok(bytes_used)
+ }
+ 
++// The slot comes from VDEC DQBUF, never from a round-robin prediction.
++// The exported plane vector lives for the entire encoder session.
++fn input_index<T>(
++    fixed: bool,
++    slot: Option<u32>,
++    exported: &[Arc<Vec<T>>],
++    planes: &[T],
++) -> Result<u32> {
++    if planes.len() != 3 {
++        return Err(video_error("expected three source planes"));
++    }
++    if !fixed {
++        return Ok(0);
++    }
++    let slot = slot.ok_or_else(|| video_error("missing VDEC lease"))?;
++    if !exported
++        .get(slot as usize)
++        .is_some_and(|v| std::ptr::eq(v.as_slice(), planes))
++    {
++        return Err(video_error("VDEC lease and exported planes differ"));
++    }
++    Ok(slot)
++}
++
++#[derive(Default)]
++struct Imports {
++    last: [Option<u32>; 4],
++    bound: u64,
++    changed: u64,
++    reused: u64,
++    queue_ns: u128,
++}
++
++impl Imports {
++    fn record(&mut self, index: u32, slot: u32, elapsed: Duration) {
++        match self.last[index as usize].replace(slot) {
++            None => self.bound += 1,
++            Some(old) if old != slot => self.changed += 1,
++            Some(_) => self.reused += 1,
++        }
++        self.queue_ns += elapsed.as_nanos();
++    }
++
++    fn report(&self, fixed: bool) {
++        eprintln!(
++            r#"{{"hcodec_indices":{},"binds":{},"changes":{},"reuses":{},"qbuf_ns":{}}}"#,
++            if fixed { 4 } else { 1 },
++            self.bound,
++            self.changed,
++            self.reused,
++            self.queue_ns
++        );
++    }
++}
++
+ pub(super) struct DmaH264Encoder {
+     device: File,
++    fixed: bool,
++    managed: Option<Arc<Mailbox>>,
++    imports: Imports,
+     pub(super) sources: Vec<DmaPlanes>,
+     output: Vec<PlaneMapping>,
+     pub(super) sizes: [usize; 3],
+@@ -61,6 +120,8 @@
+         bitrate: u32,
+         gop: u32,
+         jpeg_bt601_full_range: bool,
++        fixed: bool,
++        managed: Option<Arc<Mailbox>>,
+     ) -> Result<Self> {
+         let mut device = crate::linux::open_device(path, true).map_err(video_error)?;
+         let cap = ioctl::querycap::<Capability>(&device).map_err(video_error)?;
+@@ -69,7 +130,7 @@
+         }
+         let input = set_format(&mut device, INPUT, resolution, b"YM12", 3)?;
+         set_format(&mut device, CAPTURE, resolution, b"H264", 1)?;
+-        let sources = decoder
++        let sources: Vec<DmaPlanes> = decoder
+             .map(|source| source.export_capture(&input))
+             .transpose()?
+             .unwrap_or_default()
+@@ -96,12 +157,20 @@
+         };
+ 
+         let flags = MemoryConsistency::empty();
+-        if ioctl::reqbufs::<usize>(&device, INPUT, MemoryType::DmaBuf, 1, flags)
++        if fixed && (managed.is_none() || sources.len() != 4) {
++            return Err(video_error("fixed imports require four VDEC surfaces"));
++        }
++        // Only the DMA-BUF descriptor table grows. Keep a single encoded output.
++        let count = if fixed { 4 } else { 1 };
++        let granted = ioctl::reqbufs::<usize>(&device, INPUT, MemoryType::DmaBuf, count, flags)
++            .map_err(video_error)?;
++        if granted != count as usize {
++            let _ = ioctl::reqbufs::<usize>(&device, INPUT, MemoryType::DmaBuf, 0, flags);
++            return Err(video_error("unexpected encoder input count"));
++        }
++        if ioctl::reqbufs::<usize>(&device, CAPTURE, MemoryType::Mmap, 1, flags)
+             .map_err(video_error)?
+             != 1
+-            || ioctl::reqbufs::<usize>(&device, CAPTURE, MemoryType::Mmap, 1, flags)
+-                .map_err(video_error)?
+-                != 1
+         {
+             return Err(video_error("unexpected encoder queue size"));
+         }
+@@ -111,6 +180,9 @@
+         Ok(Self {
+             device,
+             sources,
++            fixed,
++            managed,
++            imports: Imports::default(),
+             output,
+             sizes,
+             strides,
+@@ -139,15 +211,17 @@
+ 
+     pub(super) fn encode_planes(
+         &mut self,
++        slot: Option<u32>,
+         sources: &[DmaBufHandle<File>],
+         bytes_used: [usize; 3],
+         pts: i64,
+         request_idr: bool,
+     ) -> Result<Option<EncodedFrame>> {
++        let index = input_index(self.fixed, slot, &self.sources, sources)?;
+         if request_idr {
+             set_control(&self.device, V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME, 0)?;
+         }
+-        let mut input = QBuffer::<DmaBufHandle<File>>::new(INPUT, 0);
++        let mut input = QBuffer::<DmaBufHandle<File>>::new(INPUT, index);
+         for ((source, bytes_used), required) in sources.iter().zip(bytes_used).zip(self.sizes) {
+             if bytes_used < required {
+                 return Err(video_error(
+@@ -158,7 +232,15 @@
+                 .planes
+                 .push(QBufPlane::new_from_handle(source, bytes_used));
+         }
++        let before = self.managed.as_ref().map(|_| Instant::now());
+         ioctl::qbuf::<_, ()>(&self.device, input).map_err(video_error)?;
++        if let (Some(start), Some(slot)) = (before, slot) {
++            self.imports.record(index, slot, start.elapsed());
++            let frames = self.imports.bound + self.imports.changed + self.imports.reused;
++            if frames == 1 || frames % 30 == 0 {
++                self.imports.report(self.fixed);
++            }
++        }
+         if !self.output_streaming {
+             ioctl::streamon(&self.device, INPUT).map_err(video_error)?;
+             self.output_streaming = true;
+@@ -171,6 +253,9 @@
+         )?;
+         let consumed = ioctl::dqbuf::<V4l2Buffer>(&self.device, INPUT, MemoryType::DmaBuf)
+             .map_err(video_error)?;
++        if consumed.index() != index || encoded.index() != 0 {
++            return Err(video_error("unexpected HCODEC completion index"));
++        }
+         if encoded.flags().contains(BufferFlags::ERROR)
+             || consumed.flags().contains(BufferFlags::ERROR)
+         {
+@@ -204,10 +289,32 @@
+ 
+ impl Drop for DmaH264Encoder {
+     fn drop(&mut self) {
+-        if self.output_streaming {
+-            let _ = ioctl::streamoff(&self.device, INPUT);
+-        }
+-        let _ = ioctl::streamoff(&self.device, CAPTURE);
++        let input_ok = !self.output_streaming || ioctl::streamoff(&self.device, INPUT).is_ok();
++        let output_ok = ioctl::streamoff(&self.device, CAPTURE).is_ok();
++        if let Some(mailbox) = &self.managed {
++            // The inherited descriptor can outlive our duplicate. Explicitly
++            // release imported planes while the VDEC exports are still valid.
++            let released = matches!(
++                ioctl::reqbufs::<usize>(
++                    &self.device,
++                    INPUT,
++                    MemoryType::DmaBuf,
++                    0,
++                    MemoryConsistency::empty()
++                ),
++                Ok(0)
++            );
++            self.imports.report(self.fixed);
++            eprintln!(
++                "HCODEC_RELEASE {} {} {}",
++                u8::from(input_ok),
++                u8::from(output_ok),
++                u8::from(released)
++            );
++            if !input_ok || !output_ok || !released {
++                mailbox.finish(Some(std::io::Error::other("HCODEC import cleanup failed")));
++            }
++        }
+     }
+ }
+ 
+@@ -226,3 +333,36 @@
+ fn video_error(error: impl std::fmt::Display) -> AppError {
+     AppError::VideoError(format!("Meson DMA MJPEG to H.264: {error}"))
+ }
++
++#[cfg(test)]
++mod import_tests {
++    use super::*;
++
++    #[test]
++    fn binding_follows_the_lease_and_rejects_a_different_allocation() {
++        let planes: Vec<_> = (0..4).map(|_| Arc::new(vec![1, 2, 3])).collect();
++        for i in [3, 1, 1, 2, 0] {
++            let view = &planes[i as usize];
++            assert_eq!(input_index(true, Some(i), &planes, view).unwrap(), i);
++            assert_eq!(input_index(false, Some(i), &planes, view).unwrap(), 0);
++        }
++        for wrong in [None, Some(0), Some(4), Some(u32::MAX)] {
++            assert!(input_index(true, wrong, &planes, &planes[1]).is_err());
++        }
++        assert!(input_index(true, Some(1), &planes, &[1, 2, 3]).is_err());
++        assert!(input_index(true, Some(1), &planes, &planes[1][..2]).is_err());
++    }
++
++    #[test]
++    fn distinguishes_initial_binding_from_reuse_and_rebinding() {
++        let mut single = Imports::default();
++        let mut fixed = Imports::default();
++        for slot in [3, 1, 1, 2, 0, 2] {
++            single.record(0, slot, Duration::from_nanos(20));
++            fixed.record(slot, slot, Duration::from_nanos(20));
++        }
++        assert_eq!((single.bound, single.changed, single.reused), (1, 4, 1));
++        assert_eq!((fixed.bound, fixed.changed, fixed.reused), (4, 0, 2));
++        assert_eq!(fixed.queue_ns, 120);
++    }
++}
