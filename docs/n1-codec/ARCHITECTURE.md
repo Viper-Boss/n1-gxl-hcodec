@@ -80,6 +80,39 @@ The ESParser-return-to-interrupt interval accounts for roughly 93% of the 4:2:2 
 
 The successful run took 10.44 seconds. The locally verified MJPEG module was temporarily loaded, the original module was restored, all test probes were removed and OneKVM 0.2.9 health passed. [Numeric results](vdec-segments-1080p.jsonl) · [Diagnostic overlay and synthetic inputs](vdec-segments-source.tar.gz).
 
+### VDEC JPEG complexity and four-slot pressure · 2026-12-19
+
+The Phicomm N1 (`6.18.65-ophub`, ARM64) decoded three baseline 1920×1080 4:2:2 JPEGs made from identical RGB pixels. The generator varied only Pillow's JPEG quality setting, using fixed default Huffman tables. Each case matched 64 frames after eight warm-up frames, with one JPEG in flight. The kernel clock framework reported `vdec_1` enabled at 666.67 MHz throughout. Each interval was summarized independently.
+
+| JPEG quality | File bytes | Submit to decode dequeue P50 / P95 (ms) | ESParser entry to return P50 (ms) | ESParser return to VDEC IRQ P50 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 25 | 184,642 | 27.93 / 28.75 | 0.74 | 26.22 |
+| 55 | 315,597 | 34.56 / 35.80 | 1.16 | 32.21 |
+| 90 | 622,750 | 47.20 / 48.92 | 2.19 | 43.40 |
+
+Q90 added 19.28 ms to the median submit-to-dequeue interval over Q25. The post-parser interval accounted for 17.18 ms of that increase. The IRQ-to-thread median stayed near 0.10 ms. With a slot available, that post-parser interval tracks JPEG complexity. The quality setting changes quantization and the compressed stream together. These traces give no separate timing for entropy decoding, IDCT, chroma scaling or firmware-side memory access.
+
+The DMA-BUF VDEC → HCODEC test held three, four, then three of the same four allocated VDEC capture slots, using Q55 in all phases. In each iteration it submitted the next JPEG while sending the oldest held frame to HCODEC. It returned that slot with `QBUF` only after dequeuing the consumed encoder input and encoded output. Each phase matched 40 frames after eight warm-up frames. HCODEC used a 60 fps setting, requested 3 Mbps, GOP 30 and initial IDR QP 32 throughout. The 60 fps value is an encoder setting. Values below are in milliseconds unless shown as counts.
+
+| Interval or count | Three held, before | Four held | Three held, after |
+| --- | ---: | ---: | ---: |
+| Submit to decode dequeue P50 / P95 | 34.83 / 35.97 | 59.88 / 61.11 | 34.53 / 35.42 |
+| ESParser entry to return P50 | 1.30 | 1.25 | 1.31 |
+| ESParser return to VDEC IRQ P50 | 32.06 | 57.36 | 32.06 |
+| HCODEC start to return initiation P50 | 18.49 | 18.63 | 17.98 |
+| Slot return initiation to recycle callback P50 / P95 | 4.35 / 8.97 | 6.55 / 9.62 | 5.01 / 9.28 |
+| ESParser entry to recycle callback P50 | 21.89 | 25.21 | 23.51 |
+| Recycle callback to VDEC IRQ P50 | 11.49 | 33.37 | 9.83 |
+| Decodes using the slot just returned | 0/40 | 40/40 | 0/40 |
+
+With all four slots held, median decode latency increased by about 25.20 ms over the mean of the two three-slot medians. ESParser ran while HCODEC held the oldest slot. In the full case, the median 33.37 ms from the recycle callback to the VDEC IRQ was close to the 33.36 ms from parser entry to IRQ with a spare slot. The recycle trace marks the driver's callback entry just before it writes the firmware mailbox. Both three-slot runs used the already-available slot, so their recycle-to-IRQ entries describe overlap with the older slot's return.
+
+Keeping one slot available to the firmware is the larger latency opportunity when backpressure occurs. Release any superseded frame the encoder never acquired and keep encoder-owned surfaces until its input dequeue. The driver recycle thread sleeps 5–10 ms between polls and checks that the mailbox is clear before recycling. Waking it on a return, with a retry for a busy mailbox, is a separate candidate to measure for tail latency. Even Q25 took 27.93 ms per serial decode, above the 16.67 ms budget for 1080p60. A slot-recycle change alone is therefore insufficient for 60 fps on this fixture.
+
+The successful maintenance run took 19.90 seconds. An earlier attempt stopped at an encoder buffer error and restored the baseline. The successful rerun set the same QP floor for all coupled phases. Both attempts used only synthetic inputs and the previously verified modules. The original decoder was restored, the encoder was unloaded, and OneKVM 0.2.9 reported healthy with its container identity, start time and restart count unchanged. Temporary files and probes were removed. [Numeric results](vdec-complexity-occupancy.jsonl) · [Diagnostic source overlay and fixtures](vdec-complexity-occupancy-source.tar.gz).
+
+For reproduction, extract [the service source archive](n1-codec-source.tar.gz) and overlay the diagnostic archive at its root. The overlay includes the exact JPEGs, their generator, the trace tests and the ARM64 build helper used in this run. `run_complexity.py` expects the verified N1 broker installation from this experiment. It checks the broker, executable, fixtures, drivers and firmware, takes the production hardware lock, and restores the original module before releasing it.
+
 ### HCODEC isolation experiment · 2026-12-12
 
 On the same N1, the already verified driver lease was used for a 17.6-second synthetic test, without opening the USB capture device or streaming any video. Two deliberately complex, alternating 1080p JPEGs were predecoded once into I420 DMA-BUFs. At each encoder rate setting (30 and 60 fps, requested 3 Mbps, GOP 30), 64 frames were measured in each phase after four warm-up frames, using the same encoder instance. In the middle phase a separate VDEC context continuously decoded the same fixtures.
