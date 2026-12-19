@@ -1,0 +1,97 @@
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -13,6 +13,8 @@
+ mod parallel;
+ #[cfg(target_os = "linux")]
+ mod software;
++#[cfg(target_os = "linux")]
++mod luma;
+ #[cfg(all(target_os = "linux", feature = "webrtc-output"))]
+ mod webrtc_output;
+ 
+--- a/engine/src/software.rs
++++ b/engine/src/software.rs
+@@ -165,6 +165,14 @@
+ 
+         let decoded = yuv.convert(jpeg, &mut self.maps, self.strides, self.size);
+         if decoded {
++            if crate::luma::enabled() {
++                crate::luma::apply(
++                    &mut self.maps[0],
++                    self.strides[0],
++                    self.size.width as usize,
++                    self.size.height as usize,
++                );
++            }
+             for (index, map) in self.maps.iter_mut().enumerate() {
+                 let divisor = if index == 0 { 1 } else { 2 };
+                 pad_plane(
+--- /dev/null
++++ b/engine/src/luma.rs
+@@ -0,0 +1,66 @@
++//! Experimental match to the GXL 4:2:2 MJPEG horizontal luma response.
++pub(super) fn enabled() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| std::env::var("N1_MATCH_VDEC_Y").as_deref() == Ok("1"))
++}
++
++// Visible samples only, before padding and DMA_BUF_SYNC_END. Replicate edges.
++pub(super) fn apply(y: &mut [u8], stride: usize, width: usize, height: usize) {
++    assert!(width > 0 && width <= stride && height <= y.len() / stride);
++    for row in y.chunks_exact_mut(stride).take(height) {
++        let row = &mut row[..width];
++        let mut left = row[0];
++        #[allow(unused_mut)]
++        let mut x = 0;
++        #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
++        {
++            use std::arch::aarch64::*;
++            // Each iteration has 16 visible samples plus a right neighbour.
++            // Keep the unmodified preceding vector across in-place stores.
++            unsafe {
++                let mut prev = vdupq_n_u8(left);
++                while x + 16 < width {
++                    let p = row.as_mut_ptr().add(x);
++                    let center = vld1q_u8(p);
++                    let l = vextq_u8::<15>(prev, center);
++                    let r = vld1q_u8(p.add(1));
++                    // floor((l+r)/2), then rounded average with center.
++                    vst1q_u8(p, vrhaddq_u8(vhaddq_u8(l, r), center));
++                    prev = center;
++                    x += 16;
++                }
++                left = vgetq_lane_u8::<15>(prev);
++            }
++        }
++        for i in x..width {
++            let center = row[i];
++            let right = row[(i + 1).min(width - 1)];
++            row[i] = ((left as u16 + 2 * center as u16 + right as u16 + 2) >> 2) as u8;
++            left = center;
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::apply;
++    #[test]
++    fn matches_out_of_place_with_padding() {
++        for w in [1, 2, 15, 16, 17, 31, 32, 33, 1920] {
++            let stride = w + 11;
++            let src: Vec<u8> = (0..stride * 4).map(|i| ((i * 173) ^ (i >> 2)) as u8).collect();
++            let mut expected = src.clone();
++            for y in 0..3 {
++                for x in 0..w {
++                    let p = y * stride + x;
++                    let l = src[p - usize::from(x != 0)];
++                    let r = src[p + usize::from(x + 1 < w)];
++                    expected[p] = ((l as u16 + 2 * src[p] as u16 + r as u16 + 2) / 4) as u8;
++                }
++            }
++            let mut actual = src;
++            apply(&mut actual, stride, w, 3);
++            assert_eq!(actual, expected);
++        }
++    }
++}

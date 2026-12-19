@@ -195,6 +195,64 @@ VC cost 6.99 ms more than VX. Changing luma alone reproduced nearly the entire d
 
 Download the [per-frame numbers](hcodec-source-switch.jsonl.gz) and [diagnostic overlay with fixture](hcodec-source-switch-bench.tar.gz), then run `python3 summarize.py hcodec-source-switch.jsonl.gz`. Extract the overlay at the root of the clean [service source](n1-codec-source.tar.gz) and use the preceding capture and engine build steps. The runner verifies the specific N1 broker, modules and firmware. Its default path runs live and sequence tests. The `--controls-only` path runs the supplemental plane tests plus C and V. Frame intervals are in nanoseconds. Only timing and QP are retained from driver events. Live media remained in memory on the N1.
 
+### Hybrid luma matching and the 16 ms target · 2026-12-19
+
+**Result.** In two short 1080p60 runs with the N1 directly reading a capture card, hybrid HCODEC time averaged **13.855 ms** with a **15.341 ms** P95 after matching. Of 596 outputs, 575 finished below 16 ms. The two passes delivered 299 and 297 frames from 300 inputs each. Strict alternation on a synthetic image with dense texture still averaged **23.448 ms**. The candidate softens horizontal detail. It defaults to off and was left out of the installed service.
+
+#### What differs between the decoders
+
+We predicted VDEC luma from CPU output at 135,324 interior points in a synthetic 4:2:2 Q55 JPEG. Fitting only gain and offset gave a root mean square error of 12.66 luma levels. A 5×5 neighborhood reduced that to 0.475. The left, center and right coefficients on the current row were 0.2504, 0.5002 and 0.2503 with an intercept near 0.42. This describes the observed response. The exact firmware stage responsible remains unknown.
+
+After libyuv produces I420, before edge padding and DMA-BUF write completion, the candidate applies `Y' = (left + 2×center + right + 2) >> 2` in place. It replicates edge pixels and preserves flat fields. Only visible CPU luma changes. Chroma and VDEC frames stay untouched. AArch64 NEON processes 16 pixels at a time, retaining the original preceding vector, with a scalar tail and no extra frame buffer. Smaller edge changes between alternating frames could reduce inter-frame coding work. The measurements support that explanation, though we did not count internal search operations.
+
+#### Consistency and fidelity
+
+| Same JPEG | CPU vs VDEC Y MAE, raw → matched | Pair PSNR, dB | Pair SSIM | CPU vs pre-JPEG PSNR, dB | CPU vs pre-JPEG SSIM |
+|---|---:|---:|---:|---:|---:|
+| Q55 texture, fit | 6.094 → 0.410 | 25.00 → 51.87 | 0.9403 → 0.9994 | 29.78 → 25.06 | 0.9846 → 0.9375 |
+| Same scene Q25 | 5.435 → 0.179 | 25.63 → 55.19 | 0.9454 → 0.9996 | 24.89 → 23.82 | 0.9524 → 0.9171 |
+| Same scene Q90 | 6.007 → 0.819 | 25.44 → 48.67 | 0.9427 → 0.9993 | 41.34 → 25.46 | 0.9987 → 0.9431 |
+| Desktop Q80 without noise patch | 2.178 → 0.122 | 30.40 → 56.54 | 0.9809 → 0.9996 | 38.48 → 30.21 | 0.9969 → 0.9799 |
+| Capture card, 6 paired frames | 2.928 → 0.144 | 26.66 → 52.10 | 0.9682 → 0.9990 | Unavailable | Unavailable |
+
+The live pair's luma MAE fell **95.1%**, while desktop PSNR against the original fell **8.27 dB**. Fine text and vertical edges may soften. The synthetic reference is Pillow Y from the RGB image before JPEG compression. Metrics cover the full visible 1920×1080 luma plane. PSNR uses peak 255 and pooled MSE. SSIM averages non-overlapping uniform 8×8 windows with population moments. Each live JPEG was decoded twice in a separate quality pass outside the timed stream. Final H.264 reconstruction quality and browser appearance remain unmeasured.
+
+#### Fixed-picture alternation
+
+V denotes VDEC and C denotes CPU. Each session reused predecoded Q55 buffers. VC alternates strictly. We ran the sequence forward and in reverse, opening a fresh encoder each time and measuring 48 P frames after eight warm-ups. The initial IDR QP floor was 38, with subsequent QP chosen by rate control. Requested rate was 3 Mbps with GOP 60.
+
+| Input | HCODEC mean / P95, ms | Command to IRQ, ms | Below 16 ms | Bytes / P frame | Mean QP |
+|---|---:|---:|---:|---:|---:|
+| V | 17.909 / 20.148 | 17.006 | 26/96 | 3,409 | 28.48 |
+| VC raw | 25.109 / 27.090 | 23.294 | 0/96 | 31,532 | 43.58 |
+| VC matched | 23.448 / 25.408 | 21.737 | 0/96 | 10,028 | 43.56 |
+
+Matching saved **1.661 ms** and reduced bytes per P frame by **68.2%**. Repeating the same V frame already exceeded 16 ms on average with this noise patch. Chroma differences and rounding residuals remain after matching Y.
+
+#### Live capture
+
+Phicomm N1, S905D/GXL, Linux 6.18.65-ophub. Each pass captured 300 UVC MJPEG 4:2:2 inputs over about five seconds. The order was hardware, hybrid raw, hybrid matched, then the reverse. All used stable DMA-BUF slots, no extra reserved VDEC slot and two CPU workers in hybrid mode. Matching was the only configuration change between hybrid arms. Each pass sampled a new live interval, so scene content could vary.
+
+| Mode | HCODEC mean / P95, ms | Command to IRQ, ms | Below 16 ms | Output fps | Drops / 600 | Process CPU | Bytes / frame | H.264 Mbps |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Hardware | 14.602 / 15.712 | 12.931 | 310/324 | 32.39 | 276 (46.00%) | 32.44% | 8,279 | 2.146 |
+| Hybrid raw | 23.243 / 28.638 | 22.525 | 6/432 | 42.86 | 168 (28.00%) | 108.43% | 17,921 | 6.145 |
+| Hybrid matched | 13.855 / 15.341 | 13.169 | 575/596 | 59.95 | 4 (0.67%) | 112.57% | 8,983 | 4.308 |
+
+- HCODEC time fell **9.388 ms (40.4%)**, including a 9.356 ms reduction from command to IRQ. Hybrid VDEC P frames fell from 23.442 to 13.885 ms and CPU P frames from 23.271 to 13.715 ms. Of 586 matched P frames, 578 followed a switch in source. Mean QP fell from 48.08 to 21.39 with rate control active. Bytes per output fell 49.9%, with 7,741,666 vs 5,354,101 bytes across the two passes per arm. Payload rate fell 29.9% and remained above the requested rate.
+- Across 303 corrections, thread CPU time averaged **2.017 ms** with a **2.456 ms** P95. Elapsed time averaged **2.074 ms** with a **2.630 ms** P95. Matching alone consumed 5.87% of one core. Combined capture and engine CPU rose 4.14 percentage points with 100% representing one core. System busy time rose from 33.33% to 34.87%. Correction and encoding can overlap.
+- UVC dequeue to local receipt of a complete H.264 packet fell from 88.72 / 87.16 to 47.33 / 47.18 ms at the median in the two passes. P95 fell from 102.50 / 101.71 to 64.25 / 60.80 ms. The raw hybrid arm dropped 168 ready frames. The matched arm dropped three ready frames and one at scheduling. All performance passes had zero UVC sequence gaps, invalid inputs and encode errors.
+- HCODEC time includes submission, waiting and completion, including live keyframes. Command to IRQ is a subinterval with 1,346 complete pairs among 1,352 live outputs. All frames contribute to total times. Output fps divides summed output intervals by summed first-to-last packet spans. Payload rate uses mean bytes × 8 × fps. Scaling input cadence by the retained fraction gives about 59.52 fps with matching. Including process startup and shutdown gives 57.28 fps. Sustained 60 fps, network delivery and browser playback remain unverified.
+
+#### Candidate and reproduction
+
+[Standalone patch](hcodec-match-vdec-y.patch) · [Per-frame and quality data](hcodec-luma.jsonl.gz) · [Diagnostic overlay and synthetic fixtures](hcodec-luma-bench.tar.gz) · [Base service](n1-codec-source.tar.gz)
+
+1. From the extracted base root, run `git apply --check /path/hcodec-match-vdec-y.patch` then `git apply /path/hcodec-match-vdec-y.patch`. Set `N1_MATCH_VDEC_Y=1` only for the experimental engine process. The flag is cached on first use. Restart that process without the variable to disable it. It affects all frames on this software decode path. We recommend testing in hybrid mode only. The isolated patch passed 11 native tests, 11 ARM64 QEMU tests, a separate WebRTC loopback test and the static ARM64 build.
+2. To reproduce the analysis, unpack the diagnostic archive and run `python3 fit.py hcodec-luma.jsonl.gz` with NumPy and `python3 summarize_luma.py hcodec-luma.jsonl.gz` alongside the data. The first row contains synthetic fit statistics. Quality arrays contain absolute error sum, signed error sum, squared error sum and mean SSIM. Cost arrays contain elapsed nanoseconds and thread CPU microseconds.
+3. For hardware reproduction, overlay the diagnostic archive on a separate clean base. It already contains matching. Use the build environment described above, `bash build-engine.sh` and `aarch64-linux-gnu-gcc -O2 -Wall -Wextra -Werror -static -o uvc-pipe uvc-pipe.c`. The diagnostic build passed 12 native and 12 QEMU tests plus the loopback test. Use only an idle lab unit with the verified modules, firmware and matching installation. Run `python3 -EB run_sources.py ENGINE_SHA256 BROKER_SHA256 UVC_SHA256` with trusted hashes for the engine, hardware.py and capture binary. Use `--fit` for calibration alone or `--controls-only` for synthetic tests. The default includes live capture. We used a transient service with a 115 s runtime limit and core dumps disabled. Temporary module changes carry a risk of disconnection.
+4. Calibration and comparison ran for 3.13 and 48.29 seconds. Live media stayed in N1 memory. Only numeric observations and source labels were exported for live inputs. Both runs restored the stock decoder, unloaded the test encoder and returned to 1080p30 MJPEG. Temporary probes and staging files were removed. The separate service remained active. OneKVM 0.2.9 passed health checks with unchanged container ID, start time and restart count.
+
 ### HCODEC isolation experiment · 2026-12-12
 
 On the same N1, the already verified driver lease was used for a 17.6-second synthetic test, without opening the USB capture device or streaming any video. Two deliberately complex, alternating 1080p JPEGs were predecoded once into I420 DMA-BUFs. At each encoder rate setting (30 and 60 fps, requested 3 Mbps, GOP 30), 64 frames were measured in each phase after four warm-up frames, using the same encoder instance. In the middle phase a separate VDEC context continuously decoded the same fixtures.
