@@ -8,6 +8,8 @@
 
 原版 OneKVM 输出纯 MJPEG，独立服务用 GXL VDEC 硬解，通过 DMA-BUF 把 I420 帧交给 HCODEC 硬编，再通过 WebRTC 播放 H.264。
 
+**[3390 采集卡直连开关与界面预览](docs/n1-codec/UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。控制台候选已通过本地测试，尚未部署到 N1。
+
 | 测试 | 结果 |
 | --- | --- |
 | 1080p30 纯硬件直采候选 | [采集卡直连 VDEC 与 HCODEC](docs/n1-codec/UVC-DIRECT.zh-CN.md)。本机管道对照中进程 CPU 时间降低 **45.8%**，PSS 减少 0.98 MiB。另测 Chrome 呈现 **29.99 fps**。60 Hz 输入时硬件输出 37.39 fps。 |

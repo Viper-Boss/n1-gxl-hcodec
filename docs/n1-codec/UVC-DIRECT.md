@@ -2,6 +2,8 @@
 
 [中文](UVC-DIRECT.zh-CN.md) · [Service architecture](ARCHITECTURE.md) · [Candidate patch](uvc-direct.patch) · 2026-12-20
 
+**[Direct camera switch and UI preview](UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The console candidate passed local checks and awaits N1 deployment.
+
 **Use 1080p30 for this hardware path.** On this Phicomm N1, the second revision reduced capture and codec CPU time by 45.8% and median process PSS by 0.98 MiB. In a separate WebRTC segment Chrome presented 29.99 fps with every JPEG decoded on the N1's VDEC. At 60 Hz input the hardware path delivered about 37.39 fps to a local sink.
 
 This experiment targets the standalone service. Both sessions ended with stock drivers and 1080p30 MJPEG restored. The OneKVM 0.2.9 application, settings and container were unchanged. The installed service on port 3390 retains its original input path. Direct capture requires exclusive access to an idle camera and cannot share capture with OneKVM.

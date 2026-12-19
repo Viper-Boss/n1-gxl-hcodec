@@ -2,6 +2,8 @@
 
 [中文](ARCHITECTURE.zh-CN.md) · [Independent service source bundle](n1-codec-source.tar.gz)
 
+**[Direct camera switch and UI preview](UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The console candidate passed local checks and awaits N1 deployment.
+
 **[Direct UVC hardware path](UVC-DIRECT.md)** · [Standalone patch](uvc-direct.patch)
 
 With exclusive access to an idle camera, VDEC and HCODEC processed all 1,440 frames at 1080p30. Chrome presented 29.99 fps. This experiment bypasses the OneKVM input path described below. The installed service is unchanged.

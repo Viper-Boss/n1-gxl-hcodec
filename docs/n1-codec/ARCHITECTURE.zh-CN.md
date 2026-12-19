@@ -2,6 +2,8 @@
 
 [English](ARCHITECTURE.md) · [独立服务源码包](n1-codec-source.tar.gz)
 
+**[3390 采集卡直连开关与界面预览](UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。控制台候选已通过本地测试，尚未部署到 N1。
+
 **[采集卡直连硬件编解码](UVC-DIRECT.zh-CN.md)** · [独立候选补丁](uvc-direct.patch)
 
 独占空闲采集卡时，1080p30 的 1,440 帧全部经 VDEC 和 HCODEC 处理，Chrome 呈现 29.99 fps。直采实验绕过下面介绍的 OneKVM 输入路径。已安装的服务保持原样。

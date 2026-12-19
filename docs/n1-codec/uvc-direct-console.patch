@@ -1,0 +1,953 @@
+diff --git a/hardware.py b/hardware.py
+--- a/hardware.py
++++ b/hardware.py
+@@ -15,7 +15,8 @@
+ DEC, ENC = RELEASE / "meson-vdec.ko", RELEASE / "amvenc_avc.ko"
+ PARAMS = RELEASE / "encoder.parameters"
+ D, E, H = "/dev/video0", "/dev/video3", "/dev/dma_heap/linux,cma"
+-NODES = {b"H": (D, E), b"S": (E, H), b"M": (D, E, H)}
++UVC = "/dev/video1"
++NODES = {b"U": (D, E), b"H": (D, E), b"S": (E, H), b"M": (D, E, H)}
+ HASHES = {
+     DEC: "736a83bf918f053efdfafe58e86b4798093f7314a4e9013486bf3af2bb54b4c2",
+     ENC: "f7bfb85aec40bb744b5c74101a4dc541f1605fa2baa4dec1f048edef522b442c",
+@@ -75,12 +76,48 @@
+     raise RuntimeError("codec still busy")
+ 
+ 
++def reserve_camera():
++    # Fixed aarch64 Linux UAPI. No VIDIOC_S_FMT, S_PARM or STREAMON here.
++    check = subprocess.run(["fuser", UVC, "/dev/video2"], capture_output=True, timeout=3)
++    require(check.returncode == 1 and not check.stderr and not check.stdout, "camera busy or unknown")
++    fd = os.open(UVC, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
++    try:
++        # Pin the verified node and get exclusive buffer ownership on this open
++        # file description. Engine REQBUFS on the same fd replaces unmapped slots.
++        sysfs = Path("/sys/class/video4linux/video1")
++        device = os.fstat(fd).st_rdev
++        require((sysfs / "dev").read_text().strip() == f"{os.major(device)}:{os.minor(device)}"
++                and (sysfs / "device/driver").resolve(strict=True).name == "uvcvideo", "unexpected camera")
++        fmt = bytearray(208)
++        struct.pack_into("I", fmt, 0, 1)
++        fcntl.ioctl(fd, 0xc0d05604, fmt)  # VIDIOC_G_FMT
++        require(struct.unpack_from("II4s", fmt, 8) == (1920, 1080, b"MJPG"), "requires 1080p MJPEG")
++        parm = bytearray(204)
++        struct.pack_into("I", parm, 0, 1)
++        fcntl.ioctl(fd, 0xc0cc5615, parm)  # VIDIOC_G_PARM
++        num, den = struct.unpack_from("II", parm, 12)
++        require(num > 0 and den == 30 * num, "requires 30 fps")
++        request = bytearray(struct.pack("5I", 2, 1, 1, 0, 0))
++        fcntl.ioctl(fd, 0xc0145608, request)  # VIDIOC_REQBUFS, VIDEO_CAPTURE, MMAP
++        require(2 <= struct.unpack_from("I", request)[0] <= 4, "unexpected camera buffers")
++        return fd
++    except BaseException:
++        os.close(fd)
++        raise
++
++
+ def lease(peer, mode):
+     original = preflight()
+     params = PARAMS.read_text().split()
+     decoder = encoder = removed = False
+     handles = []
+     try:
++        if mode == b"U":
++            try:
++                handles.append(reserve_camera())
++            except (OSError, RuntimeError, subprocess.TimeoutExpired):
++                peer.sendall(b"B")
++                return
+         command("rmmod", "meson_vdec")
+         removed = True
+         command("insmod", DEC, "mjpeg_test_422=1")
+diff --git a/control.py b/control.py
+--- a/control.py
++++ b/control.py
+@@ -1,6 +1,8 @@
+ """Independent HTTP control panel for the N1 codec engine."""
+ 
+ import argparse
++from contextlib import nullcontext
++import select
+ from http.client import HTTPException
+ from itertools import chain
+ import os
+@@ -18,14 +20,14 @@
+ 
+ from mjpeg_source import (SESSION, SourceAuthError, SourceError, capture_source_info,
+                           checked_frames, drain_startup, feed_engine, one_kvm_source, operating_point)
+-from monitor import engine_rates, host_rates, host_sample, transport_rates
++from monitor import engine_rates, host_rates, host_sample, process_rates, process_sample, transport_rates
+ 
+ 
+ MODES = ("software", "hardware", "hybrid")
+ ROOT = Path(__file__).resolve().parent
+ MAX_SIGNAL = 65536
+ LEASE_PATH = "/run/n1-codec-hardware.sock"
+-REQUESTS = {"hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
++REQUESTS = {"uvc": (b"U", (3, 0, 1)), "hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
+ STATIC = {
+     "/": ("index.html", "text/html; charset=utf-8"),
+     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+@@ -53,6 +55,8 @@
+     if reply != b"K" or flags & socket.MSG_CTRUNC or len(handles) != len(indexes):
+         for fd in handles:
+             os.close(fd)
++        if reply == b"B":
++            raise SourceError("采集卡忙或格式不符。请关闭其他预览，确认设备为 1080p30 MJPEG。")
+         raise SourceError("硬件申请失败。请检查驱动版本、设备占用和温度。")
+     for index, fd in zip(indexes, handles):
+         nodes[index] = f"fd:{fd}"
+@@ -81,8 +85,15 @@
+         self.sample = host_sample()
+         self.sample_at = 0
+         self.host = {}
++        self.process_sample = None
++        self.usage = {}
+         self.mode = None
+         self.session = None
++        self.direct_enabled = bool(args.enable_engine and getattr(args, "on_demand", False)
++                                   and getattr(args, "direct_uvc", False))
++        self.direct = False
++        self.last_encoded = 0
++        self.encoded_count = 0
+         self.process = None
+         self.stop_requested = False
+         self.metrics = {}
+@@ -104,20 +115,35 @@
+                 self.host = host_rates(self.sample, sample)
+                 self.sample = sample
+                 self.sample_at = now
++                current = process_sample(self.process.pid, now) if self.process else None
++                self.usage = process_rates(self.process_sample, current)
++                self.process_sample = current
+             return {
+                 "state": self.state, "mode": self.mode, "error": self.error,
+-                "enabled": self.args.enable_engine, "host": self.host, "engine": {**self.metrics, **self.arrival},
++                "enabled": self.args.enable_engine, "host": self.host, "process": self.usage,
++                "engine": {**self.metrics, **self.arrival},
+                 "transport": self.transport, "source_label": self.source_label,
+                 "capture": {"width": self.args.width, "height": self.args.height, "fps": self.args.fps},
+                 "active_capture": self.active_capture,
++                "direct_enabled": self.direct_enabled, "direct_active": self.direct,
+                 "startup_skipped": self.startup_skipped,
+                 "cpu_workers": self.args.workers,
+             }
+ 
+-    def start(self, mode, session):
++    def source_info(self, session):
++        with self.lock:
++            direct = self.direct
++        return capture_source_info(self.args.one_kvm_port, session, direct=direct)
++
++    def start(self, mode, session, direct=False):
++        if direct and (not self.direct_enabled or mode != "hardware"):
++            return 409, "直采仅在启用独立硬件服务的硬件解码档可用。"
++        with self.lock:
++            if self.session is not None:
++                return 409, "已有转码任务。请先停止该任务，再切换模式。"
+         if self.args.enable_engine:
+             try:
+-                info = capture_source_info(self.args.one_kvm_port, session)
++                info = capture_source_info(self.args.one_kvm_port, session, direct=direct)
+             except SourceAuthError as exc:
+                 return 401, str(exc)
+             except SourceError as exc:
+@@ -130,6 +156,8 @@
+             if self.session is not None:
+                 return 409, "已有转码任务。请先停止该任务，再切换模式。"
+             self.session = session
++            self.direct = direct
++            self.last_encoded = self.encoded_count = 0
+             self.startup_skipped = None
+             self.owner_seen = monotonic()
+             self.mode = mode
+@@ -138,7 +166,7 @@
+             self.metrics = {}
+             self.transport = {}
+             self.stop_requested = False
+-        threading.Thread(target=self._run, args=(session, mode), daemon=True).start()
++        threading.Thread(target=self._run, args=(session, mode, direct), daemon=True).start()
+         return 202, "正在连接采集源。"
+ 
+     def seen(self, session):
+@@ -193,7 +221,28 @@
+             return 422, {"message": reply.get("error", "WebRTC 协商失败。")}
+         return 200, reply
+ 
+-    def _run(self, session, mode):
++    def _watch_direct(self, process, peer, session):
++        # No stdin feed in this path. Supervise the lease and the session here.
++        recheck = monotonic() + 15
++        while process.poll() is None:
++            now = monotonic()
++            with self.lock:
++                if self.stop_requested:
++                    return
++                if now - self.owner_seen > 90:
++                    raise SourceError("控制页已离线，直采已停止。")
++                if now - self.last_encoded > 5:
++                    raise SourceError("未收到新的 H.264 帧，直采已停止。")
++            if select.select([peer], [], [], 0.25)[0]:
++                raise SourceError("硬件服务连接已断开。")
++            if now >= recheck:
++                info = self.source_info(session)
++                if info["switching"] or info["stream_mode"] != "mjpeg":
++                    raise SourceError("OneKVM 串流模式发生变化，直采已停止。")
++                recheck = monotonic() + 15
++        raise SourceError("直采已退出，请检查输入信号、帧率和硬件状态。")
++
++    def _run(self, session, mode, direct=False):
+         args = self.args
+         process = None
+         readers = []
+@@ -210,34 +259,43 @@
+                                        capture_output=True, timeout=4)
+                 if check.returncode:
+                     raise SourceError("视频设备未通过格式检查。")
+-            with one_kvm_source(args.one_kvm_port, session) as frames:
+-                # Opening the first stream can change the UVC node's idle format.
+-                first = next(frames, None)
+-                if not first:
+-                    raise SourceError("没有收到 MJPEG 帧。")
+-                point = operating_point(capture_source_info(args.one_kvm_port, session), mode)
+-                verified = checked_frames(chain([first], frames), point)
+-                next(verified)
+-                del first
++            if direct:
++                nodes.append(None)
++            with (nullcontext(None) if direct else one_kvm_source(args.one_kvm_port, session)) as frames:
++                if direct:
++                    # The broker and engine verify the actual UVC format independently.
++                    point = dict(width=1920, height=1080, fps=30, source_fps=30)
++                else:
++                    # Opening the first stream can change the UVC node's idle format.
++                    first = next(frames, None)
++                    if not first:
++                        raise SourceError("没有收到 MJPEG 帧。")
++                    point = operating_point(capture_source_info(args.one_kvm_port, session), mode)
++                    verified = checked_frames(chain([first], frames), point)
++                    next(verified)
++                    del first
+                 runtime = TemporaryDirectory(prefix="n1rtc-")
+                 path = Path(runtime.name) / "s"
+-                with drain_startup(verified) as startup:
++                with (nullcontext(None) if direct else drain_startup(verified)) as startup:
+                     if args.on_demand:
+                         with self.lock:
+                             if self.stop_requested:
+                                 return
+                         peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+-                        handles = acquire(peer, mode, nodes)
++                        handles = acquire(peer, "uvc" if direct else mode, nodes)
+                         acquired = True
++                    inputs = ([f"--uvc={nodes[3]}"] if direct else
++                              [f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}"])
+                     command = [str(args.engine), *nodes[:2], str(point["width"]),
+                                str(point["height"]), str(point["fps"]), str(args.kbps), f"--mode={mode}",
+-                               f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}",
++                               *inputs,
+                                "--jpeg-bt601-full-range", f"--webrtc-socket={path}"]
+                     with self.lock:
+                         if self.stop_requested:
+                             return
+                         process = self.process = subprocess.Popen(
+-                            command, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
++                            command, stdin=subprocess.DEVNULL if direct else subprocess.PIPE,
++                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             pass_fds=tuple(handles)
+                         )
+                     for fd in handles:
+@@ -249,13 +307,15 @@
+                     for reader in readers:
+                         reader.start()
+                     deadline = monotonic() + 4
+-                    while not path.exists():
++                    while not path.exists() or (direct and not self.last_encoded):
++                        if self.stop_requested:
++                            return
+                         if process.poll() is not None or monotonic() > deadline:
+                             raise SourceError("编码器启动失败，正在释放硬件。")
+-                        if startup.done():
++                        if startup is not None and startup.done():
+                             startup.result()
+                         sleep(.01)
+-                skipped = 1 + startup.result()
++                skipped = None if direct else 1 + startup.result()
+                 with self.lock:
+                     if self.stop_requested:
+                         return
+@@ -263,6 +323,9 @@
+                     self.transport_path = path
+                     self.active_capture = point
+                     self.state = "running"
++                if direct:
++                    self._watch_direct(process, peer, session)
++                    return
+                 feed_engine(self._frames(verified), process.stdin,
+                             point["fps"] if point["source_fps"] > point["fps"] else None)
+                 process.stdin.close()
+@@ -285,7 +348,8 @@
+                     reader.join()
+                 for pipe in (process.stdin, process.stderr):
+                     try:
+-                        pipe.close()
++                        if pipe is not None:
++                            pipe.close()
+                     except OSError:
+                         pass
+             for fd in handles:
+@@ -303,6 +367,9 @@
+                 runtime.cleanup()
+             with self.lock:
+                 self.process = None
++                self.usage = {}
++                self.process_sample = None
++                self.direct = False
+                 self.active_capture = None
+                 self.startup_skipped = None
+                 self.transport_path = None
+@@ -330,6 +397,9 @@
+                     rates = engine_rates(last_engine_sample, current) if last_engine_sample else {}
+                     last_engine_sample = current
+                     with self.lock:
++                        if current.get("h264_frames", 0) > self.encoded_count:
++                            self.last_encoded = monotonic()
++                            self.encoded_count = current["h264_frames"]
+                         self.metrics = rates
+             except (ValueError, TypeError, KeyError):
+                 continue
+@@ -370,7 +440,7 @@
+             if not session:
+                 return self._json(401, {"message": "请先在同一个主机名下登录 OneKVM。"})
+             try:
+-                info = capture_source_info(self.server.engine.args.one_kvm_port, session)
++                info = self.server.engine.source_info(session)
+             except SourceAuthError as exc:
+                 return self._json(401, {"message": str(exc)})
+             except SourceError as exc:
+@@ -393,7 +463,7 @@
+             return self._json(401, {"message": "请先在同一个主机名下登录 OneKVM。"})
+         if self.path == "/api/offer":
+             try:
+-                capture_source_info(self.server.engine.args.one_kvm_port, session)
++                self.server.engine.source_info(session)
+             except SourceAuthError as exc:
+                 return self._json(401, {"message": str(exc)})
+             except SourceError as exc:
+@@ -410,12 +480,14 @@
+             status, message = self.server.engine.stop(session)
+         else:
+             try:
+-                mode = self._read_json(64)["mode"]
+-                if mode not in MODES:
++                request = self._read_json(64)
++                mode = request["mode"]
++                direct = request.get("direct", False)
++                if mode not in MODES or type(direct) is not bool:
+                     raise ValueError
+             except (ValueError, KeyError, TypeError, OSError):
+                 return self._json(400, {"message": "请选择有效的解码模式。"})
+-            status, message = self.server.engine.start(mode, session)
++            status, message = self.server.engine.start(mode, session, direct)
+         self._json(status, {"message": message})
+ 
+     def _read_json(self, max_length):
+@@ -466,6 +538,7 @@
+     cli.add_argument("--one-kvm-port", type=int, default=3389)
+     cli.add_argument("--enable-engine", action="store_true")
+     cli.add_argument("--on-demand", action="store_true")
++    cli.add_argument("--direct-uvc", action="store_true", help="Offer exclusive 1080p30 hardware capture")
+     cli.add_argument("--engine", type=Path, default=ROOT / "n1-codec-engine-arm64")
+     cli.add_argument("--decoder", default="/dev/video0")
+     cli.add_argument("--encoder", default="/dev/video3")
+@@ -476,6 +549,8 @@
+     cli.add_argument("--kbps", type=int, default=5000)
+     cli.add_argument("--workers", type=int, choices=range(1, 5), default=2)
+     args = cli.parse_args()
++    if args.direct_uvc and not (args.enable_engine and args.on_demand):
++        cli.error("--direct-uvc requires --enable-engine --on-demand")
+     if args.on_demand and not handshake():
+         raise SystemExit("Local codec broker unavailable")
+     with ControlServer((args.bind, args.port), Handler, args.allow_cidr) as http:
+diff --git a/monitor.py b/monitor.py
+--- a/monitor.py
++++ b/monitor.py
+@@ -1,5 +1,6 @@
+ """Sample N1 resource usage and calculate rates from cumulative engine counters."""
+ 
++import os
+ from pathlib import Path
+ 
+ 
+@@ -79,3 +80,32 @@
+         "rtp_mbps": delta("rtp_bytes") * 8 / seconds / 1_000_000,
+         "transport_drops_per_second": delta("rtp_queue_drops") / seconds,
+     }
++
++def process_sample(pid, now, proc=Path("/proc")):
++    """Process CPU ticks and proportional memory of the engine, including RTC."""
++    try:
++        root = proc / str(pid)
++        values = (root / "stat").read_text().rsplit(")", 1)[1].split()
++        seconds = (int(values[11]) + int(values[12])) / os.sysconf("SC_CLK_TCK")
++        identity = (pid, int(values[19]))
++    except (OSError, IndexError, ValueError, AttributeError):
++        return None
++    pss = None
++    try:
++        for line in (root / "smaps_rollup").read_text().splitlines():
++            if line.startswith("Pss:"):
++                pss = int(line.split()[1]) * 1024
++                break
++    except (OSError, ValueError, IndexError):
++        pass
++    return identity, now, seconds, pss
++
++
++def process_rates(previous, current):
++    if not current:
++        return {}
++    identity, now, seconds, pss = current
++    result = {"pss_bytes": pss}
++    if previous and previous[0] == identity and now > previous[1] and seconds >= previous[2]:
++        result["cpu_percent"] = 100 * (seconds - previous[2]) / (now - previous[1])
++    return result
+diff --git a/mjpeg_source.py b/mjpeg_source.py
+--- a/mjpeg_source.py
++++ b/mjpeg_source.py
+@@ -26,7 +26,7 @@
+     pass
+ 
+ 
+-def capture_source_info(port, session):
++def capture_source_info(port, session, *, direct=False):
+     """Whitelist metadata only. Never proxy arbitrary URLs, headers or media."""
+     if not SESSION.fullmatch(session):
+         raise SourceAuthError("请先登录 OneKVM。")
+@@ -68,8 +68,10 @@
+     stream = get("/api/stream/mode")
+     mode = stream.get("mode")
+     device = config.get("device")
++    if direct and device != "/dev/video1":
++        raise SourceError("OneKVM 所选设备与直采设备不一致。")
+     signal = {}
+-    if isinstance(device, str) and re.fullmatch(r"/dev/video[0-9]{1,5}", device):
++    if not direct and isinstance(device, str) and re.fullmatch(r"/dev/video[0-9]{1,5}", device):
+         try:
+             signal = get("/api/video/input-status?" + urlencode({"device": device}))
+         except SourceAuthError:
+diff --git a/web/app.js b/web/app.js
+--- a/web/app.js
++++ b/web/app.js
+@@ -89,16 +89,44 @@
+   ["encoder-output", "encoded_fps", "fps"], ["encoder-delay", "encode_ms", "ms"],
+ ];
+ 
++let lastStatus;
++const direct = byId("direct");
++function updateRoute(status) {
++  const busy = active.includes(status.state);
++  const hardware = byId("controls").elements.mode.value === "hardware";
++  byId("direct-row").hidden = !status.direct_enabled;
++  direct.disabled = busy || !hardware || !status.direct_enabled;
++  if (busy) direct.checked = !!status.direct_active;
++  else if (direct.disabled || lastStatus?.direct_active) direct.checked = false;
++  const selected = busy ? status.direct_active : direct.checked;
++  byId("route").textContent = selected ? "USB → VDEC" : "经 OneKVM";
++  byId("source-summary").textContent = status.source_label ||
++    (selected ? "USB 直采 → VDEC → DMA-BUF → HCODEC → WebRTC" : "OneKVM 采集 → MJPEG 解码 → H.264 硬编码");
++  const target = status.active_capture || (selected ? {width:1920, height:1080, fps:30} : status.capture);
++  byId("capture-label").textContent = status.active_capture ? "本次转码参数" : "转码预设";
++  byId("capture").textContent = `${target.width} × ${target.height} / ${target.fps} fps`;
++  if (status.state === "idle" && !status.source_label && status.enabled && message.dataset.action !== "error")
++    message.textContent = selected ? "手动启动 · 采集卡忙时不会抢占或自动切换输入。" : "按需启动 · 硬解档最高 30 fps，60 fps 输入会抽帧。";
++  for (const radio of byId("controls").elements.mode) {
++    if (busy) radio.checked = radio.value === status.mode;
++    radio.disabled = busy;
++  }
++  lastStatus = status;
++  return target;
++}
++
+ function render(status) {
+-  const {host, engine, transport, capture, state, mode, source_label: sourceLabel} = status;
++  const {host, engine, transport, state, mode, source_label: sourceLabel} = status;
+   connection.textContent = "控制服务在线";
+   connection.classList.add("online");
+-  const target = status.active_capture || capture;
+-  byId("capture-label").textContent = status.active_capture ? "本次转码参数" : "转码预设";
+-  byId("capture").textContent = `${target.width} × ${target.height} / ${target.fps} fps`;
++  const target = updateRoute(status);
++  const proc = status.process || {};
++  byId("process-cpu").textContent = format(proc.cpu_percent, "%");
++  byId("process-pss").textContent = format(proc.pss_bytes == null ? NaN : proc.pss_bytes / 1048576, "MiB", 2);
++  byId("reduction").textContent = engine.source_mbps > 0
++    ? format(100 * (1 - engine.h264_mbps / engine.source_mbps), "%") : "—";
+   byId("arrivals").textContent = format(engine.arrival_fps ?? engine.source_fps, "fps");
+   byId("run-state").textContent = sourceLabel ?? (stateLabels[state] + (active.includes(state) ? ` · ${modeLabels[mode]}` : ""));
+-  if (sourceLabel) byId("source-summary").textContent = sourceLabel;
+   start.disabled = !status.enabled || active.includes(state);
+   stop.disabled = !status.enabled || !["running", "starting"].includes(state);
+   if (peer && state !== "running") closePlayback("独立转码已停止");
+@@ -108,7 +136,6 @@
+   else if (!status.enabled) message.textContent = "监控已开启，独立转码尚未启用。";
+   else if (state === "running") message.textContent = "转码中，点击「连接播放」查看画面。离开控制页约 90 秒后自动停止。";
+   else if (state === "stopping") message.textContent = "正在释放设备并检查原驱动。";
+-  else if (state === "idle" && message.dataset.action !== "error") message.textContent = "按需启动 · 硬解档最高 30 fps，60 fps 输入会抽帧。";
+   byId("cpu").textContent = format(host.cpu_percent, "%", 0);
+   byId("memory").textContent = format(host.memory_bytes / 1073741824, "GiB", 2);
+   byId("memory-total").textContent = host.memory_total_bytes
+@@ -153,14 +180,16 @@
+     if (!response.ok) throw new Error(info.message);
+     const {configured, input, switching, stream_mode: mode} = info;
+     byId("configured").textContent = describeSource(configured);
+-    byId("reported").textContent = input.state === "locked" ? describeSource(input)
++    byId("reported").textContent = lastStatus?.direct_active ? "直采期间暂停回读" : input.state === "locked" ? describeSource(input)
+       : input.state === "no_signal" ? "无信号" : "设备未报告";
+     const differs = input.state === "locked" && ["width", "height", "fps", "format"].some(
+       k => input[k] && configured[k] && input[k] !== configured[k]);
+     const notes = [switching ? "正在切换串流" : mode === "mjpeg" ? "纯 MJPEG"
+       : mode ? `WebRTC · ${mode.toUpperCase()}，独立转码需切换到纯 MJPEG` : "串流模式未知"];
+     if (differs) notes.push("保存设置与设备回读不同");
+-    notes.push("设备参数可能随串流启动改变，实测帧率仅在独立转码时显示");
++    notes.push(lastStatus?.direct_active
++      ? "直采独占设备，实际到达帧率由引擎报告"
++      : "设备参数可能随串流启动改变，实测帧率仅在独立转码时显示");
+     note.textContent = notes.join("。") + "。";
+     note.classList.toggle("warn", differs || input.state === "no_signal");
+   } catch (error) {
+@@ -355,8 +384,10 @@
+ 
+ byId("controls").addEventListener("submit", (event) => {
+   event.preventDefault();
+-  submit("start", {mode: new FormData(event.currentTarget).get("mode")});
++  const mode = new FormData(event.currentTarget).get("mode");
++  submit("start", {mode, direct: !direct.disabled && direct.checked});
+ });
++byId("controls").addEventListener("change", () => { if (lastStatus) updateRoute(lastStatus); });
+ stop.addEventListener("click", () => submit("stop", {}));
+ play.addEventListener("click", connectPlayback);
+ refresh();
+diff --git a/web/style.css b/web/style.css
+--- a/web/style.css
++++ b/web/style.css
+@@ -86,3 +86,23 @@
+   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+   .metrics > :last-child { grid-column: 1 / -1; }
+ }
++
++.direct:not([hidden]) {
++  display: flex; align-items: center; gap: 14px; margin-top: 14px;
++  padding: 14px 16px; background: #121d22; border-radius: 10px; border: 1px solid var(--border);
++}
++.direct:has(input:checked) { border-color: #68a483; background: #1a312e; }
++.direct input { margin: 0; width: 19px; height: 19px; flex: none; accent-color: var(--accent); }
++.direct small { display: block; color: var(--muted); font-size: .82rem; margin-top: 3px; }
++.route { margin-left: auto; color: var(--accent); font-size: .83rem; white-space: nowrap; }
++.process {
++  display: flex; flex-wrap: wrap; gap: 8px 28px; padding-bottom: 15px; margin-bottom: 14px;
++  border-bottom: 1px solid var(--border); color: var(--muted); font-size: .85rem;
++}
++.process strong { color: var(--accent); margin-left: .5em; font-variant-numeric: tabular-nums; }
++@media (max-width: 550px) {
++  .direct:not([hidden]) { align-items: start; padding: 12px; }
++  .direct input { margin-top: 3px; }
++  .route { display: none; }
++  .process { display: grid; }
++}
+diff --git a/web/index.html b/web/index.html
+--- a/web/index.html
++++ b/web/index.html
+@@ -49,6 +49,11 @@
+             <span class="choice"><strong>硬解优先 ＋ CPU 补帧</strong><small>硬件优先，空闲 CPU 线程并行解码其他原始帧。实际帧率以下方数据为准。</small></span>
+           </label>
+         </div>
++        <label class="direct" id="direct-row" hidden>
++          <input type="checkbox" id="direct" autocomplete="off">
++          <span><strong>采集卡直连</strong><small>仅限硬件解码 · 1080p30 MJPEG。请先关闭 OneKVM 画面预览。直连期间独占采集卡，停止后释放。</small></span>
++          <span class="route" id="route">经 OneKVM</span>
++        </label>
+         <div class="actions">
+           <button id="start" disabled type="submit">启动转码</button>
+           <button id="stop" disabled type="button">停止</button>
+@@ -95,12 +100,17 @@
+         </article>
+       </div>
+       <section class="panel pipeline" aria-labelledby="pipeline-title">
++        <div class="process" aria-label="引擎资源">
++          <span>引擎 CPU · 单核基准 <strong id="process-cpu">—</strong></span>
++          <span>引擎内存 PSS <strong id="process-pss">—</strong></span>
++          <span>输入输出码率降幅 <strong id="reduction">—</strong></span>
++        </div>
+         <h3 id="pipeline-title">处理链路</h3>
+         <div class="table-scroll">
+           <table>
+             <thead><tr><th scope="col">阶段</th><th scope="col">帧率</th><th scope="col">平均耗时</th><th scope="col">参与资源</th></tr></thead>
+             <tbody>
+-              <tr><th scope="row">送入解码器</th><td id="source-rate">—</td><td>—</td><td id="source-bitrate">—</td></tr>
++              <tr><th scope="row">MJPEG 输入</th><td id="source-rate">—</td><td>—</td><td id="source-bitrate">—</td></tr>
+               <tr><th scope="row">MJPEG 硬解</th><td id="hardware-rate">—</td><td id="hardware-delay">—</td><td>GXL VDEC</td></tr>
+               <tr><th scope="row">MJPEG 软解</th><td id="software-rate">—</td><td id="software-delay">—</td><td id="software-workers">—</td></tr>
+               <tr><th scope="row">送入 H.264</th><td id="encoder-input">—</td><td>—</td><td>DMA-BUF</td></tr>
+diff --git a/test_direct.py b/test_direct.py
+new file mode 100644
+--- /dev/null
++++ b/test_direct.py
+@@ -0,0 +1,268 @@
++"""Offline control-plane and descriptor tests. No UVC or kernel module operations."""
++from http.client import HTTPConnection
++import json
++import os
++from pathlib import Path
++import socket
++import struct
++import subprocess
++import sys
++import tempfile
++import threading
++from time import monotonic, sleep
++from types import SimpleNamespace
++import unittest
++from unittest.mock import Mock, patch
++
++import control
++from monitor import process_sample, process_rates
++from mjpeg_source import SourceAuthError, SourceError, capture_source_info
++
++
++def engine():
++    return control.EngineRun(SimpleNamespace(
++        enable_engine=True, on_demand=True, direct_uvc=True, width=1920, height=1080,
++        fps=60, workers=2, one_kvm_port=1, decoder="d", encoder="e", heap="h",
++        engine="dummy", kbps=3000))
++
++
++class GateTests(unittest.TestCase):
++    def test_opt_in_requires_all_three_flags(self):
++        for name in ("enable_engine", "on_demand", "direct_uvc"):
++            args = engine().args
++            setattr(args, name, False)
++            e = control.EngineRun(args)
++            self.assertFalse(e.status()["direct_enabled"])
++            self.assertFalse(e.status()["direct_active"])
++            self.assertEqual(e.start("hardware", "owner", True)[0], 409)
++
++    def test_no_metadata_probe_when_another_request_is_running(self):
++        e = engine()
++        e.session = "owner"
++        e.direct = True
++        with patch("control.capture_source_info") as auth:
++            self.assertEqual(e.start("software", "other")[0], 409)
++            auth.assert_not_called()
++
++    def test_wrong_route_and_missing_auth(self):
++        e = engine()
++        with patch("control.capture_source_info", side_effect=SourceAuthError("denied")) as auth:
++            for mode in ("software", "hybrid"):
++                self.assertEqual(e.start(mode, "owner", True)[0], 409)
++            auth.assert_not_called()
++            self.assertEqual(e.start("hardware", "owner", True)[0], 401)
++            e.direct_enabled = False
++            self.assertEqual(e.start("hardware", "owner", True)[0], 409)
++            self.assertIsNone(e.session)
++
++    def test_http_gate(self):
++        with control.ControlServer(("127.0.0.1", 0), control.Handler) as server:
++            server.origin = f"http://127.0.0.1:{server.server_port}"
++            server.engine = engine()
++            t = threading.Thread(target=server.serve_forever, daemon=True)
++            t.start()
++            def send(flag, origin=server.origin, cookie="one_kvm_session=demo"):
++                conn = HTTPConnection("127.0.0.1", server.server_port, timeout=2)
++                try:
++                    conn.request("POST", "/api/start", json.dumps(dict(mode="hardware", direct=flag)),
++                                 headers={"Content-Type": "application/json", "Origin": origin, "Cookie": cookie})
++                    return conn.getresponse().status
++                finally:
++                    conn.close()
++            try:
++                with patch.object(server.engine, "start", return_value=(202, "test")) as launch:
++                    self.assertEqual(send(True, "https://other.invalid"), 403)
++                    self.assertEqual(send(True, cookie=""), 401)
++                    self.assertEqual(send(1), 400)
++                    self.assertEqual(send("true"), 400)
++                    launch.assert_not_called()
++                    self.assertEqual(send(True), 202)
++                    launch.assert_called_once_with("hardware", "demo", True)
++            finally:
++                server.shutdown()
++                t.join(2)
++
++    def test_direct_auth_reads_metadata_only(self):
++        with patch("mjpeg_source.HTTPConnection") as http:
++            response = http.return_value.getresponse.return_value
++            response.status = 200
++            response.read.side_effect = [
++                b'{"device":"/dev/video1"}', b'{"mode":"mjpeg","switching":false}',
++                b'{"device":"/dev/video2"}', b'{"mode":"mjpeg","switching":false}']
++            self.assertEqual(capture_source_info(1, "owner", direct=True)["stream_mode"], "mjpeg")
++            with self.assertRaises(SourceError):
++                capture_source_info(1, "owner", direct=True)
++            self.assertEqual([call.args[1] for call in http.return_value.request.call_args_list],
++                             ["/api/config/video", "/api/stream/mode"] * 2)
++
++    def test_heartbeat_stall_peer_and_reauth(self):
++        e = engine()
++        proc = Mock()
++        proc.poll.return_value = None
++        with patch("control.monotonic", return_value=100), patch("control.select.select") as ready:
++            with self.assertRaisesRegex(SourceError, "\u79bb\u7ebf"):
++                e._watch_direct(proc, None, "owner")
++            e.owner_seen = 100
++            with self.assertRaisesRegex(SourceError, "H.264"):
++                e._watch_direct(proc, None, "owner")
++            e.last_encoded = 100
++            ready.return_value = ([1], [], [])
++            with self.assertRaisesRegex(SourceError, "\u65ad\u5f00"):
++                e._watch_direct(proc, None, "owner")
++            ready.return_value = ([], [], [])
++            e.last_encoded = 116
++            with patch("control.monotonic", side_effect=[100, 116]), \
++                    patch.object(e, "source_info", side_effect=SourceAuthError("expired")):
++                with self.assertRaises(SourceAuthError):
++                    e._watch_direct(proc, None, "owner")
++
++
++@unittest.skipUnless(sys.platform.startswith("linux"), "Linux UVC and SCM_RIGHTS")
++class LinuxTests(unittest.TestCase):
++    def test_process_samples(self):
++        a = process_sample(os.getpid(), 1)
++        self.assertGreater(a[3], 0)
++        b = (a[0], 3, a[2] + 1, None)
++        self.assertEqual(process_rates(a, b), {"cpu_percent": 50, "pss_bytes": None})
++        self.assertNotIn("cpu_percent", process_rates(a, ((0, 1), 2, 2, 1)))
++
++    def test_refuse_busy_before_driver_swap(self):
++        import hardware
++        peer = Mock()
++        with patch("hardware.preflight"), patch("hardware.PARAMS"), patch("hardware.command") as cmd, \
++                patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=0)):
++            hardware.lease(peer, b"U")
++            cmd.assert_not_called()
++            peer.sendall.assert_called_once_with(b"B")
++
++    def test_reserve_format_cadence_exclusivity(self):
++        import hardware
++        for fmt, fps, busy in ((b"MJPG", 30, False), (b"YUYV", 30, False), (b"MJPG", 60, False),
++                               (b"MJPG", 30, True)):
++            calls = []
++            def ioctl(fd, op, buf):
++                calls.append(op)
++                if op == 0xc0d05604:
++                    struct.pack_into("II4s", buf, 8, 1920, 1080, fmt)
++                elif op == 0xc0cc5615:
++                    struct.pack_into("II", buf, 12, 1, fps)
++                else:
++                    self.assertEqual(op, 0xc0145608)
++                    self.assertEqual(struct.unpack("5I", buf), (2, 1, 1, 0, 0))
++                    if busy:
++                        raise OSError("busy")
++            with patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"")), \
++                    patch("hardware.UVC", "/dev/null"), patch("hardware.fcntl.ioctl", ioctl), \
++                    patch("hardware.Path.read_text", return_value="1:3"), \
++                    patch("hardware.Path.resolve", return_value=Path("/uvcvideo")):
++                if fmt == b"MJPG" and fps == 30 and not busy:
++                    fd = hardware.reserve_camera()
++                    self.assertFalse(os.get_blocking(fd))
++                    os.close(fd)
++                else:
++                    with self.assertRaises((OSError, RuntimeError)):
++                        hardware.reserve_camera()
++                self.assertEqual(len(calls), 1 if fmt != b"MJPG" else 2 if fps != 30 else 3)
++
++    def test_camera_handoff_and_rollback(self):
++        import hardware
++        op = os.open
++        def open_node(path, flags):
++            return op("/dev/zero" if path == hardware.D else "/dev/null", flags)
++        calls = []
++        def cmd(*args):
++            calls.append(args)
++            return "YM12 MJPG H264"
++        left, right = socket.socketpair()
++        with left, right, patch("hardware.preflight", return_value="baseline"), \
++                patch("hardware.PARAMS"), patch("hardware.baseline", return_value="baseline"), \
++                patch("hardware.command", cmd), patch("hardware.os.open", side_effect=open_node), \
++                patch("hardware.reserve_camera", side_effect=lambda: op("/dev/full", os.O_RDWR)), \
++                patch("hardware.name", side_effect=lambda i: "meson-video-decoder" if i == 0 else "meson-venc-h264"), \
++                patch("hardware.unload", side_effect=lambda mod: calls.append(("unload", mod))):
++            right.shutdown(socket.SHUT_WR)
++            hardware.lease(left, b"U")
++            reply, handles, _, _ = socket.recv_fds(right, 1, 3)
++            try:
++                self.assertEqual(reply, b"K")
++                self.assertEqual([os.readlink(f"/proc/self/fd/{n}") for n in handles],
++                                 ["/dev/full", "/dev/zero", "/dev/null"])
++                self.assertEqual(calls[-4:-1], [("unload", "amvenc_avc"), ("unload", "meson_vdec"),
++                                                ("insmod", hardware.STOCK)])
++            finally:
++                for fd in handles:
++                    os.close(fd)
++
++    def test_direct_lifecycle(self):
++        for exit_case in ("stop", "no_restore", "early_exit", "lease_lost"):
++            with self.subTest(exit_case=exit_case):
++                self.run_engine(exit_case)
++
++    def run_engine(self, exit_case):
++        e = engine()
++        original = subprocess.Popen
++        cmdlog = []
++        with tempfile.TemporaryDirectory() as root, socket.socket(socket.AF_UNIX) as server:
++            path = root + "/broker"
++            server.bind(path)
++            server.listen()
++            server.settimeout(4)
++            messages = []
++            def broker():
++                with server.accept()[0] as peer, open("/dev/null", "rb") as fd:
++                    messages.append(peer.recv(1))
++                    socket.send_fds(peer, [b"K"], [fd.fileno()] * 3)
++                    if exit_case != "lease_lost":
++                        messages.append(peer.recv(1))
++                        if exit_case != "no_restore":
++                            peer.sendall(b"R")
++            def launch(cmd, **kw):
++                cmdlog.append((cmd, kw))
++                code = """
++import sys, os, time, pathlib
++for fd in sys.argv[2:]: os.fstat(int(fd))
++pathlib.Path(sys.argv[1]).touch()
++print('{"sample_ms":1000,"h264_frames":30}', file=sys.stderr, flush=True)
++time.sleep(8)
++"""
++                if exit_case == "early_exit":
++                    code = "raise SystemExit(1)"
++                return original([sys.executable, "-IB", "-c", code, cmd[-1].split("=", 1)[1],
++                                 *map(str, kw["pass_fds"])], **kw)
++            t = threading.Thread(target=broker, daemon=True)
++            t.start()
++            with patch("control.one_kvm_source") as upstream, patch("control.LEASE_PATH", path), \
++                    patch("control.subprocess.Popen", side_effect=launch), \
++                    patch("control.capture_source_info", return_value={"switching": False, "stream_mode": "mjpeg"}):
++                self.assertEqual(e.start("hardware", "owner", True)[0], 202)
++                until = monotonic() + 4
++                while e.state == "starting" and monotonic() < until:
++                    sleep(.01)
++                try:
++                    if exit_case in ("stop", "no_restore"):
++                        self.assertEqual(e.state, "running")
++                        self.assertEqual(e.status()["active_capture"]["fps"], 30)
++                        self.assertTrue(e.status()["direct_active"])
++                        self.assertEqual(e.stop("other")[0], 403)
++                        self.assertEqual(e.start("hardware", "owner", True)[0], 409)
++                        self.assertEqual(e.offer("other", {})[0], 403)
++                        self.assertEqual(e.stop("owner")[0], 202)
++                    while e.session is not None and monotonic() < until:
++                        sleep(.01)
++                    self.assertIsNone(e.session)
++                    self.assertFalse(e.status()["direct_active"])
++                    self.assertEqual(e.state, "idle" if exit_case == "stop" else "error")
++                    if exit_case in ("no_restore", "lease_lost"):
++                        self.assertIn("\u672a\u786e\u8ba4", e.error)
++                    upstream.assert_not_called()
++                    cmd, kw = cmdlog[0]
++                    uvc, dec, enc = kw["pass_fds"]
++                    self.assertEqual(kw["stdin"], subprocess.DEVNULL)
++                    self.assertEqual(cmd[1:6], [f"fd:{dec}", f"fd:{enc}", "1920", "1080", "30"])
++                    self.assertIn(f"--uvc=fd:{uvc}", cmd)
++                    self.assertIn("--mode=hardware", cmd)
++                    self.assertFalse(any("heap" in v for v in cmd))
++                    t.join(2)
++                    self.assertEqual(messages, [b"U"] if exit_case == "lease_lost" else [b"U", b""])
++                finally:
++                    e.stop("owner")
+diff --git a/test_direct_ui.py b/test_direct_ui.py
+new file mode 100644
+--- /dev/null
++++ b/test_direct_ui.py
+@@ -0,0 +1,71 @@
++"""Render the local UI against a mock API in a disposable Chrome profile."""
++from pathlib import Path
++import sys, subprocess, tempfile, shutil
++
++stub = """
++const fixture = {state:'idle', enabled:true, direct_enabled:true, direct_active:false,
++  engine:{},host:{},process:{},transport:{},capture:{width:1920,height:1080,fps:60}};
++const requests = [];
++window.fetch = async (url,opts) => {
++  if(url==='/api/start') requests.push(JSON.parse(opts.body));
++  const value = url==='/api/status' ? fixture :
++    url==='/api/source' ? {configured:{format:'MJPEG',width:1920,height:1080,fps:30},input:{},stream_mode:'mjpeg'} : {message:'本地演示 · 仅验证界面，未连接采集卡'};
++  return {ok:true,json:async()=>value};
++};
++"""
++checks = """
++window.addEventListener('load', () => {
++  const check = (ok) => { if(!ok) throw Error("fixture check failed") };
++  const card = byId('direct');
++  const modes = byId('controls').elements.mode;
++  check(!card.disabled && !card.checked && !byId("direct-row").hidden);
++  card.click();
++  check(card.checked && byId("capture").textContent.endsWith("30 fps"));
++  modes[2].click();
++  check(!card.checked && card.disabled);
++  modes[1].click();
++  check(!card.disabled && !card.checked);
++  card.click();
++  byId('start').click();
++  check(requests.length===1 && requests[0].direct===true && requests[0].mode==='hardware');
++  render({...fixture,state:'running',mode:'hardware',direct_active:true,
++    active_capture:{width:1920,height:1080,fps:30},process:{cpu_percent:12.5,pss_bytes:15728640},
++    engine:{source_mbps:50,h264_mbps:2.5}});
++  check(card.disabled && card.checked && byId("stop").disabled===false);
++  check(byId("process-cpu").textContent.includes('12.5') && byId("process-pss").textContent.includes('15.00'));
++  check(byId("reduction").textContent.includes('95.0'));
++  render(fixture);
++  check(!card.checked && !card.disabled);
++  render({...fixture,direct_enabled:false});
++  check(byId('direct-row').hidden);
++  render(fixture);
++  card.click();
++  check(document.documentElement.scrollWidth<=window.innerWidth);
++  document.body.dataset.passed = "yes";
++  if (window!==parent && innerWidth===390) parent.postMessage("ok","*");
++});
++"""
++if __name__ == "__main__":
++    chrome = sys.argv[1] if len(sys.argv)>1 else 'C:/Program Files/Google/Chrome/Application/chrome.exe'
++    with tempfile.TemporaryDirectory(prefix="n1-direct-ui-") as tmp:
++        d = Path(tmp)
++        for name in ["style.css", "app.js"]:
++            shutil.copyfile(Path("web")/name, d/name)
++        html = Path("web/index.html").read_text("utf8").replace('"/style.css"', '"style.css"')
++        html = html.replace('<script defer src="/app.js"></script>',
++             '<script>'+stub+'</script><script defer src="app.js"></script><script>'+checks+'</script>')
++        (d/"index.html").write_text(html,encoding='utf8')
++        # Chromium enforces a minimum top-level window size. Use an actual 390px viewport.
++        (d/"mobile.html").write_text("""<!doctype html><style>body{margin:0}iframe{border:0}</style>
++        <script>addEventListener("message",e=>{if(e.data==="ok")document.body.dataset.passed="yes"})</script>
++        <iframe src="index.html" width="390" height="1400"></iframe>""", encoding="utf8")
++        for width,height in [(1400,1000),(390,1400)]:
++            cmd=[chrome,'--headless=new','--user-data-dir='+str(d/'profile'),'--no-first-run',
++                 '--disable-extensions','--disable-sync','--disable-background-networking',
++                 '--no-default-browser-check',f'--window-size={width},{height}','--force-device-scale-factor=1',
++                 '--hide-scrollbars','--virtual-time-budget=500','--dump-dom','--screenshot='+str(Path(f"ui-{width}.png").resolve()),
++                 (d/('index.html' if width>390 else 'mobile.html')).as_uri()]
++            r=subprocess.run(cmd,capture_output=True,timeout=25,check=True)
++            if b'data-passed="yes"' not in r.stdout:
++                raise RuntimeError(f"UI assertions failed at {width}")
++            print("UI checks passed",width,height)
+diff --git a/test_uvc_abi.c b/test_uvc_abi.c
+new file mode 100644
+--- /dev/null
++++ b/test_uvc_abi.c
+@@ -0,0 +1,7 @@
++// Cross-compile only. Verify the broker's aarch64 Linux ioctl layout.
++#include <linux/videodev2.h>
++#include <stddef.h>
++_Static_assert(VIDIOC_G_FMT == 0xc0d05604 && offsetof(struct v4l2_format, fmt.pix.width) == 8, "format");
++_Static_assert(VIDIOC_G_PARM == 0xc0cc5615 && offsetof(struct v4l2_streamparm, parm.capture.timeperframe) == 12, "cadence");
++_Static_assert(VIDIOC_REQBUFS == 0xc0145608 && sizeof(struct v4l2_requestbuffers) == 20, "buffers");
++_Static_assert(V4L2_BUF_TYPE_VIDEO_CAPTURE == 1 && V4L2_MEMORY_MMAP == 1, "type");
