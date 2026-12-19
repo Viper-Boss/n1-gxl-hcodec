@@ -61,6 +61,25 @@ An opt-in hybrid-mode build gives two software JPEG workers a shared pool of thr
 
 A separate diagnostic measures whether the GXL decoder can begin processing a new compressed buffer sooner when two inputs are queued. It tests queue depths 1, 2 and 1 on the same VDEC stream, using the same two compressed input slots and four firmware-required capture slots. It validates input indices, output timestamps and plane metadata and measures both throughput and per-frame wait. The ARM64 build and offline result checks passed. Device testing is pending. [VDEC diagnostic source and fixtures](vdec-queue-diagnostic-source.tar.gz).
 
+### VDEC segment timings · 2026-12-19
+
+The N1 processed three synthetic 1080p workloads with one MJPEG buffer in flight. The diagnostic paired 64 V4L2 completions with the kernel events in each workload after eight warm-up frames. Entries are medians in milliseconds. Each stage was summarized independently.
+
+| Interval | Desktop 4:2:0 | Desktop 4:2:2 | Heavy texture 4:2:2 |
+| --- | ---: | ---: | ---: |
+| Userspace submission to decoded dequeue | 22.61 | 28.22 | 47.87 |
+| Userspace submission to parser entry | 0.56 | 0.58 | 1.36 |
+| ESParser entry to return | 0.79 | 0.83 | 2.36 |
+| ESParser return to VDEC completion interrupt | 20.84 | 26.27 | 43.40 |
+| VDEC interrupt to IRQ-thread entry | 0.10 | 0.11 | 0.11 |
+| IRQ-thread entry to userspace dequeue | 0.26 | 0.26 | 0.29 |
+| Dequeue to firmware buffer recycle | 5.24 | 5.24 | 5.81 |
+| Dequeue to firmware buffer recycle P95 | 9.71 | 9.45 | 9.47 |
+
+The ESParser-return-to-interrupt interval accounts for roughly 93% of the 4:2:2 desktop result. This interval brackets the remaining decoder and firmware work, including any device-side waiting. It does not separate entropy decoding, chroma processing, memory access or firmware scheduling. No separate JPEG-header preparation timing passed alignment, so input copy, preparation and submission remain grouped. The sample sets are synthetic and explain the dominant stage under the tested conditions. The earlier live 32.29 ms result was a separate measurement. The kernel clock framework reported `vdec_1` enabled at 666.67 MHz during all three runs. The recycle timer appeared after dequeue in the single-input test. Its effect when all four output slots are occupied still needs a coupled decode-and-encode test.
+
+The successful run took 10.44 seconds. The locally verified MJPEG module was temporarily loaded, the original module was restored, all test probes were removed and OneKVM 0.2.9 health passed. [Numeric results](vdec-segments-1080p.jsonl) · [Diagnostic overlay and synthetic inputs](vdec-segments-source.tar.gz).
+
 ### HCODEC isolation experiment · 2026-12-12
 
 On the same N1, the already verified driver lease was used for a 17.6-second synthetic test, without opening the USB capture device or streaming any video. Two deliberately complex, alternating 1080p JPEGs were predecoded once into I420 DMA-BUFs. At each encoder rate setting (30 and 60 fps, requested 3 Mbps, GOP 30), 64 frames were measured in each phase after four warm-up frames, using the same encoder instance. In the middle phase a separate VDEC context continuously decoded the same fixtures.
