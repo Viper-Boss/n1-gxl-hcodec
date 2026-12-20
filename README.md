@@ -12,6 +12,8 @@ Stock OneKVM 0.2.9 supplies MJPEG to the independent service. GXL VDEC decodes t
 
 [Direct capture bundle, HCODEC import reuse and test results](docs/n1-codec/UVC-IMPORTS.md)
 
+[Idle sampling for direct capture · off by default](docs/n1-codec/UVC-VIEWER.md)
+
 [HCODEC workspace candidate and offline tests (20 → 17 MiB, off by default)](docs/n1-codec/HCODEC-WORKSPACE.md)
 
 | Test | Result |

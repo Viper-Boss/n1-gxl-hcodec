@@ -12,6 +12,8 @@
 
 [直采合并补丁、HCODEC 固定索引与对照结果](docs/n1-codec/UVC-IMPORTS.zh-CN.md)
 
+[无人观看时减少直采编解码 · 默认关闭](docs/n1-codec/UVC-VIEWER.zh-CN.md)
+
 [HCODEC 紧凑工作区候选与离线测试（20 → 17 MiB，默认关闭）](docs/n1-codec/HCODEC-WORKSPACE.zh-CN.md)
 
 | 测试 | 结果 |

@@ -2,6 +2,8 @@
 
 [English](UVC-IMPORTS.md) · [完整服务补丁](uvc-imports-full.patch) · [增量补丁](uvc-imports.patch) · [测试包](uvc-imports-tests.tar.gz) · [离线结果](uvc-imports.json) · [历史复算](uvc-imports-history.json)
 
+[无人观看时减少直采编解码 · 默认关闭](UVC-VIEWER.zh-CN.md)
+
 **默认关闭，离线候选，尚未部署。** 这次改动减少了 VDEC 给 HCODEC 送帧时重复绑定 DMA-BUF 的次数。在四组模拟直采中，每 101 个编码帧的换绑次数从 87 次降至 0 次。四组 WebRTC 对端收到的相同 36 帧码流逐字节一致。尚未测出这版在 N1 上的实际 CPU、内存、时延或帧率变化。
 
 ![独立控制台的固定索引统计，模拟数据](uvc-imports-1400.png)

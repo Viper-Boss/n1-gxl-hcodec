@@ -1,0 +1,830 @@
+diff --git a/control.py b/control.py
+index dc0ca95..8da5bb2 100644
+--- a/control.py
++++ b/control.py
+@@ -99,6 +99,11 @@ class EngineRun:
+                                    or not 5 <= self.fixed_seconds <= 90):
+             raise ValueError("fixed imports require direct mode and 5..90 seconds")
+         self.imports = {}
++        self.viewer_seconds = getattr(args, "viewer_trial_seconds", 0)
++        if type(self.viewer_seconds) is not int or (self.viewer_seconds and (
++                not self.direct_enabled or not 5 <= self.viewer_seconds <= 90)):
++            raise ValueError("viewer trial requires direct mode and 5..90 seconds")
++        self.viewer_stats = {}
+         self.shared_seconds = seconds
+         self.shared = False
+         self.jpeg_input = {}
+@@ -141,6 +146,7 @@ class EngineRun:
+                 "shared_trial_seconds": self.shared_seconds, "shared_active": self.shared,
+                 "fixed_import_seconds": self.fixed_seconds, "hcodec_imports": self.imports,
+                 "jpeg_input": self.jpeg_input,
++                "viewer_trial_seconds": self.viewer_seconds, "viewer_stats": self.viewer_stats,
+                 "startup_skipped": self.startup_skipped,
+                 "cpu_workers": self.args.workers,
+             }
+@@ -177,6 +183,7 @@ class EngineRun:
+             self.shared = shared
+             self.imports = {}
+             self.jpeg_input = {}
++            self.viewer_stats = {}
+             self.direct_stopped = False
+             self.last_encoded = self.encoded_count = 0
+             self.startup_skipped = None
+@@ -242,6 +249,20 @@ class EngineRun:
+             return 422, {"message": reply.get("error", "WebRTC 协商失败。")}
+         return 200, reply
+ 
++    def disconnect(self, session, playback_id):
++        with self.lock:
++            if not (self.viewer_seconds and self.direct and self.transport_path and
++                    self.session and not self.stop_requested):
++                return 409, {"disconnected": False}
++            if not hmac.compare_digest(self.session, session):
++                return 403, {"disconnected": False}
++            path = self.transport_path
++        try:
++            reply = signal_offer(path, {"disconnect": playback_id})
++        except (OSError, ValueError):
++            return 503, {"disconnected": False}
++        return 200, {"disconnected": isinstance(reply, dict) and reply.get("disconnected") is True}
++
+     def _watch_direct(self, process, peer, session):
+         # No stdin feed in this path. Supervise the lease and the session here.
+         recheck = monotonic() + 15
+@@ -266,16 +287,31 @@ class EngineRun:
+     def _expire_trial(self, child):
+         # A late callback must never stop a subsequent run.
+         with self.lock:
+-            if self.process is child and self.direct and (self.shared or self.fixed_seconds) and child.poll() is None:
++            if self.process is child and self.direct and (self.shared or self.fixed_seconds or self.viewer_seconds) and child.poll() is None:
+                 self.stop_requested = True
+                 self.state = "stopping"
+                 child.stdin.close()
+ 
++    def _direct_trial(self, direct, shared):
++        if not direct:
++            return [], 0
++        timeout = min((n for n in (self.shared_seconds if shared else 0,
++                                   self.fixed_seconds, self.viewer_seconds) if n), default=0)
++        flags = []
++        if shared:
++            flags.append("--uvc-shared")
++        if self.fixed_seconds:
++            flags.append("--fixed-imports")
++        if self.viewer_seconds:
++            flags.extend(["--uvc-viewer-gate", "--capture-limit=3000"])
++        elif timeout:
++            flags.append("--capture-limit=3600")
++        return flags, timeout
++
+     def _run(self, session, mode, direct=False, shared=False):
+         timer = None
+         fixed = bool(direct and self.fixed_seconds)
+-        timeout = min((n for n in (self.shared_seconds if shared else 0,
+-                                   self.fixed_seconds if fixed else 0) if n), default=0)
++        trial_flags, timeout = self._direct_trial(direct, shared)
+         args = self.args
+         process = None
+         readers = []
+@@ -321,12 +357,7 @@ class EngineRun:
+                         acquired = True
+                     inputs = ([f"--uvc={nodes[3]}", "--uvc-stop-stdin"] if direct else
+                               [f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}"])
+-                    if shared:
+-                        inputs.append("--uvc-shared")
+-                    if fixed:
+-                        inputs.append("--fixed-imports")
+-                    if timeout:
+-                        inputs.append("--capture-limit=3600")
++                    inputs.extend(trial_flags)
+                     command = [str(args.engine), *nodes[:2], str(point["width"]),
+                                str(point["height"]), str(point["fps"]), str(args.kbps), f"--mode={mode}",
+                                *inputs,
+@@ -370,6 +401,8 @@ class EngineRun:
+                     if fixed and (self.imports.get("hcodec_indices") != 4
+                                   or self.imports.get("changes") != 0 or not self.imports.get("binds")):
+                         raise SourceError("未确认 HCODEC 固定导入索引，已停止。")
++                    if direct and self.viewer_seconds and not self.viewer_stats:
++                        raise SourceError("未确认无人观看降频功能，已停止。")
+                     self.startup_skipped = skipped
+                     self.transport_path = path
+                     self.active_capture = point
+@@ -435,6 +468,7 @@ class EngineRun:
+                 self.shared = False
+                 self.imports = {}
+                 self.jpeg_input = {}
++                self.viewer_stats = {}
+                 self.active_capture = None
+                 self.startup_skipped = None
+                 self.transport_path = None
+@@ -458,6 +492,12 @@ class EngineRun:
+                 if current == {"uvc_stopped": True} and current["uvc_stopped"] is True:
+                     with self.lock:
+                         self.direct_stopped = True
++                elif isinstance(current, dict) and type(current.get("viewer_connected")) is bool:
++                    keys = ("idle_omitted", "idle_bytes")
++                    if all(type(current.get(k)) is int and current[k] >= 0 for k in keys):
++                        with self.lock:
++                            if self.direct and self.viewer_seconds:
++                                self.viewer_stats = {k: current[k] for k in (*keys, "viewer_connected")}
+                 elif isinstance(current, dict) and "hcodec_indices" in current:
+                     keys = ("hcodec_indices", "binds", "changes", "reuses", "qbuf_ns")
+                     if (all(type(current.get(k)) is int and current[k] >= 0 for k in keys)
+@@ -538,13 +578,22 @@ class Handler(BaseHTTPRequestHandler):
+             self._json(404, {"message": "页面不存在。"})
+ 
+     def do_POST(self):
+-        if self.path not in ("/api/start", "/api/stop", "/api/offer"):
++        if self.path not in ("/api/start", "/api/stop", "/api/offer", "/api/disconnect"):
+             return self._json(404, {"message": "操作不存在。"})
+         if self.headers.get("Origin") != self.server.origin:
+             return self._json(403, {"message": "请从独立控制页提交操作。"})
+         session = self._session()
+         if not session:
+             return self._json(401, {"message": "请先在同一个主机名下登录 OneKVM。"})
++        if self.path == "/api/disconnect":
++            try:
++                key = self._read_json(80)["playback_id"]
++                if not isinstance(key, str) or len(key) != 32 or any(c not in "0123456789abcdef" for c in key):
++                    raise ValueError
++            except (ValueError, TypeError, KeyError, OSError):
++                return self._json(400, {"disconnected": False})
++            status, response = self.server.engine.disconnect(session, key)
++            return self._json(status, response)
+         if self.path == "/api/offer":
+             try:
+                 self.server.engine.source_info(session)
+@@ -630,6 +679,8 @@ def main():
+     cli.add_argument("--one-kvm-port", type=int, default=3389)
+     cli.add_argument("--enable-engine", action="store_true")
+     cli.add_argument("--on-demand", action="store_true")
++    cli.add_argument("--viewer-trial-seconds", type=int, default=0,
++                     help="Sample idle direct sessions at about 5 fps for 5..90 seconds (off by default)")
+     cli.add_argument("--fixed-import-seconds", type=int, default=0,
+                      help="Use four HCODEC DMA-BUF indices on manual direct runs, 5..90 seconds")
+     cli.add_argument("--shared-trial-seconds", type=int, default=0,
+@@ -649,6 +700,8 @@ def main():
+         cli.error("--direct-uvc requires --enable-engine --on-demand")
+     if args.shared_trial_seconds and (not args.direct_uvc or not 5 <= args.shared_trial_seconds <= 90):
+         cli.error("--shared-trial-seconds requires --direct-uvc and 5..90 seconds")
++    if args.viewer_trial_seconds and (not args.direct_uvc or not 5 <= args.viewer_trial_seconds <= 90):
++        cli.error("--viewer-trial-seconds requires --direct-uvc and 5..90 seconds")
+     if args.fixed_import_seconds and (not args.direct_uvc or not 5 <= args.fixed_import_seconds <= 90):
+         cli.error("--fixed-import-seconds requires --direct-uvc and 5..90 seconds")
+     if args.on_demand and not handshake():
+diff --git a/engine/src/direct.rs b/engine/src/direct.rs
+index 08e0c69..85baa3b 100644
+--- a/engine/src/direct.rs
++++ b/engine/src/direct.rs
+@@ -75,6 +75,7 @@ pub(super) struct Camera {
+     early: u64,
+     early_us: u64,
+     guard_skips: u64,
++    sampler: crate::refresh::Sampler,
+     pictures: u64,
+ 
+     file: File,
+@@ -211,6 +212,7 @@ impl Camera {
+             early: 0,
+             early_us: 0,
+             guard_skips: 0,
++            sampler: Default::default(),
+             pictures: 0,
+             file,
+             maps,
+@@ -343,8 +345,16 @@ impl Camera {
+         let len = self.account(&b, m)?;
+         let good = !b.flags().contains(BufferFlags::ERROR);
+         let index = b.index();
++        let last = self.full();
++        let demand = m.refresh.as_ref().and_then(|g| g.demand.as_ref());
++        let mut omit = || demand.is_some_and(|d| {
++            self.sampler.omit(d, self.count, self.last_ms, last, len)
++        });
+         let (valid, input) = if let Some(pool) = &mut self.shared {
+             let valid = good && pool.jpeg_ok(index, len)?;
++            if valid && omit() {
++                return pool.queue(&self.file, index);
++            }
+             if !valid {
+                 pool.queue(&self.file, index)?;
+             }
+@@ -354,7 +364,11 @@ impl Camera {
+                 return Err(error("camera returned a held MMAP slot"));
+             }
+             let jpeg = &self.maps[index as usize][..len];
+-            let valid = good && baseline422(jpeg) && (self.deferred || codec.stage_jpeg(jpeg)?);
++            let valid = good && baseline422(jpeg);
++            if valid && omit() {
++                return queue_buffer(&self.file, UVC, index, &[0]);
++            }
++            let valid = valid && (self.deferred || codec.stage_jpeg(jpeg)?);
+             if valid && self.deferred {
+                 // Keep the DQBUF lease, never a reference into a requeued map.
+                 (true, index)
+diff --git a/engine/src/main.rs b/engine/src/main.rs
+index 639e06f..2fc7f59 100644
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -202,6 +202,14 @@ mod linux {
+     }
+ 
+     fn report(metrics: &Metrics, frames: &Mailbox, elapsed: Duration) {
++        if let Some(d) = metrics.refresh.as_ref().and_then(|g| g.demand.as_ref()) {
++            eprintln!(
++                r#"{{"viewer_connected":{},"idle_omitted":{},"idle_bytes":{}}}"#,
++                d.connected.load(Ordering::Relaxed),
++                d.skipped.load(Ordering::Relaxed),
++                d.skipped_bytes.load(Ordering::Relaxed)
++            );
++        }
+         eprintln!(
+             "{{\"sample_ms\":{},\"input_frames\":{},\"input_bytes\":{},\"mailbox_drops\":{},\"hardware_decoded\":{},\"hardware_decode_us\":{},\"encoder_input_frames\":{},\"h264_frames\":{},\"h264_encode_us\":{},\"h264_bytes\":{},\"cpu_decoded\":{},\"cpu_decode_us\":{},\"cpu_time_us\":{},\"cpu_worker_frames\":{:?},\"scheduler_drops\":{},\"decode_drops\":{},\"ready_drops\":{},\"encode_errors\":{}}}",
+             elapsed.as_millis(), metrics.received.load(Ordering::Relaxed),
+@@ -275,7 +283,7 @@ mod linux {
+     }
+ 
+     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin] [--fixed-imports]";
++        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin] [--fixed-imports] [--uvc-viewer-gate]";
+         let args: Vec<_> = std::env::args_os().skip(1).collect();
+         if args.len() == 5 && args[0] == "--probe" {
+             return probe(&args[1..]);
+@@ -337,6 +345,7 @@ mod linux {
+         #[cfg(feature = "webrtc-output")]
+         let mut socket = None::<PathBuf>;
+         let mut interval = None;
++        let mut viewer_gate = false;
+         for flag in &args[6..] {
+             let flag = flag.to_str().ok_or(USAGE)?;
+             #[cfg(feature = "webrtc-output")]
+@@ -358,6 +367,11 @@ mod linux {
+                     return Err("duplicate MMAP test".into());
+                 }
+                 options.mmap_test = Some(crate::direct::MmapTest::parse(name)?);
++            } else if flag == "--uvc-viewer-gate" {
++                if viewer_gate {
++                    return Err("duplicate viewer gate".into());
++                }
++                viewer_gate = true;
+             } else if flag == "--fixed-imports" {
+                 if options.fixed_imports {
+                     return Err("duplicate fixed imports".into());
+@@ -473,6 +487,19 @@ mod linux {
+             return Err("cpu-workers must be between 1 and 4".into());
+         }
+ 
++        if viewer_gate {
++            #[cfg(not(feature = "webrtc-output"))]
++            return Err("viewer gate requires WebRTC".into());
++            #[cfg(feature = "webrtc-output")]
++            if socket.as_ref().is_none_or(|path| path.as_os_str().is_empty())
++                || !options.stop_on_eof
++                || !(1..=3000).contains(&options.capture_limit)
++                || (size.width, size.height, fps) != (1920, 1080, 30)
++                || !options.camera.as_ref().is_some_and(|p| p.to_string_lossy().starts_with("fd:"))
++            {
++                return Err("viewer gate requires managed WebRTC UVC 1080p30 and limit 1..3000".into());
++            }
++        }
+         if options.fixed_imports
+             && (!options.stop_on_eof
+                 || !(1..=3600).contains(&options.capture_limit)
+@@ -487,20 +514,24 @@ mod linux {
+             use std::os::unix::fs::FileTypeExt;
+             if options.camera.is_none()
+                 || fps != 30
+-                || (!options.shared_input && !options.fixed_imports && options.capture_limit != 0)
++                || (!options.shared_input && !options.fixed_imports && !viewer_gate && options.capture_limit != 0)
+                 || options.latest
+                 || interval.is_some()
+                 || options.ahead_ms.is_some()
+                 || options.mmap_test.is_some()
+                 || !std::fs::metadata("/proc/self/fd/0")?.file_type().is_fifo()
+             {
+-                return Err("stop pipe requires inherited hardware UVC 1080p30, plain MMAP without a limit or bounded shared/fixed input, and a pipe on stdin".into());
++                return Err("stop pipe requires inherited hardware UVC 1080p30, plain MMAP without a limit or bounded shared/fixed/viewer input, and a pipe on stdin".into());
+             }
+         }
+ 
+         let mailbox = Arc::new(Mailbox::default());
+         let metrics = Arc::new(Metrics {
+-            refresh: interval.map(|s| Arc::new(crate::refresh::Refresh::new(s))),
++            refresh: if viewer_gate {
++                Some(Arc::new(crate::refresh::Refresh::viewer_trial()))
++            } else {
++                interval.map(|s| Arc::new(crate::refresh::Refresh::new(s)))
++            },
+             ..Default::default()
+         });
+         let decoder = (options.mode != Mode::Software).then_some(options.decoder.as_path());
+diff --git a/engine/src/refresh.rs b/engine/src/refresh.rs
+index a2d7905..a063096 100644
+--- a/engine/src/refresh.rs
++++ b/engine/src/refresh.rs
+@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
+ 
+ pub(crate) struct Refresh {
+     pub seconds: u32,
++    pub demand: Option<Demand>,
+     pending: AtomicBool,
+     pub requested: AtomicU64,
+     pub forced: AtomicU64,
+@@ -23,12 +24,20 @@ impl Refresh {
+     pub fn new(seconds: u32) -> Self {
+         Self {
+             seconds,
++            demand: None,
+             pending: AtomicBool::new(false),
+             requested: AtomicU64::new(0),
+             forced: AtomicU64::new(0),
+         }
+     }
+ 
++    pub fn viewer_trial() -> Self {
++        Self {
++            demand: Some(Demand::default()),
++            ..Self::new(1)
++        }
++    }
++
+     pub fn request(&self) {
+         self.requested.fetch_add(1, Relaxed);
+         self.pending.store(true, Relaxed);
+@@ -71,3 +80,125 @@ fn requests_coalesce_and_survive_cooldown() {
+     assert!(!r.take(&mut last, t + Duration::from_secs(2)));
+     assert_eq!(r.forced.load(Relaxed), 3);
+ }
++
++// Only the WebRTC sender observes the current peer, so a late disconnect
++// callback from a replaced peer cannot put the new viewer to sleep.
++#[derive(Default)]
++pub(crate) struct Demand {
++    pub configured: AtomicBool,
++    pub connected: AtomicBool,
++    warm_request: AtomicU64,
++    pub skipped: AtomicU64,
++    pub skipped_bytes: AtomicU64,
++}
++
++impl Demand {
++    pub fn wake(&self) {
++        self.warm_request.store(1, Relaxed);
++    }
++
++    pub fn detach(&self) {
++        self.connected.store(false, Relaxed);
++        self.warm_request.store(2, Relaxed);
++    }
++}
++
++// Owned by the UVC thread. Keep dequeuing and validating every JPEG, even
++// during idle sampling. The first and last capture must be admissible.
++#[derive(Default)]
++pub(crate) struct Sampler {
++    warm: u32,
++    consecutive: u32,
++    last_pass: Option<i64>,
++}
++
++impl Sampler {
++    pub fn omit(
++        &mut self,
++        demand: &Demand,
++        count: u64,
++        pts_ms: i64,
++        last: bool,
++        bytes: usize,
++    ) -> bool {
++        match demand.warm_request.swap(0, Relaxed) {
++            1 => self.warm = 60,
++            2 => self.warm = 0,
++            _ => {}
++        }
++        let warm = self.warm > 0;
++        self.warm = self.warm.saturating_sub(1);
++        let recent = self
++            .last_pass
++            .is_some_and(|prev| (1..200).contains(&pts_ms.saturating_sub(prev)));
++        if count > 30
++            && !last
++            && !warm
++            && recent
++            && self.consecutive < 5
++            && demand.configured.load(Relaxed)
++            && !demand.connected.load(Relaxed)
++        {
++            self.consecutive += 1;
++            demand.skipped_bytes.fetch_add(bytes as u64, Relaxed);
++            demand.skipped.fetch_add(1, Relaxed);
++            true
++        } else {
++            self.last_pass = Some(pts_ms);
++            self.consecutive = 0;
++            false
++        }
++    }
++}
++
++#[cfg(test)]
++mod viewer_tests {
++    use super::*;
++    #[test]
++    fn only_after_setup_and_always_refresh_on_join() {
++        let r = Refresh::viewer_trial();
++        let d = r.demand.as_ref().unwrap();
++        let mut s = Sampler::default();
++        let pass = |s: &mut Sampler, i: i64| !s.omit(d, i as u64, i * 1000 / 30, false, 40);
++        for i in 1..=45 {
++            assert!(pass(&mut s, i));
++        }
++        d.configured.store(true, Relaxed);
++        for i in 46..=75 {
++            assert_eq!(pass(&mut s, i), i % 6 == 3);
++        }
++        assert_eq!(d.skipped.load(Relaxed), 25);
++        assert_eq!(d.skipped_bytes.load(Relaxed), 1000);
++        d.wake();
++        for i in 76..=135 {
++            assert!(pass(&mut s, i));
++        }
++        assert!(!pass(&mut s, 136));
++        d.connected.store(true, Relaxed);
++        for i in 137..=360 {
++            assert!(pass(&mut s, i));
++        }
++        d.wake();
++        d.detach();
++        assert!(!pass(&mut s, 361));
++        assert!(!s.omit(d, 362, 12066, true, 40));
++        assert!(Refresh::new(2).demand.is_none());
++    }
++
++    #[test]
++    fn time_and_frame_caps_are_independent() {
++        let mut s = Sampler::default();
++        let d = Demand::default();
++        d.configured.store(true, Relaxed);
++        for i in 1..=30 {
++            assert!(!s.omit(&d, i, i as i64, false, 10));
++        }
++        for i in 31..=35 {
++            assert!(s.omit(&d, i, i as i64, false, 10));
++        }
++        assert!(!s.omit(&d, 36, 36, false, 10));
++        assert!(s.omit(&d, 37, 235, false, 10));
++        assert!(!s.omit(&d, 38, 236, false, 10));
++        assert!(!s.omit(&d, 39, 800, false, 10));
++    }
++}
+diff --git a/engine/src/webrtc_output.rs b/engine/src/webrtc_output.rs
+index ab851c1..e1fd56f 100644
+--- a/engine/src/webrtc_output.rs
++++ b/engine/src/webrtc_output.rs
+@@ -129,6 +129,9 @@ impl Transport {
+         let key = frame.key != 0;
+         if key {
+             if let Some(config) = VideoConfig::from_frame(&frame.data) {
++                if let Some(d) = self.refresh.as_ref().and_then(|g| g.demand.as_ref()) {
++                    d.configured.store(true, Relaxed);
++                }
+                 self.config.send_if_modified(|old| {
+                     if old.as_ref() == Some(&config) {
+                         return false;
+@@ -160,6 +163,7 @@ fn accepts_pli(packet: &dyn webrtc::rtcp::packet::Packet, ssrc: u32) -> bool {
+ }
+ 
+ struct Viewer {
++    playback_id: String,
+     pli: Arc<AtomicBool>,
+     connection: RTCPeerConnection,
+     track: Arc<TrackLocalStaticRTP>,
+@@ -239,6 +243,7 @@ async fn create_viewer(
+     match result {
+         Ok(local) => Ok((
+             Viewer {
++                playback_id: format!("{:032x}", rand::random::<u128>()),
+                 connection,
+                 track,
+                 pli,
+@@ -256,7 +261,7 @@ async fn signal(
+     mut socket: UnixStream,
+     mut config: watch::Receiver<Option<VideoConfig>>,
+     viewer: Arc<Mutex<Option<Arc<Viewer>>>>,
+-    feedback: bool,
++    refresh: Option<Arc<Refresh>>,
+ ) -> TransportResult<()> {
+     let mut request = Vec::new();
+     timeout(
+@@ -269,20 +274,50 @@ async fn signal(
+     if request.len() as u64 > MAX_SIGNAL {
+         return Err("offer too large".into());
+     }
+-    let offer = serde_json::from_slice(&request)?;
++    let message: serde_json::Value = serde_json::from_slice(&request)?;
++    let demand = refresh.as_ref().and_then(|g| g.demand.as_ref());
++    if let Some(d) = demand {
++        if let Some(id) = message.get("disconnect").and_then(|v| v.as_str())
++            .filter(|_| message.as_object().is_some_and(|m| m.len() == 1))
++        {
++            let old = {
++                let mut guard = viewer.lock().await;
++                guard.take_if(|v| v.playback_id == id)
++            };
++            let removed = old.is_some();
++            if let Some(old) = old {
++                d.detach();
++                let _ = old.connection.close().await;
++            }
++            let reply = json!({"disconnected": removed});
++            socket.write_all(reply.to_string().as_bytes()).await?;
++            socket.write_all(b"\n").await?;
++            return Ok(());
++        }
++    }
++    let offer = serde_json::from_value(message)?;
+     let settings = timeout(SIGNAL_TIMEOUT, config.wait_for(Option::is_some))
+         .await
+         .ok()
+         .and_then(Result::ok)
+         .and_then(|value| value.clone());
+     let reply = if let Some(settings) = settings {
+-        match create_viewer(settings, offer, feedback).await {
++        match create_viewer(settings, offer, refresh.is_some()).await {
+             Ok((candidate, answer)) => {
++                let id = candidate.playback_id.clone();
+                 let previous = viewer.lock().await.replace(Arc::new(candidate));
++                if let Some(d) = demand {
++                    // Resume immediately on an accepted offer, before ICE completes.
++                    d.wake();
++                }
+                 if let Some(previous) = previous {
+                     let _ = previous.connection.close().await;
+                 }
+-                json!({"answer": answer})
++                if demand.is_some() {
++                    json!({"answer": answer, "playback_id": id})
++                } else {
++                    json!({"answer": answer})
++                }
+             }
+             Err(error) => json!({"error": error.to_string()}),
+         }
+@@ -543,13 +578,13 @@ async fn run(
+     skipped: Arc<AtomicU64>,
+     refresh: Option<Arc<Refresh>>,
+ ) {
+-    let feedback = refresh.is_some();
++    let signal_refresh = refresh.clone();
+     let viewer = Arc::new(Mutex::new(None::<Arc<Viewer>>));
+     let signal_viewer = viewer.clone();
+     let signaling = tokio::spawn(async move {
+         while let Ok((socket, _)) = listener.accept().await {
+             if let Err(error) =
+-                signal(socket, config.clone(), signal_viewer.clone(), feedback).await
++                signal(socket, config.clone(), signal_viewer.clone(), signal_refresh.clone()).await
+             {
+                 eprintln!("WebRTC signaling failed: {error}");
+             }
+@@ -567,8 +602,19 @@ async fn run(
+             frame = frames.recv() => {
+                 let Some(frame) = frame else { break };
+                 let current = viewer.lock().await.clone();
+-                let Some(current) = current else { continue };
+-                if current.connection.connection_state() != RTCPeerConnectionState::Connected {
++                let connected = current.as_ref().is_some_and(|peer| {
++                    peer.connection.connection_state() == RTCPeerConnectionState::Connected
++                });
++                if let Some(d) = refresh.as_ref().and_then(|g| g.demand.as_ref()) {
++                    d.connected.store(connected, Relaxed);
++                }
++                let Some(current) = current else {
++                    active_viewer = None;
++                    await_idr = true;
++                    asked = false;
++                    continue;
++                };
++                if !connected {
+                     await_idr = true;
+                     asked = false;
+                     continue;
+diff --git a/test_direct.py b/test_direct.py
+index 9ffbfe4..e02b485 100644
+--- a/test_direct.py
++++ b/test_direct.py
+@@ -65,6 +65,45 @@ class GateTests(unittest.TestCase):
+                 self.assertEqual(engine(90).start(mode, "x", direct, True)[0], 409)
+             source.assert_not_called()
+ 
++    def test_viewer_trial(self):
++        self.assertEqual(engine()._direct_trial(True, False), ([], 0))
++        args = engine(20, 40).args
++        for seconds in (4, 91, True, -1, 6.5):
++            args.viewer_trial_seconds = seconds
++            with self.assertRaises(ValueError):
++                control.EngineRun(args)
++        args.viewer_trial_seconds = 70
++        e = control.EngineRun(args)
++        self.assertEqual(e._direct_trial(False, False), ([], 0))
++        flags, t = e._direct_trial(True, True)
++        self.assertEqual(t, 20)
++        self.assertEqual(flags, ["--uvc-shared", "--fixed-imports", "--uvc-viewer-gate",
++                                 "--capture-limit=3000"])
++        self.assertEqual(e._direct_trial(True, False)[1], 40)
++        args.direct_uvc = False
++        with self.assertRaises(ValueError):
++            control.EngineRun(args)
++
++    def test_viewer_timer_and_telemetry(self):
++        args = engine().args
++        args.viewer_trial_seconds = 5
++        e = control.EngineRun(args)
++        self.assertEqual(e._direct_trial(True, False),
++                         (["--uvc-viewer-gate", "--capture-limit=3000"], 5))
++        e.direct = True
++        e.process = Mock()
++        e.process.poll.return_value = None
++        data = dict(viewer_connected=False, idle_omitted=25, idle_bytes=1000)
++        e._read_statistics(map(json.dumps, [data, dict(data, idle_bytes=-1),
++                                             dict(data, viewer_connected=1),
++                                             dict(data, idle_omitted=False)]))
++        self.assertEqual(e.viewer_stats, data)
++        self.assertFalse(e.last_encoded)
++        e._expire_trial(Mock())
++        e.process.stdin.close.assert_not_called()
++        e._expire_trial(e.process)
++        e.process.stdin.close.assert_called_once_with()
++
+     def test_fixed_import_policy(self):
+         self.assertEqual(engine().status()["fixed_import_seconds"], 0)
+         for bad in (-1, 4, 91, 5.5):
+diff --git a/test_direct_ui.py b/test_direct_ui.py
+index 23a9935..c686618 100644
+--- a/test_direct_ui.py
++++ b/test_direct_ui.py
+@@ -56,6 +56,16 @@ window.addEventListener('load', () => {
+   check(card.disabled && card.checked && byId("stop").disabled===false);
+   check(byId("process-cpu").textContent.includes('12.5') && byId("process-pss").textContent.includes('15.00'));
+   check(byId("reduction").textContent.includes('95.0'));
++  const gated = {...running, viewer_trial_seconds:20,
++    viewer_stats:{viewer_connected:false, idle_omitted:25, idle_bytes:1048576}};
++  render(gated);
++  check(byId("fixed-trial").textContent.includes("20 秒"));
++  const detail = byId("fixed-trial");
++  check(detail.textContent.includes("25 帧") && detail.textContent.includes("1.00 MiB"));
++  check(byId("reduction").textContent==="—");
++  gated.viewer_stats.viewer_connected = true;
++  render(gated);
++  check(message.textContent.includes("全速转码"));
+   render(fixture);
+   check(!card.checked && !card.disabled);
+   check(!share.checked && byId("shared-row").hidden && byId("jpeg-input").hidden);
+@@ -64,7 +74,8 @@ window.addEventListener('load', () => {
+   render(fixture);
+   card.click();
+   share.click();
+-  Object.assign(fixture, running);
++  gated.viewer_stats.viewer_connected = false;
++  Object.assign(fixture, gated);
+   render(fixture);
+   byId("connection").textContent="模拟数据 · 未连接设备";
+   check(document.documentElement.scrollWidth<=window.innerWidth);
+diff --git a/test_playback.cjs b/test_playback.cjs
+index 523fb68..a380b5d 100644
+--- a/test_playback.cjs
++++ b/test_playback.cjs
+@@ -8,6 +8,8 @@ const script = fs.readFileSync(__dirname + "/web/app.js", "utf8").split('byId("c
+ async function run(candidate, state, ready, expected) {
+   const els = {};
+   let deadline, closed = false;
++  let detach = 0;
++  const playback_id = "a".repeat(32);
+   class MockPeer {
+     constructor() { this.connectionState = state; this.iceGatheringState = "complete"; }
+     addTransceiver() { return {}; }
+@@ -22,12 +24,27 @@ async function run(candidate, state, ready, expected) {
+     RTCRtpReceiver: {getCapabilities() {return {codecs: []};}}, AbortSignal,
+     setTimeout(fn, timeout) { assert.equal(timeout, 12000); deadline = fn; return 1; },
+     clearTimeout() { deadline = null; },
+-    fetch: async () => ({ok: true, json: async () => ({answer: {sdp: candidate ? "v=0\r\na=candidate:1" : "v=0\r\n"}})}),
++    fetch: async (url, opts) => {
++      if (url === "/api/disconnect") {
++        assert.equal(opts.method, "POST");
++        assert.equal(opts.keepalive, true);
++        assert.deepEqual(JSON.parse(opts.body), {playback_id});
++        detach++;
++        return {ok: true};
++      }
++      assert.equal(url, "/api/offer");
++      return {ok: true, json: async () => ({
++        playback_id, answer: {sdp: candidate ? "v=0\r\na=candidate:1" : "v=0\r\n"}
++      })};
++    },
+   };
+   await vm.runInNewContext(script + "\nconnectPlayback()", context);
+   if (candidate) { assert.ok(deadline); deadline(); }
+   assert.match(els["playback-state"].textContent, expected);
+   assert.equal(closed, ready < 2);
++  assert.equal(detach, ready < 2 ? 1 : 0);
++  vm.runInNewContext('closePlayback("done"); closePlayback("again"); detachViewer("invalid")', context);
++  assert.equal(detach, 1);
+ }
+ (async () => {
+   const {newCadence, observePresentation, describeCadence} = vm.runInNewContext(
+diff --git a/web/app.js b/web/app.js
+index 7ebe5db..8b97bcd 100644
+--- a/web/app.js
++++ b/web/app.js
+@@ -104,7 +104,10 @@ function updateRoute(status) {
+   byId("shared-row").hidden = !allowShared;
+   const fixedSeconds = status.fixed_import_seconds || 0;
+   const sharedSeconds = status.shared_trial_seconds || 0;
+-  const together = fixedSeconds ? Math.min(fixedSeconds, sharedSeconds) : sharedSeconds;
++  const viewerSeconds = status.viewer_trial_seconds || 0;
++  const directSeconds = viewerSeconds && fixedSeconds
++    ? Math.min(viewerSeconds, fixedSeconds) : viewerSeconds || fixedSeconds;
++  const together = directSeconds ? Math.min(directSeconds, sharedSeconds) : sharedSeconds;
+   byId("shared-duration").textContent = together || "";
+   shared.disabled = busy || !allowShared;
+   if (busy) shared.checked = !!status.shared_active;
+@@ -138,9 +141,16 @@ function updateRoute(status) {
+     }
+   }
+   const trial = byId("fixed-trial");
+-  trial.hidden = !(selected && fixedSeconds);
+-  trial.textContent = trial.hidden ? "" : "固定索引试验 · " +
+-    (useShared ? together : fixedSeconds) + " 秒后自动停止";
++  const names = [fixedSeconds && "固定索引", viewerSeconds && "空闲抽帧"].filter(Boolean);
++  trial.hidden = !(selected && names.length);
++  trial.textContent = trial.hidden ? "" : names.join(" + ") + "试验 · " +
++    (useShared ? together : directSeconds) + " 秒后自动停止" +
++    (viewerSeconds ? " · 无人观看时约 5 fps，接入播放恢复全速" : "");
++  const viewer = status.viewer_stats;
++  if (!trial.hidden && viewerSeconds && busy && typeof viewer?.viewer_connected === "boolean") {
++    trial.textContent += (viewer.viewer_connected ? " · 播放端已连接" : " · 等待播放") +
++      " · 空闲期间跳过 " + viewer.idle_omitted + " 帧（" + format(viewer.idle_bytes / 1048576, "MiB", 2) + " MJPEG）";
++  }
+   byId("route").textContent = selected ? (useShared ? "共享输入" : "MMAP 输入") : "经 OneKVM";
+   byId("source-summary").textContent = status.source_label ||
+     (selected ? "USB 直采 → VDEC → DMA-BUF → HCODEC → WebRTC" : "OneKVM 采集 → MJPEG 解码 → H.264 硬编码");
+@@ -165,7 +175,8 @@ function render(status) {
+   const proc = status.process || {};
+   byId("process-cpu").textContent = format(proc.cpu_percent, "%");
+   byId("process-pss").textContent = format(proc.pss_bytes == null ? NaN : proc.pss_bytes / 1048576, "MiB", 2);
+-  byId("reduction").textContent = engine.source_mbps > 0
++  // Idle samples have fewer encoded frames than captured frames.
++  byId("reduction").textContent = !(status.direct_active && status.viewer_trial_seconds) && engine.source_mbps > 0
+     ? format(100 * (1 - engine.h264_mbps / engine.source_mbps), "%") : "—";
+   byId("arrivals").textContent = format(engine.arrival_fps ?? engine.source_fps, "fps");
+   byId("run-state").textContent = sourceLabel ?? (stateLabels[state] + (active.includes(state) ? ` · ${modeLabels[mode]}` : ""));
+@@ -176,6 +187,12 @@ function render(status) {
+   if (status.error) message.textContent = status.error;
+   else if (sourceLabel) message.textContent = "当前仅回放编码样本。";
+   else if (!status.enabled) message.textContent = "监控已开启，独立转码尚未启用。";
++  else if (state === "running" && status.direct_active && status.viewer_trial_seconds) {
++    const v = status.viewer_stats;
++    message.textContent = typeof v?.viewer_connected === "boolean"
++      ? (v.viewer_connected ? "播放端已连接 · 全速转码" : "等待播放 · 点击「连接播放」恢复全速")
++      : "等待观看状态数据";
++  }
+   else if (state === "running" && status.direct_active && status.fixed_import_seconds)
+     message.textContent = "固定索引试验中，点击「连接播放」查看画面。可随时停止。";
+   else if (state === "running" && status.shared_active)
+@@ -248,12 +265,21 @@ async function refreshSource() {
+   }
+ }
+ 
++function detachViewer(id) {
++  if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) return;
++  fetch("/api/disconnect", {
++    method: "POST", headers: {"Content-Type": "application/json"},
++    body: JSON.stringify({playback_id: id}), keepalive: true,
++  }).catch(() => {}); // On an abrupt disconnect ICE and the session timer still apply.
++}
++
+ function closePlayback(status) {
+   clearTimeout(firstFrameDeadline);
+   firstFrameDeadline = null;
+   const old = peer;
+   peer = null;
+   old?.close();
++  detachViewer(old?.playbackId);
+   if (presentationCallback !== null) video.cancelVideoFrameCallback?.(presentationCallback);
+   presented = presentationCallback = null;
+   cadence = newCadence();
+@@ -328,7 +354,8 @@ async function connectPlayback() {
+       body: JSON.stringify(connection.localDescription), signal: AbortSignal.timeout(12000),
+     });
+     const reply = await response.json();
+-    if (peer !== connection) return;
++    if (peer !== connection) return detachViewer(reply.playback_id);
++    connection.playbackId = reply.playback_id;
+     if (!response.ok) throw new Error(reply.message);
+     // This service sends a complete answer and does not trickle ICE.
+     if (!/^a=candidate:/m.test(reply.answer?.sdp || "")) {
+@@ -439,3 +466,5 @@ stop.addEventListener("click", () => submit("stop", {}));
+ play.addEventListener("click", connectPlayback);
+ refresh();
+ refreshSource();
++
++window.addEventListener("pagehide", () => { if (peer) closePlayback(""); });

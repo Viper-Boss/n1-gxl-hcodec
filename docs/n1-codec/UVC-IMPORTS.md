@@ -2,6 +2,8 @@
 
 [中文](UVC-IMPORTS.zh-CN.md) · [Full service patch](uvc-imports-full.patch) · [Incremental patch](uvc-imports.patch) · [Test archive](uvc-imports-tests.tar.gz) · [Offline results](uvc-imports.json) · [Earlier trace analysis](uvc-imports-history.json)
 
+[Idle sampling for direct capture · off by default](UVC-VIEWER.md)
+
 **Off by default, offline only, pending deployment.** This candidate reduces DMA-BUF rebinding when passing pictures from VDEC to HCODEC. In four emulated runs, rebinding events per 101 encoded pictures fell from 87 to zero. All four WebRTC peers reconstructed identical 36-picture segments. Changes to CPU, memory, latency and throughput on the N1 remain unmeasured.
 
 ![Independent console with synthetic import statistics](uvc-imports-1400.png)
