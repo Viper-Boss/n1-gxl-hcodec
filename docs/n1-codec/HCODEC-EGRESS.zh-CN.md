@@ -1,5 +1,7 @@
 # ME 160 实测 · 缓冲归还、码流复制与 RTP 冻结
 
+[P1 高阈值与线程调度实测](HCODEC-ME-SCHED.zh-CN.md) · 固定 vmalloc 和 8 帧队列，比较 ME 160–320、绑核与普通优先级。
+
 [English](HCODEC-EGRESS.md) · [上一轮 ME 扫描](HCODEC-ME-SWEEP.zh-CN.md) · [补丁和复核步骤](hcodec-egress/README.md) · [数字汇总](hcodec-egress/summary.json)
 
 **最有效的改动是把只供 CPU 访问的 CAPTURE 缓冲改用 vmalloc。** 自然实拍中，P1 用户态复制均值从 2.90 降到 0.25 ms，整帧从 20.66 降到 18.05 ms。相同发送停顿下，队列从 4 帧增至 8 帧，Chrome 冻结从 3 次降到 0 次。整帧仍未达到 16.67 ms，生产配置不变。

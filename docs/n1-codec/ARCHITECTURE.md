@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[P1 threshold and scheduling tests](HCODEC-ME-SCHED.md) · ME 160–320, affinity and nice with vmalloc and an eight-frame RTP queue.
+
 [ME 160 copy and RTP stall study](HCODEC-EGRESS.md) · With vmalloc CAPTURE, mean P1 user copy fell from 2.90 to 0.25 ms.
 
 [P1 motion estimation sweep](HCODEC-ME-SWEEP.md) · At 160, camera P1 averaged 15.48 ms from command to IRQ and 18.28 ms per call, still over the 60 fps budget.

@@ -1,5 +1,7 @@
 # ME 160 · Buffer return, bitstream copies and RTP freezes
 
+[P1 threshold and scheduling tests](HCODEC-ME-SCHED.md) · ME 160–320, affinity and nice with vmalloc and an eight-frame RTP queue.
+
 [中文](HCODEC-EGRESS.zh-CN.md) · [Previous ME sweep](HCODEC-ME-SWEEP.md) · [Patches and verification](hcodec-egress/README.md) · [Summary](hcodec-egress/summary.json)
 
 **Switching the CPU-facing CAPTURE buffer to vmalloc gave the largest saving.** On live input, P1 user copy fell from 2.90 to 0.25 ms and the full call from 20.66 to 18.05 ms. Under the same injected stalls, an eight-frame sender queue reduced Chrome freezes from three to zero compared with four slots. The 16.67 ms goal remains unmet. Production settings remain unchanged.

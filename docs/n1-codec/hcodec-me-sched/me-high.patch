@@ -1,0 +1,22 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -1980,7 +1980,7 @@
+ module_param(p1_step2_sad, uint, 0444);
+ module_param(p1_step1_16, bool, 0444);
+ MODULE_PARM_DESC(mb_profile, "Sample IDR/P1/P2/P30 positions every 400 us");
+-MODULE_PARM_DESC(p1_step2_sad, "Planar P1 ME step 2 enough (64/80/96/128/160, otherwise unchanged)");
++MODULE_PARM_DESC(p1_step2_sad, "Planar P1 ME step 2 enough (64/80/96/128/160/192/224/256/320, otherwise unchanged)");
+ MODULE_PARM_DESC(p1_step1_16, "Planar P1 ME step 1 enough 4 to 16");
+ 
+ static u32 gxl_step1(u32 word, bool on)
+@@ -1999,6 +1999,10 @@
+ 	case 96:
+ 	case 128:
+ 	case 160:
++	case 192:
++	case 224:
++	case 256:
++	case 320:
+ 		return (word & ~0xfffU) | p1_step2_sad;
+ 	default:
+ 		return word;

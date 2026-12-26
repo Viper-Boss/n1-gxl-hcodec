@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[P1 threshold and scheduling tests](docs/n1-codec/HCODEC-ME-SCHED.md) · ME 160–320, affinity and nice with vmalloc and an eight-frame RTP queue.
+
 [ME 160 copy and RTP stall study](docs/n1-codec/HCODEC-EGRESS.md) · With vmalloc CAPTURE, mean P1 user copy fell from 2.90 to 0.25 ms.
 
 [P1 motion estimation sweep](docs/n1-codec/HCODEC-ME-SWEEP.md) · At 160, camera P1 averaged 15.48 ms from command to IRQ and 18.28 ms per call, still over the 60 fps budget.

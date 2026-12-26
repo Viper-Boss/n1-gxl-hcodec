@@ -1,0 +1,107 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 770" role="img" aria-labelledby="title">
+<title id="title">N1 HCODEC · P1 · ME and scheduler / 运动估计与调度</title>
+<rect width="1120" height="770" rx="18" fill="#0f1925"/>
+<g font-family="Segoe UI, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<text x="34" y="46" fill="#f3f7fa" font-size="26" font-weight="700" text-anchor="start">N1   /   P1   ·   ME and CPU scheduling   /   运动估计与调度</text>
+<text x="34" y="80" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">1080p60    /    vmalloc    /    RTP Q8    /    33 P1 per arm   ·   ms</text>
+<text x="34" y="131" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">ME   /   CPU   /   nice</text>
+<text x="839" y="131" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="middle">Mean</text>
+<text x="933" y="131" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="middle">P95</text>
+<text x="1027" y="131" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="middle">Hit  达标</text>
+<path d="M283.0 150 V670" stroke="#304252"/>
+<text x="283.0" y="131" fill="#abc0d0" font-size="14" font-weight="400" text-anchor="middle">12</text>
+<path d="M418.1428571428571 150 V670" stroke="#304252"/>
+<text x="418.1428571428571" y="131" fill="#abc0d0" font-size="14" font-weight="400" text-anchor="middle">14</text>
+<path d="M553.2857142857142 150 V670" stroke="#304252"/>
+<text x="553.2857142857142" y="131" fill="#abc0d0" font-size="14" font-weight="400" text-anchor="middle">16</text>
+<path d="M688.4285714285714 150 V670" stroke="#304252"/>
+<text x="688.4285714285714" y="131" fill="#abc0d0" font-size="14" font-weight="400" text-anchor="middle">18</text>
+<path d="M598.3333333333335 146 V670" stroke="#ffbb75" stroke-width="2" stroke-dasharray="4 4"/>
+<text x="598.3333333333335" y="107" fill="#ffbb75" font-size="15" font-weight="600" text-anchor="middle">16.67</text>
+<text x="34" y="177.0" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">0A</text>
+<text x="77" y="177.0" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">160    Auto    0</text>
+<path d="M552.5559428571429 172.0 H590.5675742857143" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="552.5559428571429" cy="172.0" r="6.5" fill="#5ce2c1"/><path d="M590.5675742857143 164.0 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="178.0" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">15.99</text>
+<text x="933" y="178.0" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">16.55</text>
+<text x="1027" y="178.0" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">33/33</text>
+<text x="34" y="220.63636363636363" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">0B</text>
+<text x="77" y="220.63636363636363" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">192    Auto    0</text>
+<path d="M530.0735771428572 215.63636363636363 H620.8652514285714" stroke="#ffbb75" stroke-width="3"/>
+<circle cx="530.0735771428572" cy="215.63636363636363" r="6.5" fill="#ffbb75"/><path d="M620.8652514285714 207.63636363636363 v16" stroke="#ffbb75" stroke-width="3"/>
+<text x="839" y="221.63636363636363" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">15.66</text>
+<text x="933" y="221.63636363636363" fill="#ffbb75" font-size="17" font-weight="600" text-anchor="middle">17.00</text>
+<text x="1027" y="221.63636363636363" fill="#ffbb75" font-size="17" font-weight="600" text-anchor="middle">31/33</text>
+<text x="34" y="264.27272727272725" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">1A</text>
+<text x="77" y="264.27272727272725" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">224    Auto    0</text>
+<path d="M516.3167100000001 259.27272727272725 H583.5144685714286" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="516.3167100000001" cy="259.27272727272725" r="6.5" fill="#5ce2c1"/><path d="M583.5144685714286 251.27272727272725 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="265.27272727272725" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">15.45</text>
+<text x="933" y="265.27272727272725" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">16.45</text>
+<text x="1027" y="265.27272727272725" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">32/33</text>
+<text x="34" y="307.9090909090909" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">1B</text>
+<text x="77" y="307.9090909090909" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">256    Auto    0</text>
+<path d="M497.37846571428577 302.9090909090909 H584.6320999999999" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="497.37846571428577" cy="302.9090909090909" r="6.5" fill="#5ce2c1"/><path d="M584.6320999999999 294.9090909090909 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="308.9090909090909" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">15.17</text>
+<text x="933" y="308.9090909090909" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">16.46</text>
+<text x="1027" y="308.9090909090909" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">33/33</text>
+<text x="34" y="351.5454545454545" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">2A</text>
+<text x="77" y="351.5454545454545" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">320    Auto    0</text>
+<path d="M481.46944857142853 346.5454545454545 H520.1230085714285" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="481.46944857142853" cy="346.5454545454545" r="6.5" fill="#5ce2c1"/><path d="M520.1230085714285 338.5454545454545 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="352.5454545454545" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">14.94</text>
+<text x="933" y="352.5454545454545" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">15.51</text>
+<text x="1027" y="352.5454545454545" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">32/33</text>
+<text x="34" y="395.18181818181813" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">2B</text>
+<text x="77" y="395.18181818181813" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">160    Auto    0</text>
+<path d="M567.8892514285715 390.18181818181813 H623.1032171428571" stroke="#ffbb75" stroke-width="3"/>
+<circle cx="567.8892514285715" cy="390.18181818181813" r="6.5" fill="#ffbb75"/><path d="M623.1032171428571 382.18181818181813 v16" stroke="#ffbb75" stroke-width="3"/>
+<text x="839" y="396.18181818181813" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">16.22</text>
+<text x="933" y="396.18181818181813" fill="#ffbb75" font-size="17" font-weight="600" text-anchor="middle">17.03</text>
+<text x="1027" y="396.18181818181813" fill="#ffbb75" font-size="17" font-weight="600" text-anchor="middle">26/33</text>
+<text x="34" y="438.8181818181818" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">3A</text>
+<text x="77" y="438.8181818181818" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">320    Auto    0</text>
+<path d="M473.96902000000006 433.8181818181818 H510.5055671428571" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="473.96902000000006" cy="433.8181818181818" r="6.5" fill="#5ce2c1"/><path d="M510.5055671428571 425.8181818181818 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="439.8181818181818" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">14.83</text>
+<text x="933" y="439.8181818181818" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">15.37</text>
+<text x="1027" y="439.8181818181818" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">33/33</text>
+<text x="34" y="482.45454545454544" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">3B</text>
+<text x="77" y="482.45454545454544" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">320    CPU1    0</text>
+<path d="M460.95543857142854 477.45454545454544 H555.8236971428571" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="460.95543857142854" cy="477.45454545454544" r="6.5" fill="#5ce2c1"/><path d="M555.8236971428571 469.45454545454544 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="483.45454545454544" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">14.63</text>
+<text x="933" y="483.45454545454544" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">16.04</text>
+<text x="1027" y="483.45454545454544" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">32/33</text>
+<text x="34" y="526.090909090909" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">4A</text>
+<text x="77" y="526.090909090909" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">320    Auto    -5</text>
+<path d="M462.0467171428571 521.090909090909 H550.6065071428571" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="462.0467171428571" cy="521.090909090909" r="6.5" fill="#5ce2c1"/><path d="M550.6065071428571 513.090909090909 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="527.090909090909" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">14.65</text>
+<text x="933" y="527.090909090909" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">15.96</text>
+<text x="1027" y="527.090909090909" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">32/33</text>
+<text x="34" y="569.7272727272727" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">4B</text>
+<text x="77" y="569.7272727272727" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">320    Auto    0</text>
+<path d="M467.3652642857143 564.7272727272727 H564.2647199999999" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="467.3652642857143" cy="564.7272727272727" r="6.5" fill="#5ce2c1"/><path d="M564.2647199999999 556.7272727272727 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="570.7272727272727" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">14.73</text>
+<text x="933" y="570.7272727272727" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">16.16</text>
+<text x="1027" y="570.7272727272727" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">33/33</text>
+<text x="34" y="613.3636363636363" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">6A</text>
+<text x="77" y="613.3636363636363" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">320    Auto    -5</text>
+<path d="M463.10421 608.3636363636363 H535.9658057142857" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="463.10421" cy="608.3636363636363" r="6.5" fill="#5ce2c1"/><path d="M535.9658057142857 600.3636363636363 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="614.3636363636363" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">14.67</text>
+<text x="933" y="614.3636363636363" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">15.74</text>
+<text x="1027" y="614.3636363636363" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">32/33</text>
+<text x="34" y="657.0" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">6B</text>
+<text x="77" y="657.0" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">320    CPU1    -5</text>
+<path d="M469.6039057142857 652.0 H545.0629471428572" stroke="#5ce2c1" stroke-width="3"/>
+<circle cx="469.6039057142857" cy="652.0" r="6.5" fill="#5ce2c1"/><path d="M545.0629471428572 644.0 v16" stroke="#5ce2c1" stroke-width="3"/>
+<text x="839" y="658.0" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="middle">14.76</text>
+<text x="933" y="658.0" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">15.88</text>
+<text x="1027" y="658.0" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="middle">33/33</text>
+<text x="34" y="714" fill="#f3f7fa" font-size="17" font-weight="400" text-anchor="start">●  Mean  均值       ┃  P95      ·      Hit = full encode call ≤ 1/60 s   /   达标按完整编码调用计算</text>
+<text x="34" y="747" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">Live camera input varies by arm   /   实拍输入随时间变化</text>
+</g></svg>
