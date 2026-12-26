@@ -1,5 +1,7 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
+[1080p60 采集卡与 WebRTC 实测](docs/n1-codec/VDEC-PSCALE-LIVE.zh-CN.md) · 模式 3 配合 CPU 原始软解，浏览器呈现 59.43 fps，抽样亮度 PSNR 提高 10.09 dB。接收码率和延迟上升，周期关键帧后的首张 P 帧全部超时。
+
 [English](N1.md) · [独立控制台、原理图和实测](docs/n1-codec/ARCHITECTURE.zh-CN.md) · [下载预览版](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v0.1.0-n1)
 
 本项目将 [devkeviny/meson-gxl-codecs](https://github.com/devkeviny/meson-gxl-codecs) 的 HCODEC 编码驱动适配到斐讯 N1（Amlogic S905D/GXL，ARM64）。模块 `amvenc_avc.ko` 通过 V4L2 M2M 接收 NV12 图像并输出 H.264。实测环境为 Armbian `26.11.4`、Linux `6.18.65-ophub` 和 One-KVM `0.2.9`。

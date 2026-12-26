@@ -1,5 +1,7 @@
 # N1 hardware comparison · VDEC detail and H.264 encoding
 
+[1080p60 live capture and WebRTC](VDEC-PSCALE-LIVE.md) · Mode 3 with raw CPU output presented 59.43 fps and gained 10.09 dB in sampled luma PSNR. Receive bitrate and latency rose. Every first P after a periodic IDR exceeded budget.
+
 [中文](VDEC-PSCALE-ABA.zh-CN.md) · [Design and historical replay](VDEC-PSCALE-SHARP.md) · [Per-frame records](vdec-pscale-aba/result.jsonl) · [Phase summaries](vdec-pscale-aba/summary.json) · 2026-12-26
 
 **Mode 3 raised decoded luma PSNR by 8.21 dB on the desktop and 4.81 dB on dense texture.** When alternating VDEC and uncorrected CPU frames, HCODEC saved 2.17 and 2.84 ms per frame respectively. Neither scene met a consistent 60 fps time budget. Keep mode 0 as the default and pair mode 3 with uncorrected CPU frames in a future live hybrid comparison.

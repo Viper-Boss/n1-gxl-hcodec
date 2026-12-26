@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[1080p60 live capture and WebRTC](docs/n1-codec/VDEC-PSCALE-LIVE.md) · Mode 3 with raw CPU output presented 59.43 fps and gained 10.09 dB in sampled luma PSNR. Receive bitrate and latency rose. Every first P after a periodic IDR exceeded budget.
+
 [中文说明](README.zh-CN.md) · [Leia em português](README.pt-BR.md) · [Independent N1 video service](docs/n1-codec/ARCHITECTURE.md)
 
 斐讯 N1（S905D/GXL）已在 Linux `6.18.65-ophub` 上完成 H.264 硬编码短测，并通过 One-KVM `0.2.9` 的硬件编码检测。中文说明包含构建、固件准备、临时加载和实机验证结果。

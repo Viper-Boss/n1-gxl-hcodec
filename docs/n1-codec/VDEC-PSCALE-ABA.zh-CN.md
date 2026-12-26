@@ -1,5 +1,7 @@
 # N1 实机对照 · VDEC 锐度与 H.264 编码
 
+[1080p60 采集卡与 WebRTC 实测](VDEC-PSCALE-LIVE.zh-CN.md) · 模式 3 配合 CPU 原始软解，浏览器呈现 59.43 fps，抽样亮度 PSNR 提高 10.09 dB。接收码率和延迟上升，周期关键帧后的首张 P 帧全部超时。
+
 [English](VDEC-PSCALE-ABA.md) · [原理与历史数据](VDEC-PSCALE-SHARP.zh-CN.md) · [逐帧记录](vdec-pscale-aba/result.jsonl) · [分阶段统计](vdec-pscale-aba/summary.json) · 2026-12-26
 
 **模式 3 让桌面细字和密集纹理的亮度 PSNR 分别提高 8.21 和 4.81 dB。** 交替编码未经校正的 CPU 帧与 VDEC 帧时，HCODEC 每帧平均节省 2.17 和 2.84 ms。两组都没有达到稳定 60 fps 的时间要求。建议将模式 3 与未校正 CPU 帧配对用于后续混合实拍验证，保留模式 0 为默认值。

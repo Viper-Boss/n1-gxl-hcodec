@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 490" role="img">
+<title>The first P after each periodic IDR</title>
+<rect width="960" height="490" rx="16" fill="#101e31"/>
+<g font-family="system-ui, sans-serif" fill="#f7fbff">
+<text x="36" y="48" fill="#f7fbff" font-size="28" font-weight="650">The first P after each periodic IDR</text>
+<text x="36" y="81" fill="#bbcee4" font-size="17" font-weight="400">Mean HCODEC time in ms   /   GOP 60   /   Startup pair excluded</text>
+<text x="36" y="126" fill="#e2ecf8" font-size="18" font-weight="600">A   Mode 0 + adaptive</text>
+<text x="835" y="126" fill="#bbcee4" font-size="15" font-weight="400">Over budget</text>
+<text x="36" y="162" fill="#f7fbff" font-size="16" font-weight="400">IDR</text>
+<rect x="148" y="143" width="206.61" height="25" rx="3" fill="#a8bdd8"/>
+<rect x="148" y="143" width="192.61" height="25" rx="3" fill="#42d5b8"/>
+<text x="365" y="162" fill="#f7fbff" font-size="17" font-weight="600">10.87</text>
+<text x="835" y="162" fill="#f7fbff" font-size="16" font-weight="400">0 / 63</text>
+<text x="36" y="203" fill="#f7fbff" font-size="16" font-weight="400">First P</text>
+<rect x="148" y="184" width="551.57" height="25" rx="3" fill="#a8bdd8"/>
+<rect x="148" y="184" width="523.64" height="25" rx="3" fill="#42d5b8"/>
+<text x="710" y="203" fill="#f7fbff" font-size="17" font-weight="600">29.03</text>
+<text x="835" y="203" fill="#ffca75" font-size="16" font-weight="400">63 / 63</text>
+<text x="36" y="244" fill="#f7fbff" font-size="16" font-weight="400">Other P</text>
+<rect x="148" y="225" width="259.04" height="25" rx="3" fill="#a8bdd8"/>
+<rect x="148" y="225" width="249.48" height="25" rx="3" fill="#42d5b8"/>
+<text x="417" y="244" fill="#f7fbff" font-size="17" font-weight="600">13.63</text>
+<text x="835" y="244" fill="#f7fbff" font-size="16" font-weight="400">26 / 3657</text>
+<text x="36" y="301" fill="#e2ecf8" font-size="18" font-weight="600">B   Mode 3 + raw CPU</text>
+<text x="835" y="301" fill="#bbcee4" font-size="15" font-weight="400">Over budget</text>
+<text x="36" y="337" fill="#f7fbff" font-size="16" font-weight="400">IDR</text>
+<rect x="148" y="318" width="211.11" height="25" rx="3" fill="#a8bdd8"/>
+<rect x="148" y="318" width="193.92" height="25" rx="3" fill="#42d5b8"/>
+<text x="369" y="337" fill="#f7fbff" font-size="17" font-weight="600">11.11</text>
+<text x="835" y="337" fill="#f7fbff" font-size="16" font-weight="400">0 / 65</text>
+<text x="36" y="378" fill="#f7fbff" font-size="16" font-weight="400">First P</text>
+<rect x="148" y="359" width="588.07" height="25" rx="3" fill="#a8bdd8"/>
+<rect x="148" y="359" width="546.72" height="25" rx="3" fill="#42d5b8"/>
+<text x="746" y="378" fill="#f7fbff" font-size="17" font-weight="600">30.95</text>
+<text x="835" y="378" fill="#ffca75" font-size="16" font-weight="400">65 / 65</text>
+<text x="36" y="419" fill="#f7fbff" font-size="16" font-weight="400">Other P</text>
+<rect x="148" y="400" width="250.87" height="25" rx="3" fill="#a8bdd8"/>
+<rect x="148" y="400" width="240.54" height="25" rx="3" fill="#42d5b8"/>
+<text x="409" y="419" fill="#f7fbff" font-size="17" font-weight="600">13.20</text>
+<text x="835" y="419" fill="#f7fbff" font-size="16" font-weight="400">24 / 3782</text>
+<path d="M464.67 134 V437" stroke="#ffca75" stroke-width="2.5" stroke-dasharray="5 4"/>
+<text x="426" y="121" fill="#ffca75" font-size="16" font-weight="600">16.67 ms</text>
+<text x="36" y="470" fill="#42d5b8" font-size="16" font-weight="400">■  Command → IRQ</text>
+<text x="260" y="470" fill="#bbcee4" font-size="16" font-weight="400">■  Remaining time inside encode call</text>
+<text x="747" y="470" fill="#bbcee4" font-size="16" font-weight="400">N1   /   1080p60</text>
+</g>
+</svg>

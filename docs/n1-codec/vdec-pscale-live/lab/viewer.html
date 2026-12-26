@@ -1,0 +1,97 @@
+<!doctype html><meta charset="utf-8"><title>GXL receive test</title>
+<style>body{margin:0;background:#121a25}video{width:100vw;height:100vh}</style>
+<video autoplay playsinline muted></video>
+<script>
+const video=document.querySelector('video'), pc=new RTCPeerConnection({iceServers:[]});
+const post=async (name,body='')=>{
+ const r=await fetch(location.pathname+name,{method:'POST',body,cache:'no-store'});
+ if(!r.ok)throw Error(name);return r.json()
+};
+const sleep=n=>new Promise(r=>setTimeout(r,n));
+const now=()=>performance.now();
+let pictures=0, rendered=0, lastSample=-5000, lastQuality=-20000, offset=null, uncertainty=null;
+let busy=false, started=0, latest=0;
+async function clocks(){
+ let best=Infinity;
+ for(let i=0;i<5;i++){
+  const t=now(), remote=await post("time"), end=now();
+  if(end-t<best){best=end-t;offset=remote-(end+t)/2;uncertainty=best/2}
+ }
+}
+async function sample(meta,quality) {
+ busy=true;
+ try {
+  let bytes=new Uint8Array(5), fmt=0, skew=null;
+  if(quality){
+   const f=new VideoFrame(video);
+   try{
+    const formats=['I420','NV12','I420A'];
+    fmt=formats.indexOf(f.format)+1;
+    skew=Math.abs(f.timestamp/1000-meta.mediaTime*1000);
+    if(fmt && f.displayWidth===1920 && f.displayHeight===1080){
+     const a=new Uint8Array(f.allocationSize());
+     const [y]=await f.copyTo(a);
+     bytes=new Uint8Array(5+60*34*64);
+     let p=5;
+     for(let j=0;j<=1056;j+=32)for(let x=0;x<1920;x+=32)
+      for(let i=0;i<8;i++){
+       const start=y.offset+(j+i)*y.stride+x;
+       bytes.set(a.subarray(start,start+8),p);p+=8;
+      }
+     bytes[4]=1;
+    }
+   }finally{f.close()}
+  }
+  new DataView(bytes.buffer).setUint32(0,meta.rtpTimestamp,true);
+  const result=await post('compare',bytes);
+  if(result && offset!==null){
+   const ms=meta.expectedDisplayTime+offset-result[0]/1e6;
+   const lag=meta.receiveTime==null?null:meta.expectedDisplayTime-meta.receiveTime;
+   await post('record',JSON.stringify({t:now()-started,path:ms,half:uncertainty,lag,
+       q:result.slice(1),fmt,skew}));
+  }
+ }catch(e){await post('record',JSON.stringify({sampleError:1}))}
+ finally{busy=false}
+}
+function presented(n,m){
+ video.requestVideoFrameCallback(presented);
+ pictures++;rendered=m.presentedFrames;latest=n;
+ if(!started) started=n;
+ if(!busy && m.rtpTimestamp!==undefined && n-lastSample>=980){
+  lastSample=n;const q=n-lastQuality>=2900;if(q)lastQuality=n;sample(m,q);
+ }
+}
+async function run(){
+ video.requestVideoFrameCallback(presented);
+ pc.ontrack=e=>{video.srcObject=new MediaStream([e.track]);video.play()};
+ const tx=pc.addTransceiver('video',{direction:'recvonly'});
+ tx.setCodecPreferences(RTCRtpReceiver.getCapabilities('video').codecs.filter(c=>c.mimeType==='video/H264'));
+ if('jitterBufferTarget' in tx.receiver)tx.receiver.jitterBufferTarget=0;
+ await pc.setLocalDescription(await pc.createOffer());
+ for(let i=0;i<100 && pc.iceGatheringState!=='complete';i++)await sleep(40);
+ const {answer}=await post('offer',JSON.stringify(pc.localDescription));
+ await pc.setRemoteDescription(answer);
+ await clocks();
+ const deadline=now()+100e3;
+ for(let i=0;now()<deadline;i++){
+  await sleep(1000);
+  const stats=await pc.getStats();
+  const row={t:started?now()-started:0,pictures,rendered,connected:+(pc.connectionState==='connected'),
+    age:latest?now()-latest:null,chrome:+(navigator.userAgent.match(/Chrome\/(\d+)/)||[0,0])[1]};
+  for(const s of stats.values()){
+   if(s.type==='inbound-rtp'&&s.kind==='video'){
+    for(const k of ['framesReceived','framesDecoded','framesDropped','framesRendered','framesPerSecond',
+    'frameWidth','frameHeight','bytesReceived','packetsLost','packetsReceived','jitter','jitterBufferDelay',
+    'jitterBufferEmittedCount','totalDecodeTime','totalProcessingDelay','freezeCount','totalFreezesDuration',
+    'keyFramesDecoded','pliCount','nackCount','totalInterFrameDelay','qpSum'])if(Number.isFinite(s[k]))row[k]=s[k];
+    row.h264=+(stats.get(s.codecId)?.mimeType==='video/H264');
+   }
+   if(s.type==='candidate-pair'&&s.state==='succeeded'&&s.nominated)row.rtt=s.currentRoundTripTime;
+  }
+  if(await post('record',JSON.stringify(row))===0)break;
+  if(i%10===9)await clocks();
+ }
+ pc.close();
+}
+run().catch(async e=>{await post('record',JSON.stringify({fatal:1}));pc.close()});
+</script>

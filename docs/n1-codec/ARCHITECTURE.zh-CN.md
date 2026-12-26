@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[1080p60 采集卡与 WebRTC 实测](VDEC-PSCALE-LIVE.zh-CN.md) · 模式 3 配合 CPU 原始软解，浏览器呈现 59.43 fps，抽样亮度 PSNR 提高 10.09 dB。接收码率和延迟上升，周期关键帧后的首张 P 帧全部超时。
+
 [English](ARCHITECTURE.md) · [独立服务源码包](n1-codec-source.tar.gz)
 
 **[3390 采集卡直连开关与界面预览](UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。合并版 `ea3fae1` 已在一台 N1 上通过空闲检查，实机取流仍待验证。
