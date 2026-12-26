@@ -1,5 +1,7 @@
 # N1 measurements | P1 tail latency, keyframe bursts and Chrome presentation
 
+[From IRQ to encoder wakeup, N1 workqueue and CPU affinity tests](HCODEC-WAKE.md)
+
 [中文](HCODEC-PACE.zh-CN.md) · [Sender patch](hcodec-pace/pace.patch) · [Scheduling, instrumentation and receiver patch](hcodec-pace/lab.patch) · [Verification](hcodec-pace/README.md) · [Numeric summary](hcodec-pace/summary.json) · [Previous study](HCODEC-LOOK.md)
 
 **Keep the control as the default.** J averaged 85.540% text retention at 2.747 Mbps with no detected top stripe and 59.75 fps presented. The slowest P1 took 20.164 ms. Three of 33 missed the deadline. Spreading reduced 10 ms bursts at the cost of additional P1 queue time. Prioritize kernel worker wait and encoder wakeup in further tests.

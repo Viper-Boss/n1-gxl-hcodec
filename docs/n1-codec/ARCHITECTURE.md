@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[From IRQ to encoder wakeup, N1 workqueue and CPU affinity tests](HCODEC-WAKE.md)
+
 [P1 tail latency, keyframe pacing and Chrome presentation](HCODEC-PACE.md)
 
 [IDR budget forecasting and the P1 QP transition](HCODEC-LOOK.md)

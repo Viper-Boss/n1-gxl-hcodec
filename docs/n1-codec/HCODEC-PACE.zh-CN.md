@@ -1,5 +1,7 @@
 # N1 实测 | P1 编码尾延迟、关键帧瞬时带宽与浏览器呈现
 
+[从硬件中断到编码线程唤醒，N1 工作队列与 CPU 亲和性实测](HCODEC-WAKE.zh-CN.md)
+
 [English](HCODEC-PACE.md) · [发送补丁](hcodec-pace/pace.patch) · [调度、计时与接收端补丁](hcodec-pace/lab.patch) · [复核说明](hcodec-pace/README.md) · [数值汇总](hcodec-pace/summary.json) · [上一轮](HCODEC-LOOK.zh-CN.md)
 
 **保留原基线，暂不启用三项联测配置。** J 在 2.747 Mbps 下平均文字保留率为 85.540%，未检出顶部白条，Chrome 呈现 59.75 fps。P1 最慢 20.164 ms，33 张中 3 张超时。分批发送能压低 10 ms 突发，但会让 P1 等得更久。优先复核内核工作线程等待和编码线程唤醒。

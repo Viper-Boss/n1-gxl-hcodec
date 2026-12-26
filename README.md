@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[From IRQ to encoder wakeup, N1 workqueue and CPU affinity tests](docs/n1-codec/HCODEC-WAKE.md)
+
 [P1 tail latency, keyframe pacing and Chrome presentation](docs/n1-codec/HCODEC-PACE.md)
 
 [IDR budget forecasting and the P1 QP transition](docs/n1-codec/HCODEC-LOOK.md)

@@ -1,0 +1,163 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={900+i:i for i in (0,1,2,4,7)}
++ARMS={920+i:i for i in (0,1,2,4,7)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -45,7 +45,7 @@
+ INTERVALS = (4,4)
+ SECONDS = 55
+ # Only core entry, return, command and IRQ. Leave global tracing untouched.
+-assert [p[1] for p in hc.PROBES] == ["core","done","cmd","irq","edge","tail"]
++assert [p[1] for p in hc.PROBES] == ["core","done","cmd","irq","edge","tail","tasklet"]
+ 
+ 
+ def idle_camera():
+@@ -78,7 +78,7 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "04a4c6095ecbb7d1e7cd0cf8bac74ac8afe285ed5fdac63ab0f2f6707375868d")
++    verify(ENCODER, "700ad1dd335d8f4f3f71d7573cecda288a67124fc2613790c36897dee15312f6")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")
+@@ -129,6 +129,8 @@
+         m=soak.MARKS[i]
+         wakes=hc.interval(stamps["sched_wakeup"],k[2]-1000,m[1]+1000)
+         switches=hc.interval(stamps["sched_switch"],k[2]-1000,m[1]+1000)
++        hw=hc.chain(stamps,q,k[0],m[1],k[2])
++        emit(kind="resume",index=i,**hw)
+         def tail(kind):
+             a,b,d,c=timings[i,kind]
+             return [a-q,b-q,d,c]
+@@ -262,9 +264,10 @@
+             mask,pin,boost=320,0,0
+             variant=ARMS[codes[i]]
+             boost=variant&1
+-            soak.PACE=bool(variant&2)
+-            soak.BUFFER=25 if variant&4 else 0
+-            soak.MODE=0
++            pin=(variant>>2)&1
++            soak.PACE=False
++            soak.BUFFER=0
++            soak.MODE=variant&2
+             extend=320
+             fix=1
+             soak.ORDINARY=codes[i]
+--- a/hc_trace.py
++++ b/hc_trace.py
+@@ -20,6 +20,7 @@
+                "".join(f" r{j}=$arg{j}:u64" for j in range(1,7))))
+ PROBES.append(("p","tail","amvenc_avc:gxl_tail_point",
+                "".join(f" r{j}=$arg{j}:u64" for j in range(1,7))))
++PROBES.append(("p","tasklet","amvenc_avc:encode_isr_tasklet",""))
+ TARGET=None
+ EVENT = re.compile(r"-(\d+)\s+\[\d+\].*?\s(\d+\.\d+):\s+(?:hcsrc_[0-9a-f]+:)?(\w+):")
+ RING = re.compile(r"entries-in-buffer/entries-written:\s*(\d+)/(\d+)")
+@@ -85,15 +86,26 @@
+             continue
+         tid, ts, label = match.groups()
+         ns = int(Decimal(ts) * 1_000_000_000)
++        cpu=int(re.search(r"\[(\d+)\]",line)[1])
+         if label in ("sched_wakeup","sched_switch"):
+-            if label=="sched_switch" and re.search(r"prev_pid="+str(TARGET)+r"\b",line):
++            switch=label=="sched_switch"
++            if switch and re.search(r"prev_pid="+str(TARGET)+r"\b",line):
+                 stamps["out"].append(ns)
++            who=re.search(r"\bnext_pid=(\d+) next_prio=(-?\d+)" if switch
++                          else r"\bpid=(\d+) prio=(-?\d+)",line)
++            if not who:raise ValueError("scheduler format")
++            pid,prio=map(int,who.groups())
++            stamps[(pid,label)].append(ns)
++            stamps["where",pid,label,ns]=(cpu,prio)
++            if pid==TARGET:
++                stamps[label].append(ns)
++                if switch:stamps["cpu"].append(cpu)
++            continue
++        if label in ("core","cmd","irq","tasklet","done"):
++            stamps["thread",label,ns]=(int(tid),cpu)
++            if label=="tasklet":
++                stamps[label].append(ns)
+                 continue
+-            stamps[label].append(ns)
+-            if label=="sched_switch":
+-                cpu=int(re.search(r"\[(\d+)\]",line)[1])
+-                stamps["cpu"].append(cpu)
+-            continue
+         if label in ("edge","tail"):
+             data=[int(v,0) for v in re.findall(r"r[1-6]=(0x[0-9a-f]+|[0-9]+)",line)]
+             if len(data)!=6:raise ValueError("invalid return marker")
+@@ -111,3 +123,31 @@
+         stamps[key].append(ns)
+     stamps["nraw"]=raw
+     return stamps, qp
++
++def chain(stamps,start,stop,ready,buffer_done):
++    # kprobe thread IDs stay in memory. Publish only offsets, priorities and CPUs.
++    def one(key,a,b):
++        seq=interval(stamps[key],a,b)
++        return seq[0] if len(seq)==1 else None
++    core,cmd,irq,done=[one(k,start,stop+1500) for k in ("core","cmd","irq","done")]
++    if None in (core,cmd,irq,done):return dict(valid=0)
++    worker=stamps["thread","core",core][0]
++    monitor=stamps["thread","cmd",cmd][0]
++    if worker!=stamps["thread","done",done][0] or worker==monitor:
++        return dict(valid=0)
++    def first(seq):
++        return seq[0] if seq else None
++    def resume(pid,a,b):
++        wake=first(interval(stamps[pid,"sched_wakeup"],a,b))
++        if wake is None:return []
++        switch=first(interval(stamps[pid,"sched_switch"],wake,b))
++        if switch is None:return []
++        cpu,prio=stamps["where",pid,"sched_switch",switch]
++        return [wake-irq,switch-irq,cpu,prio]
++    tasklet=one("tasklet",irq,done+1000)
++    return dict(valid=1,irq_cpu=stamps["thread","irq",irq][1],
++                tasklet=None if tasklet is None else tasklet-irq,
++                monitor=resume(monitor,irq,done+1000),
++                worker=resume(worker,irq,done+1000),
++                user=resume(TARGET,buffer_done-1000,ready+1000),
++                done=done-irq,poll=ready-irq)
+--- a/soak.py
++++ b/soak.py
+@@ -152,6 +152,8 @@
+         event=TRACE_DIR/"events"/"sched"/name
+         expr=f"{key} == {tid}"
+         if name=="sched_switch":expr+=f" || prev_pid == {tid}"
++        comm="next_comm" if name=="sched_switch" else "comm"
++        expr+=f' || {comm} ~ "kworker/*" || {comm} == "encode_monitor"'
+         (event/"filter").write_text(expr)
+         (event/"enable").write_text("1")
+     import hc_trace
+--- a/test_trial.py
++++ b/test_trial.py
+@@ -82,7 +82,7 @@
+                     pc=patch.object(trial,"CAP")
+                     cap=pc.start()
+                     cap.read_text.return_value="34"
+-                    cap.with_name.return_value.read_text.side_effect=["N","25","Y","N","Y","N","Y","320","N","Y","Y","N","40","Y","0","0","0","N","25","Y","N","Y","N","Y","320","N","Y","Y","N","40","Y","0","0","0"]
++                    cap.with_name.return_value.read_text.side_effect=["N","25","Y","N","Y","N","Y","320","N","Y","Y","N","40","Y","0","0","0","N","25","Y","N","Y","N","Y","320","Y","Y","Y","N","40","Y","0","0","0"]
+                     self.addCleanup(pc.stop)
+                     sm=patch.object(trial,"FORCED")
+                     sm.start().read_text.side_effect=list(map(str,trial.CAPS))
+@@ -94,10 +94,10 @@
+                     param.exists.return_value=False
+                     if fail:
+                         with self.assertRaisesRegex(RuntimeError,"shutdown"):
+-                            trial.run(b,["A","B"],900907)
+-                    else:trial.run(b,["A","B"],900907)
++                            trial.run(b,["A","B"],920927)
++                    else:trial.run(b,["A","B"],920927)
+                     flags=[a[2:11] for a in calls if a[:2]==("insmod",trial.ENCODER)]
+-                    self.assertEqual(flags,[("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]+([] if fail=="A" else [("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]))
++                    self.assertEqual(flags,[("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]+([] if fail=="A" else [("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=1","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]))
+                     caps=[a[-12:-2] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
+                     self.assertEqual(caps,[("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]+([] if fail=="A" else [("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]))
+                     self.assertEqual(rate,30)

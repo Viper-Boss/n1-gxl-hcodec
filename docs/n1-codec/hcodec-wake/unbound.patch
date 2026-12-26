@@ -1,0 +1,11 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={920+i:i for i in (0,1,2,4,7)}
++ARMS={920+i:i for i in (0,1,2,3,4,7)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
