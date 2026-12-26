@@ -1,5 +1,7 @@
 # N1 · 将 ME 320 从 P1 扩展到普通 P 帧
 
+[普通 P 帧五档扫描与顶边白条定位](HCODEC-ORDINARY-SWEEP.zh-CN.md) · P1 固定 320，逐帧核对 P1～P60 画质与 Chrome 实播表现。
+
 [English](HCODEC-ALLP320.md) · [上轮复杂画面测试](HCODEC-TAIL320.zh-CN.md) · [内核补丁](hcodec-allp320/allp320.patch) · [复核说明](hcodec-allp320/README.md) · [统计结果](hcodec-allp320/summary.json)
 
 **普通 P 帧的 HCODEC 硬件段已进入 60 fps 预算，整帧仍有长尾。** 在两次相反顺序的实机测试中，候选全程 7,613 张普通 P 帧的硬件段最长 16.217 ms。整帧有 307 张超过 1/60 秒。Chrome 实际呈现 59.68 和 59.75 fps。代价是接收码率约 4.45 Mbps，部分画质样本退化。候选仍默认关闭。

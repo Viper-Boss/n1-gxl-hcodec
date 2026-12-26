@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[Five ordinary P thresholds and the bright top edge](docs/n1-codec/HCODEC-ORDINARY-SWEEP.md) · P1 fixed at 320, continuous P1 through P60 quality and Chrome playback.
+
 [ME 320 on ordinary P pictures](docs/n1-codec/HCODEC-ALLP320.md) · Timing, text sharpness and Chrome presentation on identical replay input.
 
 [ME 320 under load](docs/n1-codec/HCODEC-TAIL320.md) · Dequeue, worker and RTP timing with separate P1 and ordinary P results.

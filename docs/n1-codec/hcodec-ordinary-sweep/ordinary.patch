@@ -1,0 +1,78 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -2081,19 +2081,37 @@
+ MODULE_PARM_DESC(p1_skip, "Planar P1 V3 level-2 skip SAD 592 -> 768");
+ MODULE_PARM_DESC(p1_writes, "Eligible P1 setups (including baseline)");
+ 
+-/* Lab only: extend the step-2 field without extending P1 MB/skip/QP. */
+-static bool extend_me320;
+-static unsigned int ordinary_me320_writes;
+-module_param(extend_me320, bool, 0444);
+-module_param(ordinary_me320_writes, uint, 0444);
+-MODULE_PARM_DESC(extend_me320, "Apply p1_step2_sad=320 also to ordinary planar P pictures");
+-MODULE_PARM_DESC(ordinary_me320_writes, "Ordinary planar P step-2 overrides");
+-
+-static bool gxl_ordinary_me320(const struct encode_request_s *r, u32 frame)
+-{
+-	return extend_me320 && p1_step2_sad == 320 && r &&
+-	       r->cmd == ENCODER_NON_IDR && r->plane_num == 3 &&
+-	       r->fmt == FMT_YUV420 && frame != 1;
++/* Lab only. Keep P1 and the ordinary planar P search independent. */
++static unsigned int ordinary_step2_sad;
++static unsigned int ordinary_writes;
++module_param(ordinary_step2_sad, uint, 0444);
++module_param(ordinary_writes, uint, 0444);
++MODULE_PARM_DESC(ordinary_step2_sad, "Planar P2+ step-2 SAD, 192/224/256/288/320 with P1=320");
++MODULE_PARM_DESC(ordinary_writes, "Ordinary planar P step-2 overrides");
++
++static u32 gxl_ordinary_sad(const struct encode_request_s *r, u32 frame)
++{
++	if (p1_step2_sad != 320 || !r || r->cmd != ENCODER_NON_IDR ||
++	    r->plane_num != 3 || r->fmt != FMT_YUV420 || frame == 1)
++		return 0;
++
++	switch (ordinary_step2_sad) {
++	case 192:
++	case 224:
++	case 256:
++	case 288:
++	case 320:
++		return ordinary_step2_sad;
++	default:
++		return 0;
++	}
++}
++
++static u32 gxl_picture_step2(u32 word, bool p1, u32 ordinary)
++{
++	if (ordinary && !p1)
++		return (word & ~0xfffU) | ordinary;
++	return gxl_step2(word, p1);
+ }
+ 
+ static bool gxl_planar_p1(const struct encode_request_s *r, u32 frame)
+@@ -2121,7 +2139,7 @@
+ 	struct encode_request_s *request, u32 quant, bool IDR)
+ {
+ 	bool p1 = gxl_planar_p1(request, wq->pic.frame_number);
+-	bool ordinary = gxl_ordinary_me320(request, wq->pic.frame_number);
++	u32 ordinary = gxl_ordinary_sad(request, wq->pic.frame_number);
+ 	u32 data32;
+ 	u32 pic_width, pic_height;
+ 	u32 pic_mb_nr;
+@@ -2747,11 +2765,11 @@
+ 	WRITE_HREG(HCODEC_ME_SAD_ENOUGH_01,
+ 		   gxl_step1(me_sad_enough_01, p1 && p1_step1_16));
+ 	WRITE_HREG(HCODEC_ME_SAD_ENOUGH_23,
+-		   gxl_step2(p1_enough(me_sad_enough_23, p1 && p1_me),
+-			     p1 || ordinary));
++		   gxl_picture_step2(p1_enough(me_sad_enough_23, p1 && p1_me),
++			     p1, ordinary));
+ 	if (ordinary)
+-		WRITE_ONCE(ordinary_me320_writes,
+-			   READ_ONCE(ordinary_me320_writes) + 1);
++		WRITE_ONCE(ordinary_writes,
++			   READ_ONCE(ordinary_writes) + 1);
+ 	WRITE_HREG(HCODEC_ME_F_SKIP_SAD, me_f_skip_sad);
+ 	WRITE_HREG(HCODEC_ME_F_SKIP_WEIGHT, me_f_skip_weight);
+ 	WRITE_HREG(HCODEC_ME_MV_WEIGHT_01, me_mv_weight_01);

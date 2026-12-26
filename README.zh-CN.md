@@ -1,5 +1,7 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
+[普通 P 帧五档扫描与顶边白条定位](docs/n1-codec/HCODEC-ORDINARY-SWEEP.zh-CN.md) · P1 固定 320，逐帧核对 P1～P60 画质与 Chrome 实播表现。
+
 [ME 320 扩展到普通 P 帧实测](docs/n1-codec/HCODEC-ALLP320.zh-CN.md) · 相同复杂输入下比较编码耗时、文字锐度和 Chrome 呈现。
 
 [ME 320 复杂画面实测](docs/n1-codec/HCODEC-TAIL320.zh-CN.md) · 分解 DQBUF、工作线程等待和 RTP 写包，比较 P1 与普通 P 帧。

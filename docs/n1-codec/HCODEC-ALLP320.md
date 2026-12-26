@@ -1,5 +1,7 @@
 # N1 · Extending ME 320 from P1 to ordinary P pictures
 
+[Five ordinary P thresholds and the bright top edge](HCODEC-ORDINARY-SWEEP.md) · P1 fixed at 320, continuous P1 through P60 quality and Chrome playback.
+
 [中文](HCODEC-ALLP320.zh-CN.md) · [Prior heavy replay](HCODEC-TAIL320.md) · [Kernel patch](hcodec-allp320/allp320.patch) · [Verification](hcodec-allp320/README.md) · [Summary](hcodec-allp320/summary.json)
 
 **The hardware interval met the 60 fps budget, but full calls still had outliers.** Across two on-device comparisons in opposite orders, the slowest hardware span among 7,613 ordinary P pictures with the candidate was 16.217 ms. Of those calls, 307 exceeded 1/60 s. Chrome presented 59.68 and 59.75 fps. Received bitrate rose to about 4.45 Mbps and some quality samples deteriorated. The candidate defaults off.

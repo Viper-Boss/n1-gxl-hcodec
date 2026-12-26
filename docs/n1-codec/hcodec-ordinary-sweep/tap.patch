@@ -1,0 +1,34 @@
+--- a/engine/src/main.rs
++++ b/engine/src/main.rs
+@@ -442,6 +442,12 @@
+         let started = Instant::now();
+         let mut last_report = started;
+         let mut stdout = io::stdout().lock();
++        // Lab only. The caller supplies an exclusive tmpfs file for the synthetic fixture.
++        let mut budget = if std::env::var("N1_SYNTHETIC_TAP").as_deref() == Ok("42e49239") {
++            64_usize << 20
++        } else {
++            0
++        };
+         loop {
+             let job = mailbox.work(codec.has_pending())?;
+             let packets = match job {
+@@ -462,6 +468,18 @@
+                         let now = crate::vdec_segments::monotonic_ns()?;
+                         eprintln!("PATH {}",now.saturating_sub(packet.pts as u64));
+                     }
++                    if budget != 0 && crate::quality_probe::active() {
++                        use std::io::Write;
++                        let n = packet.data.len();
++                        if n + 12 >= budget || n > 1_048_576 {
++                            return Err("lab stream limit".into());
++                        }
++                        budget -= n + 12;
++                        stdout.write_all(&packet.pts.to_le_bytes())?;
++                        stdout.write_all(&(n as u32).to_le_bytes())?;
++                        stdout.write_all(&packet.data)?;
++                        stdout.flush()?;
++                    }
+                     output.push(packet);
+                     continue;
+                 }

@@ -1,0 +1,135 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={800:0,801:1}
++ARMS={v:v for v in (192,224,256,288,320)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -38,8 +38,8 @@
+     count=int(CAP.with_name("p1_writes").read_text())
+     require(count==expected and count>=16,"unexpected P1 setup count")
+     ordinary=sum(not a[1] and not b[1] for a,b in zip(frames,frames[1:]))
+-    writes=int(CAP.with_name("ordinary_me320_writes").read_text())
+-    require(ordinary>0 and writes==ordinary*extend,"ordinary setup mismatch")
++    writes=int(CAP.with_name("ordinary_writes").read_text())
++    require(ordinary>0 and writes==ordinary and extend in ARMS,"ordinary setup mismatch")
+     emit(kind="setup",count=count,ordinary=ordinary,writes=writes)
+ 
+ INTERVALS = (4,4)
+@@ -68,7 +68,7 @@
+     source = CURRENT / "hardware.py"
+     verify(source, "121364a02da4887fa1508a5b217017af903417c04f79af5925def7cc3ef89437")
+     verify(MOD, "8ebfdfb2999dac78663e61924a8df92177615c897a6d86107910e8c5c7e1009c")
+-    verify(ENGINE, "0bb55b9352f8c440de29230b29e390154c48f3d3e3d9644d32bfc029092af9c6")
++    verify(ENGINE, "6d5f8c9bac4e5f0a8989b1069a827cc3c281aabbd103e9475f0b375e215e4a61")
+     verify(ROOT/"scene.bin","42e492391a598e6be069c64f0cc13ef2202dcf238866f896bd18bbcd9274811a")
+     verify(ROOT/"replay.py","b8dc8e1b57929bfc7a0df4acd7353af3f9de69beadfbdf25c6cc90273591fc42")
+     spec = importlib.util.spec_from_file_location("hardware", source)
+@@ -78,12 +78,12 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "ff2712d6e2efbb0cf2745f6a5fe00f0534fad9f0bc5ae079611b6d323bb4505c")
++    verify(ENCODER, "f4a96b250c943768359110a996b45a043ef548e12ce17c99d371935f39c0c013")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")
+     require("forced_idr_cap:" in mod.command("modinfo","-F","parm",ENCODER), "no transition flag")
+-    for knob in (*KNOBS,"p1_writes","extend_me320","ordinary_me320_writes"):
++    for knob in (*KNOBS,"p1_writes","ordinary_step2_sad","ordinary_writes"):
+         require(knob+":" in mod.command("modinfo","-F","parm",ENCODER),"missing P1 option")
+     return mod
+ 
+@@ -210,7 +210,7 @@
+     codes=divmod(choice,1000)
+     if tickets:
+         require(all(code in ARMS for code in codes),"unknown experiment")
+-        require(800 in codes and codes[0]!=codes[1],"no control")
++        require(codes[0]!=codes[1],"duplicate level")
+     retry=True
+     before = health()
+     stock = b.preflight()
+@@ -258,6 +258,7 @@
+             mask,pin,boost=320,0,0
+             soak.MODE=0
+             extend=ARMS[codes[i]]
++            soak.ORDINARY=extend
+             vm,depth,pause=1,8,0
+             floor,transition=40,0
+             policy=2
+@@ -267,13 +268,13 @@
+             b.command("udevadm","settle","--timeout=2")
+             require(PARAM.read_text().strip()==str(mode) and b.name(0)=="meson-video-decoder"
+                     and "MJPG" in b.command("v4l2-ctl","-d",b.D,"--list-formats-out"), "VDEC")
+-            b.command("insmod",ENCODER,f"extend_me320={extend}",f"tail_highpri={(soak.MODE>>1)&1}",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
++            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"tail_highpri={(soak.MODE>>1)&1}",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
+             b.command("udevadm","settle","--timeout=2")
+             require(b.name(3)=="meson-venc-h264" and "YM12" in b.command(
+                 "v4l2-ctl","-d",b.E,"--list-formats-out"), "HCODEC")
+             require(CAP.read_text().strip()=="34" and FORCED.read_text().strip()==str(cap) and STARTUP.read_text().strip()=="Y", "wrong QP mode")
+             knobs(mask)
+-            require(CAP.with_name("extend_me320").read_text().strip()==("Y" if extend else "N"),"ME scope mismatch")
++            require(CAP.with_name("ordinary_step2_sad").read_text().strip()==str(extend),"ME scope mismatch")
+             require(CAP.with_name("tail_highpri").read_text().strip()==("Y" if soak.MODE&2 else "N"),"queue readback")
+             require(CAP.with_name("capture_vmalloc").read_text().strip()==("Y" if vm else "N") and
+                     CAP.with_name("measure_return").read_text().strip()=="Y","timing settings")
+--- a/test_trial.py
++++ b/test_trial.py
+@@ -45,11 +45,11 @@
+     def test_ordinary_counter(self):
+         frames=[[0,int(i%5==0)] for i in range(100)]
+         with patch.object(trial,"CAP") as cap,patch.object(trial,"emit"):
+-            cap.with_name.return_value.read_text.side_effect=["20","0","20","60","20","59"]
+-            trial.setup_count(frames,0)
+-            trial.setup_count(frames,1)
++            cap.with_name.return_value.read_text.side_effect=["20","60","20","60","20","59"]
++            trial.setup_count(frames,320)
++            trial.setup_count(frames,192)
+             with self.assertRaisesRegex(RuntimeError,"ordinary setup"):
+-                trial.setup_count(frames,1)
++                trial.setup_count(frames,192)
+ 
+     def test_restore(self):
+         for fail in (None,"A","B"):
+@@ -82,7 +82,7 @@
+                     pc=patch.object(trial,"CAP")
+                     cap=pc.start()
+                     cap.read_text.return_value="34"
+-                    cap.with_name.return_value.read_text.side_effect=["N","N","Y","Y","N","40","Y","Y","N","Y","Y","N","40","Y"]
++                    cap.with_name.return_value.read_text.side_effect=["320","N","Y","Y","N","40","Y","192","N","Y","Y","N","40","Y"]
+                     self.addCleanup(pc.stop)
+                     sm=patch.object(trial,"FORCED")
+                     sm.start().read_text.side_effect=list(map(str,trial.CAPS))
+@@ -94,10 +94,10 @@
+                     param.exists.return_value=False
+                     if fail:
+                         with self.assertRaisesRegex(RuntimeError,"shutdown"):
+-                            trial.run(b,["A","B"],800801)
+-                    else:trial.run(b,["A","B"],800801)
++                            trial.run(b,["A","B"],320192)
++                    else:trial.run(b,["A","B"],320192)
+                     flags=[a[2:4] for a in calls if a[:2]==("insmod",trial.ENCODER)]
+-                    self.assertEqual(flags,[("extend_me320=0","tail_highpri=0")]+([] if fail=="A" else [("extend_me320=1","tail_highpri=0")]))
++                    self.assertEqual(flags,[("ordinary_step2_sad=320","tail_highpri=0")]+([] if fail=="A" else [("ordinary_step2_sad=192","tail_highpri=0")]))
+                     caps=[a[-12:-2] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
+                     self.assertEqual(caps,[("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]+([] if fail=="A" else [("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]))
+                     self.assertEqual(rate,30)
+--- a/soak.py
++++ b/soak.py
+@@ -260,8 +260,10 @@
+         cam=subprocess.Popen(['/usr/bin/python3','-IB',str(BASE/'replay.py')],stdin=subprocess.DEVNULL,
+             stdout=subprocess.PIPE,**options)
+         children.append(cam)
+-        engine=subprocess.Popen(args,stdin=cam.stdout,stdout=subprocess.DEVNULL,pass_fds=(dec,enc,heap),
+-            env={'N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
++        # Verified synthetic input only. Exclusive, bounded output in lab tmpfs.
++        tap=stack.enter_context((BASE/f"synthetic-{ORDINARY}.bin").open("xb"))
++        engine=subprocess.Popen(args,stdin=cam.stdout,stdout=tap,pass_fds=(dec,enc,heap),
++            env={'N1_SYNTHETIC_TAP':'42e49239','N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
+         children.append(engine)
+         cam.stdout.close()
+         thread=threading.Thread(target=consume,args=(engine,state),daemon=True)
