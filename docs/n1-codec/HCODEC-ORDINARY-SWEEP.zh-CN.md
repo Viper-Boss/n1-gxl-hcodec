@@ -1,5 +1,7 @@
 # N1 普通 P 帧 ME 阈值扫描与顶边异常定位
 
+[顶部白条定位与 QP 50 保护](HCODEC-EDGE16.zh-CN.md) · 双 ME 320，逐帧对比本地重建与输出码流。
+
 [English](HCODEC-ORDINARY-SWEEP.md) · [上轮对照](HCODEC-ALLP320.zh-CN.md) · [候选补丁](hcodec-ordinary-sweep/ordinary.patch) · [复核方法](hcodec-ordinary-sweep/README.md) · [统计](hcodec-ordinary-sweep/summary.json)
 
 **五档均未同时满足稳定 60 fps、无白边和降低码率。** 320 两轮 Chrome 呈现 59.89 和 59.82 fps，延迟最低一档，仍有约 5.1% 的普通 P 帧整帧调用超时。288 的文字对比度、延迟、低分帧数和带宽均未显示优势。192 在本轮窗口内未见白边，但浏览器只呈现 52.34 fps。保留 320 作为速度对照，暂不启用任何候选作为日常默认值。

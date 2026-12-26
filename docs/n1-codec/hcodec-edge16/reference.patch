@@ -1,0 +1,89 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -18,6 +18,7 @@
+  * Description:
+  */
+ #include <linux/kernel.h>
++#include <linux/crc32.h>
+ #include <linux/types.h>
+ #include <linux/errno.h>
+ #include <linux/interrupt.h>
+@@ -4104,12 +4105,66 @@
+ }
+ 
+ /* Encode one picture from the DMA addresses of the raw source planes. */
++/* Synthetic diagnostics only. No imported buffer addresses or pixel data exported. */
++static bool edge_trace;
++module_param(edge_trace, bool, 0400);
++MODULE_PARM_DESC(edge_trace, "Measure the top 16 luma lines of the private reconstruction");
++
++struct top_measure {
++	u32 crc, peak, sum;
++};
++
++void gxl_top_point(u32 a, u32 b, u32 c, u32 d, u32 e, u32 f);
++noinline void gxl_top_point(u32 a, u32 b, u32 c, u32 d, u32 e, u32 f)
++{
++	asm volatile("" : : "r"(a), "r"(b), "r"(c), "r"(d), "r"(e), "r"(f) : "memory");
++}
++
++static struct top_measure gxl_read_top(struct encode_wq_s *wq, u32 canvas)
++{
++	struct top_measure t = {};
++	struct device *dev = &venc_hw.pdev->dev;
++	const size_t n = 1920 * 16;
++	u32 offset, i;
++	const u8 *ptr;
++
++	if (encode_manager.use_reserve || !wq->mem.buf_start ||
++	    wq->mem.buf_size < n || wq->pic.encoder_width != 1920 ||
++	    wq->pic.encoder_height != 1080)
++		return t;
++	if ((canvas & 255) == enc_canvas_offset)
++		offset = wq->mem.bufspec.dec0_y.buf_start;
++	else if ((canvas & 255) == enc_canvas_offset + 3)
++		offset = wq->mem.bufspec.dec1_y.buf_start;
++	else
++		return t;
++	if (offset > wq->mem.buf_size - n)
++		return t;
++
++	dma_sync_single_range_for_cpu(dev, wq->mem.buf_start, offset, n,
++				      DMA_BIDIRECTIONAL);
++	ptr = phys_to_virt((phys_addr_t)wq->mem.buf_start + offset);
++	t.crc = crc32_le(~0U, ptr, n) ^ ~0U;
++	for (i = 0; i < 1920; i++) {
++		t.peak = max_t(u32, t.peak, ptr[i]);
++		t.sum += ptr[i];
++	}
++	dma_sync_single_range_for_device(dev, wq->mem.buf_start, offset, n,
++					 DMA_BIDIRECTIONAL);
++	return t;
++}
++
+ s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 u, u32 v,
+ 		u32 qp, const u8 **data, u32 *len)
+ {
+ 	u32 a[56] = { 0 };
+ 	u32 w = wq->pic.encoder_width, h = wq->pic.encoder_height;
+ 	s32 r;
++	struct top_measure prev = {}, recon;
++	bool trace = edge_trace && v && fmt == FMT_YUV420;
++
++	if (trace && !idr)
++		prev = gxl_read_top(wq, wq->mem.ref_buf_canvas);
+ 
+ 	/* GXTVBB+ always run the ucode in CBR mode: per-MB QP from this table */
+ 	memset(wq->mem.cbr_info_ddr_virt_addr, qp, CBR_TABLE_SIZE);
+@@ -4145,6 +4200,11 @@
+ 	     wq->hw_status != ENCODER_NON_IDR_DONE) || !wq->output_size ||
+ 	    wq->output_size > wq->mem.bufspec.bitstream.buf_size)
+ 		return -EIO;
++	if (trace) {
++		recon = gxl_read_top(wq, wq->mem.dblk_buf_canvas);
++		gxl_top_point(prev.crc, prev.peak, prev.sum,
++			      recon.crc, recon.peak, recon.sum);
++	}
+ 	*len = wq->output_size;
+ 	*data = phys_to_virt(wq->mem.BitstreamStart);
+ 	if (gxl_track(wq, a[0])) {

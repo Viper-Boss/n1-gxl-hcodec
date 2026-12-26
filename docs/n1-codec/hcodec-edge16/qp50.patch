@@ -1,0 +1,23 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -299,6 +299,10 @@
+ 	}
+ 	v4l2_event_queue_fh(&ctx->fh, &ev);
+ }
++
++static bool edge_qp50;
++module_param(edge_qp50, bool, 0444);
++MODULE_PARM_DESC(edge_qp50, "Lab: cap rate-controlled planar P pictures at QP 50");
+ 
+ /* The I control is a safety floor even if it exceeds the requested cap.
+  * Keep startup and error recovery independent of periodic reference quality.
+@@ -466,6 +470,9 @@
+ 	idr = !ctx->frame || forced ||
+ 	      (ctx->gop->val && ctx->frame >= ctx->gop->val);
+ 	qp = venc_qp(ctx, idr);
++	if (edge_qp50 && !idr && ctx->fmt->planes == 3 && ctx->rc_enable->val &&
++	    ctx->qp_min->val <= 50)
++		qp = min(qp, 50);
+ 	if (adaptive_forced_p1 && ctx->fmt->planes == 3 && ctx->rc_enable->val) {
+ 		arm_p1 = idr && forced && ctx->frame;
+ 		if (!idr && ctx->frame == 1 && ctx->forced_ref_qp)

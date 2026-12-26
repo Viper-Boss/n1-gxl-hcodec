@@ -1,0 +1,109 @@
+--- a/engine/src/software.rs
++++ b/engine/src/software.rs
+@@ -121,11 +121,34 @@
+ pub(super) struct SoftwareBuffer {
+     pub(super) planes: [DmaBufHandle<File>; 3],
+     maps: [PlaneMapping; 3],
++    top: [u32; 3],
+     strides: [usize; 3],
+     size: Resolution,
+ }
+ 
++// Synthetic lab only. Read exactly the visible top macroblock row.
++fn edge16(y: &[u8]) -> [u32; 3] {
++    static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
++    let t=TABLE.get_or_init(||std::array::from_fn(|n| {
++        let mut x=n as u32;
++        for _ in 0..8 {x=(x>>1) ^ if x&1!=0 {0xedb88320} else {0};}
++        x
++    }));
++    let mut crc=!0_u32;
++    for &v in &y[..1920*16] {crc=t[((crc as u8)^v) as usize]^(crc>>8);}
++    [!crc, *y[..1920].iter().max().unwrap() as u32,
++     y[..1920].iter().map(|&n|n as u32).sum()]
++}
++
+ impl SoftwareBuffer {
++    pub(super) fn inspect_top(&self) -> Result<([u32;3],[u32;3])> {
++        let file=&self.planes[0].0;
++        sync(file,1)?;
++        let after=edge16(&self.maps[0]);
++        sync(file,1|DMA_SYNC_END)?;
++        Ok((self.top,after))
++    }
++
+     pub(super) fn allocate(
+         heap: &File,
+         sizes: [usize; 3],
+@@ -159,17 +182,20 @@
+         Ok(Self {
+             planes: [y, u, v],
+             maps: [y_map, u_map, v_map],
++            top: [0; 3],
+             strides,
+             size,
+         })
+     }
+ 
+     pub(super) fn decode(&mut self, yuv: &YuvDecoder, jpeg: &[u8]) -> Result<bool> {
++        let lab=crate::quality_probe::active() && self.strides[0]==1920 && self.size.height==1080;
++        let access=if lab { DMA_SYNC_WRITE|1 } else { DMA_SYNC_WRITE };
+         let begin = std::time::Instant::now();
+         for (index, plane) in self.planes.iter().enumerate() {
+-            if let Err(failure) = sync(&plane.0, DMA_SYNC_WRITE) {
++            if let Err(failure) = sync(&plane.0, access) {
+                 for previous in &self.planes[..index] {
+-                    let _ = sync(&previous.0, DMA_SYNC_WRITE | DMA_SYNC_END);
++                    let _ = sync(&previous.0, access | DMA_SYNC_END);
+                 }
+                 return Err(failure);
+             }
+@@ -177,6 +203,7 @@
+ 
+         let start_ns = begin.elapsed().as_nanos();
+         let decoded = yuv.convert(jpeg, &mut self.maps, self.strides, self.size);
++        if lab && decoded {self.top=edge16(&self.maps[0]);}
+         if decoded {
+             if crate::luma::enabled() {
+                 let now=std::time::Instant::now();
+@@ -204,7 +231,7 @@
+         let end = std::time::Instant::now();
+         let mut first_failure = None;
+         for plane in &self.planes {
+-            if let Err(failure) = sync(&plane.0, DMA_SYNC_WRITE | DMA_SYNC_END) {
++            if let Err(failure) = sync(&plane.0, access | DMA_SYNC_END) {
+                 first_failure.get_or_insert(failure);
+             }
+         }
+@@ -394,3 +421,12 @@
+         );
+     }
+ }
++
++#[cfg(test)]
++#[test]
++fn top_crc() {
++    let mut data=vec![32;1920*17];
++    assert_eq!(edge16(&data),[3567522482,32,61440]);
++    data[1920*16-1]=33;
++    assert_ne!(edge16(&data)[0],3567522482);
++}
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -315,6 +315,16 @@
+                     if scheduled {
+                         if let Some(g) = metrics.refresh.as_ref() {
+                             g.request();
++                        }
++                    }
++                    if let FrameStorage::Software(lease)=&frame.storage {
++                        let surface=&lease.storage.as_ref().unwrap().1;
++                        if crate::quality_probe::active() {
++                            match surface.inspect_top() {
++                                Ok((a,b))=>eprintln!("TOP {} {} {} {} {} {} {} {}",index,frame.slot,
++                                      a[0],a[1],a[2],b[0],b[1],b[2]),
++                                Err(e)=>{let _=output.send(Err(e)); mailbox.output_ready();return;}
++                            }
+                         }
+                     }
+                     let begin_ns = crate::vdec_segments::monotonic_ns().unwrap_or_default();

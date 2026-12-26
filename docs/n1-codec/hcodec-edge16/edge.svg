@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1050" height="554" viewBox="0 0 1050 554">
+<title>N1 top-row peaks and pre-RTP bright frames</title>
+<rect width="1050" height="554" rx="18" fill="#0c1c2b"/>
+<g font-family="Segoe UI,DejaVu Sans,sans-serif">
+<text x="34" y="46" font-size="29" font-weight="700" fill="#ffffff">N1    /    Tracking the bright edge</text>
+<text x="34" y="82" font-size="17" font-weight="400" fill="#88c3ea">Baseline frame 408    /    Peak luma on row zero    /    0 to 255</text>
+<rect x="34.00" y="106" width="184.00" height="95" rx="3" fill="#17334a"/>
+<text x="45" y="133" font-size="15" font-weight="400" fill="#dcecf7">CPU decode</text>
+<text x="45" y="177" font-size="31" font-weight="700" fill="#60e1ba">30</text>
+<rect x="233.00" y="106" width="184.00" height="95" rx="3" fill="#17334a"/>
+<text x="244" y="133" font-size="15" font-weight="400" fill="#dcecf7">After DMA sync</text>
+<text x="244" y="177" font-size="31" font-weight="700" fill="#60e1ba">30</text>
+<rect x="432.00" y="106" width="184.00" height="95" rx="3" fill="#17334a"/>
+<text x="443" y="133" font-size="15" font-weight="400" fill="#dcecf7">Reference in</text>
+<text x="443" y="177" font-size="31" font-weight="700" fill="#60e1ba">32</text>
+<rect x="631.00" y="106" width="184.00" height="95" rx="3" fill="#17334a"/>
+<text x="642" y="133" font-size="15" font-weight="400" fill="#dcecf7">Local reconstruction</text>
+<text x="642" y="177" font-size="31" font-weight="700" fill="#60e1ba">32</text>
+<rect x="830.00" y="106" width="184.00" height="95" rx="3" fill="#17334a"/>
+<text x="841" y="133" font-size="15" font-weight="400" fill="#dcecf7">H.264 decoded</text>
+<text x="841" y="177" font-size="31" font-weight="700" fill="#ff916d">255</text>
+<text x="34" y="251" font-size="20" font-weight="600" fill="#ffffff">Pre-RTP stream    /    Full runs in test order</text>
+<text x="35" y="289" font-size="15" font-weight="400" fill="#88c3ea">Mode</text>
+<text x="175" y="289" font-size="15" font-weight="400" fill="#88c3ea">Frame index within each run</text>
+<text x="742" y="289" font-size="15" font-weight="400" fill="#88c3ea">Bright frames</text>
+<text x="905" y="289" font-size="15" font-weight="400" fill="#88c3ea">Chrome fps</text>
+<text x="35" y="327" font-size="16" font-weight="400" fill="#dcecf7">Trace   QP 51</text>
+<rect x="175.00" y="311" width="532.00" height="19" rx="3" fill="#20514f"/>
+<rect x="232.54" y="311" width="23.27" height="19" rx="3" fill="#ff916d"/>
+<rect x="469.91" y="311" width="9.73" height="19" rx="3" fill="#ff916d"/>
+<rect x="494.17" y="311" width="10.86" height="19" rx="3" fill="#ff916d"/>
+<rect x="544.80" y="311" width="11.00" height="19" rx="3" fill="#ff916d"/>
+<rect x="649.88" y="311" width="7.48" height="19" rx="3" fill="#ff916d"/>
+<text x="742" y="327" font-size="16" font-weight="600" fill="#ff916d">442 / 3772</text>
+<text x="905" y="327" font-size="16" font-weight="400" fill="#dcecf7">59.38</text>
+<text x="35" y="371" font-size="16" font-weight="400" fill="#dcecf7">Trace   QP 50</text>
+<rect x="175.00" y="355" width="532.00" height="19" rx="3" fill="#20514f"/>
+<text x="742" y="371" font-size="16" font-weight="600" fill="#60e1ba">0 / 3765</text>
+<text x="905" y="371" font-size="16" font-weight="400" fill="#dcecf7">59.10</text>
+<text x="35" y="415" font-size="16" font-weight="400" fill="#dcecf7">Lean   QP 50</text>
+<rect x="175.00" y="399" width="532.00" height="19" rx="3" fill="#20514f"/>
+<text x="742" y="415" font-size="16" font-weight="600" fill="#60e1ba">0 / 3784</text>
+<text x="905" y="415" font-size="16" font-weight="400" fill="#dcecf7">59.68</text>
+<text x="35" y="459" font-size="16" font-weight="400" fill="#dcecf7">Lean   QP 51</text>
+<rect x="175.00" y="443" width="532.00" height="19" rx="3" fill="#20514f"/>
+<rect x="294.27" y="443" width="6.87" height="19" rx="3" fill="#ff916d"/>
+<rect x="313.33" y="443" width="1.00" height="19" rx="3" fill="#ff916d"/>
+<rect x="420.54" y="443" width="6.73" height="19" rx="3" fill="#ff916d"/>
+<rect x="444.50" y="443" width="7.99" height="19" rx="3" fill="#ff916d"/>
+<rect x="476.88" y="443" width="1.00" height="19" rx="3" fill="#ff916d"/>
+<rect x="530.41" y="443" width="10.37" height="19" rx="3" fill="#ff916d"/>
+<rect x="595.02" y="443" width="8.83" height="19" rx="3" fill="#ff916d"/>
+<text x="742" y="459" font-size="16" font-weight="600" fill="#ff916d">300 / 3796</text>
+<text x="905" y="459" font-size="16" font-weight="400" fill="#dcecf7">59.77</text>
+<rect x="35.00" y="510" width="19.00" height="14" rx="3" fill="#ff916d"/>
+<text x="65" y="523" font-size="15" font-weight="400" fill="#dcecf7">First-row peak above 200</text>
+<text x="392" y="523" font-size="15" font-weight="400" fill="#88c3ea">Trace includes surface reads. Lean uses the previous replay engine.</text>
+</g></svg>

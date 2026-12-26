@@ -1,0 +1,11 @@
+# N1 top 16 lines / 顶部 16 行
+
+[English](../HCODEC-EDGE16.md) · [中文](../HCODEC-EDGE16.zh-CN.md)
+
+Run `python3 -B verify.py` here on Linux with Git, a C compiler and sha256sum. This offline check reconstructs the candidate in a temporary tree, tests both controllers, checks numeric hashes and recomputes the chart and summary. 本目录运行上述命令可离线检查补丁链、回滚、记录、图表和统计，无需连接 N1。
+
+- Apply [qp50.patch](qp50.patch) to the previous [ordinary P experiment](../hcodec-ordinary-sweep/README.md) after its prerequisites. Parameter edge_qp50 defaults off. The tested module also included [reference.patch](reference.patch) with a separate edge_trace flag. Only the first pair enabled reads. 候选默认关闭。独立的重建读回补丁仅用于诊断，第二对关闭读回。
+- [cpu.patch](cpu.patch) instruments the synthetic engine after the earlier tap patch. [lab.patch](lab.patch) adds measurements to the controller. [lean.patch](lean.patch) switches that controller to the original sweep engine for pair 1. See verify.py for order. The measurement tap must only run with synthetic input. CPU 补丁测量解码后及重新取得读权限的亮度数据，合成码流测量严禁用于真实桌面采集。
+- Pair 0 uses 510500 and pair 1 uses 500510. Code 510 is the baseline and 500 caps P at 50. ME stays at 320 in both. See manifest and lean.manifest for hashes. The isolated builds passed module checks against 6.18.65-ophub and 18 engine tests each on host and ARM64 emulation with one ignored per target. 编码组号仅标识 QP 设置，不是 ME 值。两组分别有清单。
+- runN holds numeric logs. software rows contain index, slot, then two triples of CRC32, row-zero maximum and sum. surface rows contain previous reference and current deblocked triples, with zero previous values for IDR. out contains decoded CRC, row-zero maximum, sum and byte-order-normalized CRC. scalar stores tiled quality. chrome holds WebCodecs results. mb contains bright-onset labels. 数据为数值记录，无原始码流或可加载模块。CRC32 仅用于校验，不能由此还原画面。
+- Re-extraction needs matching private synthetic tapN-CODE.bin and runN.jsonl.gz. On a copy use `python -B measure.py --scalar 0-510`, `python -B webcheck.py 0-510` and `python -B onset.py 0-510`. Dependencies include Pillow, numpy, imageio-ffmpeg with FFmpeg 7.1 and local Windows Chrome. Matching hashes and timing are checked before scoring. 重新测量必须使用同轮合成输出，发布的统计支持离线复算，不包含原始像素。

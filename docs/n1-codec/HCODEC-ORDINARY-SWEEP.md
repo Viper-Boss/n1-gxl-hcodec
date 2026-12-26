@@ -1,5 +1,7 @@
 # N1 ordinary P search thresholds and the bright top edge
 
+[Bright top edge and QP 50 guard](HCODEC-EDGE16.md) · ME 320 throughout, with frame-by-frame reconstruction checks.
+
 [中文](HCODEC-ORDINARY-SWEEP.zh-CN.md) · [Previous test](HCODEC-ALLP320.md) · [Candidate](hcodec-ordinary-sweep/ordinary.patch) · [Reproduction](hcodec-ordinary-sweep/README.md) · [Statistics](hcodec-ordinary-sweep/summary.json)
 
 **None of the five settings sustained 60 fps while eliminating the bright edge and reducing bitrate.** Chrome presented 59.89 and 59.82 fps at 320. About 5.1% of ordinary P calls still missed their deadline. At 288, text contrast, latency, low scores and bandwidth showed no advantage. At 192 the measured window was clean, but presentation fell to 52.34 fps. Keep 320 as a speed reference. All changes remain experimental and off by default.
