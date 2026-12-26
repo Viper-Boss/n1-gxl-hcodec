@@ -1,0 +1,95 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -4237,10 +4237,34 @@
+ };
+ 
+ /* work queue function */
++/* Bench only. Record failures in the hardware worker before any reset.
++ * Never publish DMA addresses, frame data or bitstream contents.
++ */
++static void avc_fault_snapshot(struct encode_wq_s *wq,
++			       struct encode_request_s *req, long waited,
++			       u64 started, u32 sample)
++{
++	u32 hw = READ_HREG(ENCODER_STATUS);
++	u32 bytes = READ_HREG(HCODEC_VLC_TOTAL_BYTES);
++	u32 gate = (READ_VREG(DOS_GCLK_EN0) >> 12) & 0x7fff;
++
++	pr_err("gxl_fault sample=%u cmd=%u qp=%u limit_ms=%u wait=%ld us=%llu sw=%u hw=%u bytes=%u output=%u capacity=%u left=%u mb=%u dct=%u vlc=%u me=%u pc=%u gate=%u irq=%u mask=%u\n",
++	       sample, req->cmd, req->quant, req->timeout, waited,
++	       (unsigned long long)((ktime_get_ns() - started) / 1000),
++	       wq->hw_status, hw, bytes, wq->output_size,
++	       wq->mem.bufspec.bitstream.buf_size, READ_HREG(HCODEC_VLC_VB_LEFT),
++	       READ_HREG(HCODEC_VLC_MB_INFO), READ_HREG(HCODEC_QDCT_STATUS_CTRL),
++	       READ_HREG(HCODEC_VLC_STATUS_CTRL), READ_HREG(HCODEC_ME_STATUS),
++	       READ_HREG(HCODEC_MPC_E), gate, READ_HREG(HCODEC_ASSIST_MBOX2_IRQ_REG),
++	       READ_HREG(HCODEC_IRQ_MBOX_MASK));
++}
++
+ static s32 encode_process_request(struct encode_manager_s *manager,
+ 	struct encode_queue_item_s *pitem)
+ {
+ 	s32 ret = 0;
++	long waited;
++	u64 started;
+ 	struct encode_wq_s *wq = pitem->request.parent;
+ 	struct encode_request_s *request = &pitem->request;
+ 	u32 timeout = (request->timeout == 0) ?
+@@ -4268,16 +4292,17 @@
+ 
+ 
+ Again:
++	started = ktime_get_ns();
+ 	amvenc_avc_start_cmd(wq, request);
+ 
+ 	if (no_timeout) {
+-		wait_event_interruptible(manager->event.hw_complete,
++		waited = wait_event_interruptible(manager->event.hw_complete,
+ 			(manager->encode_hw_status == ENCODER_IDR_DONE
+ 			|| manager->encode_hw_status == ENCODER_NON_IDR_DONE
+ 			|| manager->encode_hw_status == ENCODER_SEQUENCE_DONE
+ 			|| manager->encode_hw_status == ENCODER_PICTURE_DONE));
+ 	} else {
+-		wait_event_interruptible_timeout(manager->event.hw_complete,
++		waited = wait_event_interruptible_timeout(manager->event.hw_complete,
+ 			((manager->encode_hw_status == ENCODER_IDR_DONE)
+ 			|| (manager->encode_hw_status == ENCODER_NON_IDR_DONE)
+ 			|| (manager->encode_hw_status == ENCODER_SEQUENCE_DONE)
+@@ -4308,6 +4333,9 @@
+ 		if ((manager->encode_hw_status == ENCODER_IDR_DONE) ||
+ 		    (manager->encode_hw_status == ENCODER_NON_IDR_DONE)) {
+ 			wq->output_size = READ_HREG(HCODEC_VLC_TOTAL_BYTES);
++			if (!wq->output_size ||
++			    wq->output_size > wq->mem.bufspec.bitstream.buf_size)
++				avc_fault_snapshot(wq, request, waited, started, 0);
+ 
+ 			if (request->flush_flag & AMVENC_FLUSH_FLAG_OUTPUT) {
+ 				buf_start = getbuffer(wq, ENCODER_BUFFER_OUTPUT);
+@@ -4333,6 +4361,13 @@
+ 				cache_flush(buf_start, flush_size);
+ 			}
+ 		} else {
++			if (request->cmd == ENCODER_IDR ||
++			    request->cmd == ENCODER_NON_IDR) {
++				avc_fault_snapshot(wq, request, waited, started, 0);
++				/* Observe progress only after the request has failed. */
++				usleep_range(1000, 1500);
++				avc_fault_snapshot(wq, request, waited, started, 1);
++			}
+ 			manager->encode_hw_status = ENCODER_ERROR;
+ 			enc_pr(LOG_DEBUG, "avc encode light reset --- ");
+ 			enc_pr(LOG_DEBUG,
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -373,6 +373,11 @@
+ 	ret = avc_k_frame(ctx->wq, idr, ctx->fmt->hw_fmt, y, uv, v, qp,
+ 			  &bits, &len);
+ 	if (ret) {
++		if (ret == -EIO)
++			pr_err("gxl_request seq=%u idr=%u forced=%u qp=%u capture=%lu header=%u\n",
++			       ctx->out_seq, (u32)idr, (u32)forced, (u32)qp,
++			       (unsigned long)vb2_plane_size(&dst->vb2_buf, 0),
++			       (u32)ctx->hdr_len);
+ 		dev_err(ctx->vdev->dev, "frame %u: %d\n", ctx->out_seq, ret);
+ 		/* The core driver's light reset (poweroff + firmware
+ 		 * reload) does NOT unwedge a stuck HCodec: 50 resets in

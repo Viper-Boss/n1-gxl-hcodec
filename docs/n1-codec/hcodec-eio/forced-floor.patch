@@ -1,0 +1,46 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -82,6 +82,13 @@
+ module_param_cb(forced_idr_cap, &idr_cap_ops, &forced_idr_cap, 0444);
+ MODULE_PARM_DESC(forced_idr_cap, "Planar RC forced IDR QP ceiling (0=off, 32..51)");
+ 
++/* Optional guard for a stalled planar forced refresh. Like the control
++ * floor, this wins over a conflicting experimental cap, never QP_MAX.
++ */
++static unsigned int forced_idr_floor;
++module_param_cb(forced_idr_floor, &idr_cap_ops, &forced_idr_floor, 0444);
++MODULE_PARM_DESC(forced_idr_floor, "Planar RC forced IDR floor, overrides cap (0=off, 32..51)");
++
+ struct venc_fmt {
+ 	u32 fourcc;
+ 	u32 planes;
+@@ -294,6 +301,14 @@
+ 	if (fresh || !cap)
+ 		return qp;
+ 	return max(floor, min(qp, cap));
++}
++
++static int venc_guard_forced(int qp, int ceiling, bool fresh,
++			     bool forced, int guard)
++{
++	if (fresh || !forced || !guard)
++		return qp;
++	return min(ceiling, max(qp, guard));
+ }
+ 
+ static void venc_work(struct work_struct *work)
+@@ -344,10 +359,13 @@
+ 	idr = !ctx->frame || forced ||
+ 	      (ctx->gop->val && ctx->frame >= ctx->gop->val);
+ 	qp = venc_qp(ctx, idr);
+-	if (idr && ctx->fmt->planes == 3 && ctx->rc_enable->val)
++	if (idr && ctx->fmt->planes == 3 && ctx->rc_enable->val) {
+ 		qp = venc_idr_request(qp, venc_qp_min_idr(ctx), ctx->qp_max->val,
+ 				      !ctx->frame, forced, protect_start,
+ 				      periodic_idr_cap, forced_idr_cap);
++		qp = venc_guard_forced(qp, ctx->qp_max->val, !ctx->frame,
++				       forced, forced_idr_floor);
++	}
+ 	if (idr) {
+ 		ctx->frame = 0;
+ 		WRITE_ONCE(ctx->force_idr, false);

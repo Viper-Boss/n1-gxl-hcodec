@@ -1,5 +1,7 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
+[强制 IDR 超时诊断与保护候选](docs/n1-codec/HCODEC-EIO.zh-CN.md) · 两次实拍停在状态 5。QP 44 规避了复现故障，画质和播放仍有代价，默认关闭。
+
 [P1 运动估计、宏块与 Skip 对照](docs/n1-codec/HCODEC-ME.zh-CN.md) · 联用平均 22.36 → 19.63 ms，仍未达到 16.67 ms。实验参数默认关闭。
 
 [强制 IDR 上限 34 → 32](docs/n1-codec/HCODEC-FORCE32.zh-CN.md) · P1 峰值降到 26.53 ms，33 次仍全部超时。关键帧亮度 PSNR 提升 1.68 dB，CMA 分配失败 0 次。

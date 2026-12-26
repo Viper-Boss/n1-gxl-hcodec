@@ -1,5 +1,7 @@
 # N1 HCODEC · Can the first P after a forced refresh meet the 60 fps deadline?
 
+[Forced IDR timeouts and optional guard](HCODEC-EIO.md) · Two live failures stalled at state 5. QP 44 passed the reproducer with quality and playback trade-offs. Off by default.
+
 [中文](HCODEC-ME.zh-CN.md) · [Candidate patch](hcodec-me/p1-me-mb-skip.patch) · [Reproduction and evidence](hcodec-me/README.md) · [Previous QP 32 trial](HCODEC-FORCE32.md)
 
 **The 16.67 ms target was missed by all 132 candidate P1s in the four complete live comparisons.** The step-2 ME threshold is the most promising. Fixed input reproduced about 1.95 ms of hardware savings. The other two changes alone showed no clear benefit. Combining all three reduced live P1 time by 2.73 ms (12.2%) with little change in browser presentation rate or latency. Keep the switches off by default and investigate forced refresh failures first.

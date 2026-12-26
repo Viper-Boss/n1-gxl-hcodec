@@ -1,0 +1,50 @@
+--- a/engine/src/source_switch.rs
++++ b/engine/src/source_switch.rs
+@@ -28,7 +28,7 @@
+     )?;
+     // Synthetic P1 control only. Driver protects startup at QP 38.
+     // Preserve the normal I-frame floor of 32 on subsequent forced keys.
+-    if pattern != "VC" || path.file_name() != Some("desktop.jpg".as_ref()) {
++    if pattern != "VC" || !matches!(path.file_name().and_then(|s|s.to_str()), Some("q55.jpg" | "q90.jpg" | "q25.jpg" | "desktop.jpg")) {
+         return Err(error("expected fixed desktop VC control"));
+     }
+     for _ in 0..if live {6} else {1} {
+@@ -43,7 +43,6 @@
+     let sizes = encoder.sizes;
+     let mut cpu = SoftwareBuffer::allocate(&heap, sizes, encoder.strides, size)?;
+     let mut copy = SoftwareBuffer::allocate(&heap, sizes, encoder.strides, size)?;
+-    let mut synthetic = Vec::new();
+     if !cpu.decode(&YuvDecoder::open()?, &jpeg)? {
+         return Err(error("CPU decode failed"));
+     }
+@@ -74,7 +73,7 @@
+             std::mem::swap(&mut copy.planes[i], &mut cpu.planes[i]);
+         }
+     }
+-    for (i, origin) in sequence.bytes().cycle().take(234).enumerate() {
++    for (i, origin) in sequence.bytes().cycle().take(270).enumerate() {
+         let (planes, lengths, slot) = match origin {
+             b'V' => (v.as_slice(), v_sizes, v_index),
+             b'C' => (cpu.planes.as_slice(), sizes, 4),
+@@ -82,20 +81,12 @@
+         };
+         let mut times = EncodeTimings::default();
+         let start = Instant::now();
+-        let packet = encoder.encode_planes(planes, lengths, i as i64 + 1, i % 18 == 0, slot, &mut times)?
++        let packet = encoder.encode_planes(planes, lengths, i as i64 + 1, i % 9 == 0, slot, &mut times)?
+             .ok_or_else(|| error("HCODEC rejected input"))?;
+         let duration = start.elapsed();
+-        // Only our generated desktop fixture ever enters this diagnostic branch.
+-        if pattern == "VC" && path.file_name() == Some("desktop.jpg".as_ref()) {
+-            synthetic.extend_from_slice(&packet.data);
+-        }
+         times.report(&(origin as char).to_string(), packet.key, packet.data.len(), duration);
+     }
+     decoder.release_frame(v_index)?;
+-    if !synthetic.is_empty() {
+-        use std::io::Write;
+-        std::io::stdout().write_all(&synthetic).map_err(|_| error("synthetic output"))?;
+-    }
+     }
+     Ok(())
+ }

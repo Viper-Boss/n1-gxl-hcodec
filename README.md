@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[Forced IDR timeouts and optional guard](docs/n1-codec/HCODEC-EIO.md) · Two live failures stalled at state 5. QP 44 passed the reproducer with quality and playback trade-offs. Off by default.
+
 [P1 motion estimation, macroblock and Skip trials](docs/n1-codec/HCODEC-ME.md) · Combined mean 22.36 → 19.63 ms, still over 16.67 ms. Experimental switches default off.
 
 [Forced IDR cap 34 → 32](docs/n1-codec/HCODEC-FORCE32.md) · P1 peaked at 26.53 ms and missed all 33 deadlines. IDR luma PSNR gained 1.68 dB with zero CMA allocation failures.
