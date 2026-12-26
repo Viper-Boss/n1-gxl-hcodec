@@ -1,5 +1,7 @@
 # N1 宏块码控、静态重复编码和文字锐度
 
+[IDR 前瞻预算和 P1 量化过渡实测](HCODEC-LOOK.zh-CN.md)
+
 [English](HCODEC-MB.md) · [上轮 3 Mbps 调查](HCODEC-RATE.zh-CN.md) · [复算与源码](hcodec-mb/README.md) · [完整统计](hcodec-mb/summary.json)
 
 **B 档平均 2.772 Mbps，Chrome 呈现 59.78 fps，未检出白条。** 对照最初 A 档，裸流减少 35.4%，文字对比度保留率从 77.72% 升至 81.72%。相对同轮 X2 档，预算反馈省下 23.4% 带宽，但文字、画质和关键帧后的耗时有代价。没有达到严格逐秒限速或零丢帧。所有改动只在实验分支，未部署。

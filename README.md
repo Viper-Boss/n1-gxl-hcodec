@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[IDR budget forecasting and the P1 QP transition](docs/n1-codec/HCODEC-LOOK.md)
+
 [Macroblock control, static recoding and text quality](docs/n1-codec/HCODEC-MB.md)
 
 [H.264 overshoot, playback latency and CMA](docs/n1-codec/HCODEC-RATE.md)

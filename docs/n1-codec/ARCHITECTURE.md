@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[IDR budget forecasting and the P1 QP transition](HCODEC-LOOK.md)
+
 [Macroblock control, static recoding and text quality](HCODEC-MB.md)
 
 [H.264 overshoot, playback latency and CMA](HCODEC-RATE.md)

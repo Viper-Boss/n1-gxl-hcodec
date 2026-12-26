@@ -1,5 +1,7 @@
 # N1 macroblock control, static recoding and text quality
 
+[IDR budget forecasting and the P1 QP transition](HCODEC-LOOK.md)
+
 [中文](HCODEC-MB.zh-CN.md) · [Previous rate study](HCODEC-RATE.md) · [Reproduction and patches](hcodec-mb/README.md) · [Full summary](hcodec-mb/summary.json)
 
 **B averaged 2.772 Mbps and 59.78 fps presented, with no detected stripe.** Versus A, elementary stream rate fell 35.4% and text contrast retention rose from 77.72% to 81.72%. Relative to X2 in the same session, budget feedback saved 23.4% at a cost in quality and post-refresh timing. A hard per-second limit and zero drops remain unmet. Experimental branch only, no deployment.

@@ -1,0 +1,131 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -141,6 +141,8 @@
+ 	u32 hdr_len;
+ 	u32 frame;			/* since the last IDR */
+ 	int qp2;			/* rate control QP, in 1/2 steps */
++	u32 look_age, look_span, look_bytes;
++	int look_ref;
+ 	int forced_ref_qp;	/* successful non-startup forced IDR only */
+ 	int idr_qp2;			/* separate estimate for planar IDRs */
+ 	u64 p_target_bytes;
+@@ -226,6 +228,45 @@
+ 	return 0;
+ }
+ 
++/* Synthetic planar RC study, both interventions default off. */
++static bool look_ahead;
++static bool look_ramp;
++module_param(look_ahead, bool, 0444);
++module_param(look_ramp, bool, 0444);
++MODULE_PARM_DESC(look_ahead, "Reserve previous IDR cost over predicted interval");
++MODULE_PARM_DESC(look_ramp, "Bound the forced-IDR transition over twelve P pictures");
++
++/* Keep actual-byte feedback. Avoid charging the forecast twice by
++ * subtracting the unamortized part from the residual debt signal.
++ * No advance knowledge of the replay schedule or future frame data.
++ */
++static u32 look_target(u32 age, u32 span, u32 bytes, u32 debt)
++{
++	u32 paid, due, left, window = span - 12;
++	u32 total = bytes + 12 * 800;
++	u32 slots = min_t(u32, age > 12 ? age - 12 : 0, window);
++	int target = 6000;
++
++	paid = total * slots / window;
++	due = slots && age <= span ? paid - total * (slots - 1) / window : 0;
++	if (age <= 12)
++		target += 800;
++	left = total - paid - (age < 12 ? (12 - age) * 800 : 0);
++	target -= (int)due;
++	if (debt > left)
++		target -= (debt - left) / 32;
++	return clamp(target, 3000, 6800);
++}
++
++static int look_transition(int base, int ref, int age)
++{
++	int q = ref - min(6, age * 2);
++
++	if (age > 6)
++		q = (q * (12 - age) + base * (age - 6) + 3) / 6;
++	return q;
++}
++
+ static bool mb_reserve;
+ module_param(mb_reserve, bool, 0444);
+ MODULE_PARM_DESC(mb_reserve, "Lab: charge keyframe bytes to planar P feedback");
+@@ -246,6 +287,8 @@
+ 	u64 target = div64_u64((u64)ctx->bitrate->val * ctx->fps_den,
+ 			       8ULL * ctx->fps_num);
+ 	u32 pct;
++	bool predict = look_ahead && target == 6250 &&
++		       ctx->width == 1920 && ctx->height == 1080;
+ 
+ 	if (!ctx->rc_enable->val)
+ 		return;
+@@ -260,6 +303,16 @@
+ 		if (idr)
+ 			debt += ctx->hdr_len;
+ 		ctx->wq->lab_debt = clamp_t(s64, debt, 0, 32 * credit);
++		if (predict && idr) {
++			u32 gap = ctx->look_age ? ctx->look_age + 1 : gop;
++
++			ctx->look_span = clamp_t(u32, gap * 2 / 3, 48, 160);
++			ctx->look_bytes = clamp_t(s64, (s64)size + ctx->hdr_len - credit,
++						  0, 192000);
++			ctx->look_age = 0;
++		} else if (predict && ctx->look_age < 65535) {
++			ctx->look_age++;
++		}
+ 	}
+ 	if (lab_budget && planar && target) {
+ 		/* Pay for actual keyframes. Bound memory of overload to one
+@@ -280,7 +333,11 @@
+ 		target *= 4;
+ 	if (mb_reserve && !lab_budget && planar && !idr) {
+ 		target = div64_u64(target * 96, 100);
+-		target -= min_t(u64, target / 2, ctx->wq->lab_debt / 32);
++		if (predict && ctx->look_span >= 48)
++			target = look_target(ctx->look_age, ctx->look_span,
++					     ctx->look_bytes, ctx->wq->lab_debt);
++		else
++			target -= min_t(u64, target / 2, ctx->wq->lab_debt / 32);
+ 	} else if (planar && gop) {
+ 		target = mul_u64_u32_div(target, gop, gop + 3);
+ 	}
+@@ -499,6 +556,8 @@
+ 		if (retried)
+ 			goto retry_frame;
+ 		ctx->qp2 = 2 * (ctx->fmt->planes == 3 ? ctx->qp_p->val : ctx->qp_i->val);
++		ctx->look_age = ctx->look_span = ctx->look_bytes = 0;
++		ctx->look_ref = 0;
+ 		ctx->wq->lab_debt = 0;
+ 		ctx->wq->lab_bias = false;
+ 		ctx->idr_qp2 = 2 * ctx->qp_i->val;
+@@ -518,6 +577,16 @@
+ 		arm_p1 = idr && forced && ctx->frame;
+ 		if (!idr && ctx->frame == 1 && ctx->forced_ref_qp)
+ 			qp = venc_forced_p1(qp, ctx->forced_ref_qp, ctx->qp_max->val);
++	}
++	if (look_ramp && mb_reserve && !lab_budget && edge_qp50 &&
++	    ctx->fmt->planes == 3 && ctx->rc_enable->val &&
++	    ctx->width == 1920 && ctx->height == 1080 &&
++	    ctx->qp_min->val <= 50) {
++		if (!idr && ctx->look_ref && ctx->frame >= 1 && ctx->frame <= 12)
++			qp = clamp(look_transition(qp, ctx->look_ref, ctx->frame),
++				   ctx->qp_min->val, min(50, ctx->qp_max->val));
++		if (idr)
++			arm_p1 = forced && ctx->frame;
+ 	}
+ 	ctx->forced_ref_qp = 0;
+ 	if (idr && ctx->fmt->planes == 3 && ctx->rc_enable->val) {
+@@ -633,6 +702,8 @@
+ 		pr_warn("gxl_retry seq=%u first=%d qp=%d size=%u us=%llu\n",
+ 			ctx->out_seq, first_qp, qp, size,
+ 			(unsigned long long)((ktime_get_ns() - retry_start) / 1000));
++	if (idr)
++		ctx->look_ref = look_ramp && arm_p1 ? qp : 0;
+ 	if (arm_p1)
+ 		ctx->forced_ref_qp = qp;
+ 	venc_rc_update(ctx, len, idr);

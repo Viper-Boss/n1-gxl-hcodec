@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[IDR 前瞻预算和 P1 量化过渡实测](HCODEC-LOOK.zh-CN.md)
+
 [宏块码控、静态重复编码与文字锐度实测](HCODEC-MB.zh-CN.md)
 
 [3 Mbps 超支、播放延迟与 CMA 实测](HCODEC-RATE.zh-CN.md)
