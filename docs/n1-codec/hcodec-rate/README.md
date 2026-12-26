@@ -1,0 +1,10 @@
+# N1  /  3 Mbps
+
+[中文实测](../HCODEC-RATE.zh-CN.md) · [English report](../HCODEC-RATE.md)
+
+Run `python3 -B verify.py` on Linux with Git, a C compiler and sha256sum. The offline check rebuilds both source trees in a temporary directory, checks rollback simulations and recorded hashes, replays QP and byte accounting, and recomputes the chart and summary. 校验无需连接 N1，离线复算不能替代实机复测。
+
+- Start with the [QP 50 experiment](../hcodec-edge16/README.md), reconstruction reads off and the original synthetic tap engine without cpu.patch. See verify.py for the full order. Kernel overlays are budget.patch followed by filter.patch. Build each separately. The second replaces the inter-cost action. lab_budget defaults off, lab_hits reports setups. The two modules passed MODPOST and metadata checks against the N1 headers. Existing missing-prototype warnings remain. 先应用预算补丁，第二版再应用过滤增量，参数默认关闭。内核编译仍有原驱动函数缺少声明的警告。
+- pool.patch applies to the synthetic engine. N1_LAB_COMPACT=1 requires the synthetic tap guard, hardware and two CPU workers. Never use this measurement tap with a private feed. Native and emulated ARM64 tests each passed 17 with one ignored. 缓冲实验限定合成输入，CPU 和 VDEC 输出槽号互不重叠。软件缓冲在编码完成或丢弃后归还。
+- lab.patch follows lean.patch. filter-lab.patch updates the pinned module hash. Codes are 600 plus a bitmask. 1 enables the build's debt response, 2 selects a 1,350-byte LAN payload, 4 enables the compact pool. run0 and run1 use the first build. run2 and run3 use the second. cutoff is an excluded, rolled-back first attempt at run3. 编号是实验开关组合。中断记录仅用于核验恢复，不计入统计。
+- Traces hold numeric frame and host data. out contains top-row and CRC measurements. mb records the onset macroblocks, scalar the FFmpeg sample grid metrics and chrome the WebCodecs results. Re-extraction requires the matching local synthetic tapN-CODE.bin. Example commands are `python -B measure.py --scalar 3-607`, `python -B webcheck.py 3-607` and `python -B onset.py 3-607` with Windows Chrome, Pillow, numpy and imageio-ffmpeg. 公开的是统计和复算脚本，不含原始视频、工具链或内核模块。

@@ -1,0 +1,84 @@
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -4,7 +4,7 @@
+ use std::sync::mpsc::{
+     channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError, TrySendError,
+ };
+-use std::sync::Arc;
++use std::sync::{Arc, Mutex};
+ use std::thread::{Builder, JoinHandle};
+ use std::time::Instant;
+ 
+@@ -111,7 +111,7 @@
+     Software {
+         yuv: Arc<YuvDecoder>,
+         pool: SyncSender<(u32, SoftwareBuffer)>,
+-        available: Receiver<(u32, SoftwareBuffer)>,
++        available: Arc<Mutex<Receiver<(u32, SoftwareBuffer)>>>,
+         sizes: [usize; 3],
+     },
+ }
+@@ -157,7 +157,7 @@
+                 available,
+                 sizes,
+             } => {
+-                let Ok(buffer) = available.try_recv() else {
++                let Ok(buffer) = available.lock().map_err(|_| error("pool poisoned"))?.try_recv() else {
+                     return Ok(None);
+                 };
+                 let slot = buffer.0;
+@@ -426,6 +426,10 @@
+         let hardware = decoder
+             .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size))
+             .transpose()?;
++        let compact = options.cpu_count() == 2 && hardware.is_some()
++            && std::env::var("N1_SYNTHETIC_TAP").as_deref() == Ok("42e49239")
++            && std::env::var("N1_LAB_COMPACT").as_deref() == Ok("1");
++        let slots = if compact { 3 } else { options.cpu_count() * BUFFERS_PER_CPU_WORKER };
+         let encoder = DmaH264Encoder::open(
+             hardware.as_ref(),
+             &options.encoder,
+@@ -436,7 +440,7 @@
+             options.full_range,
+             options
+                 .reuse_dma_imports
+-                .then_some(options.cpu_count() * BUFFERS_PER_CPU_WORKER),
++                .then_some(slots),
+         )?;
+         let (send, results) = channel();
+         let has_hardware = hardware.is_some();
+@@ -470,19 +474,30 @@
+         if options.cpu_count() != 0 {
+             let heap = open_heap(&options.heap)?;
+             let yuv = Arc::new(YuvDecoder::open()?);
+-            for id in 0..options.cpu_count() {
+-                let (pool, available) = sync_channel(BUFFERS_PER_CPU_WORKER);
+-                for index in 0..BUFFERS_PER_CPU_WORKER {
++            // Only the checkout is locked. Each lease retains its own import slot
++            // through encoder dequeue, including error and ready-frame drops.
++            let count = if compact { slots } else { BUFFERS_PER_CPU_WORKER };
++            let mut pools = Vec::new();
++            for group in 0..slots / count {
++                let (pool, available) = sync_channel(count);
++                for index in 0..count {
+                     let buffer = SoftwareBuffer::allocate(
+                         &heap,
+                         encoder.sizes,
+                         encoder.strides,
+                         options.size,
+                     )?;
+-                    let slot = encoder.sources.len() + id * BUFFERS_PER_CPU_WORKER + index;
++                    let slot = encoder.sources.len() + group * count + index;
+                     pool.send((slot as u32, buffer))
+                         .map_err(|_| error("software plane pool closed"))?;
+                 }
++                pools.push((pool, Arc::new(Mutex::new(available))));
++            }
++            if std::env::var("N1_SYNTHETIC_TAP").as_deref() == Ok("42e49239") {
++                eprintln!("POOL {} {} {} {}", slots, encoder.sizes[0], encoder.sizes[1], encoder.sizes[2]);
++            }
++            for id in 0..options.cpu_count() {
++                let (pool, available) = pools[if compact { 0 } else { id }].clone();
+                 let worker = Decoder::Software {
+                     yuv: yuv.clone(),
+                     pool,

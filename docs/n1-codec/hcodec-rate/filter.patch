@@ -1,0 +1,127 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -2219,12 +2219,6 @@
+ 		(1 << 2) | /* ie_I16_enable */
+ 		(3 << 0)); /* ie_done_sel  // fastest when waiting */
+ 
+-	/* Keep the search threshold and V3 relative zero offset intact. */
+-	if (ordinary == 320 && !IDR && quant == 50 && wq->lab_bias &&
+-	    request->me_weight == ME_WEIGHT_OFFSET) {
+-		request->me_weight = 0x180;
+-		WRITE_ONCE(lab_hits, READ_ONCE(lab_hits) + 1);
+-	}
+ 	if (request != NULL) {
+ 		WRITE_HREG(HCODEC_IE_WEIGHT,
+ 			(request->i16_weight << 16) |
+@@ -2670,51 +2664,55 @@
+ 		((p_pic_qp % 6) << 4) |
+ 		((p_pic_qp / 6) << 0));
+ 
+-#ifdef ENABLE_IGNORE_FUNCTION
+-	WRITE_HREG(HCODEC_IGNORE_CONFIG,
+-		(1 << 31) | /* ignore_lac_coeff_en */
+-		(1 << 26) | /* ignore_lac_coeff_else (<1) */
+-		(1 << 21) | /* ignore_lac_coeff_2 (<1) */
+-		(2 << 16) | /* ignore_lac_coeff_1 (<2) */
+-		(1 << 15) | /* ignore_cac_coeff_en */
+-		(1 << 10) | /* ignore_cac_coeff_else (<1) */
+-		(1 << 5)  | /* ignore_cac_coeff_2 (<1) */
+-		(3 << 0));  /* ignore_cac_coeff_1 (<2) */
+-
+-	if (get_cpu_type() >= MESON_CPU_MAJOR_ID_GXTVBB)
+-		WRITE_HREG(HCODEC_IGNORE_CONFIG_2,
+-			(1 << 31) | /* ignore_t_lac_coeff_en */
+-			(1 << 26) | /* ignore_t_lac_coeff_else (<1) */
+-			(2 << 21) | /* ignore_t_lac_coeff_2 (<2) */
+-			(6 << 16) | /* ignore_t_lac_coeff_1 (<6) */
+-			(1<<15) | /* ignore_cdc_coeff_en */
+-			(0<<14) | /* ignore_t_lac_coeff_else_le_3 */
+-			(1<<13) | /* ignore_t_lac_coeff_else_le_4 */
+-			(1<<12) | /* ignore_cdc_only_when_empty_cac_inter */
+-			(1<<11) | /* ignore_cdc_only_when_one_empty_inter */
+-			/* ignore_cdc_range_max_inter 0-0, 1-1, 2-2, 3-3 */
+-			(2<<9) |
+-			/* ignore_cdc_abs_max_inter 0-1, 1-2, 2-3, 3-4 */
+-			(0<<7) |
+-			/* ignore_cdc_only_when_empty_cac_intra */
+-			(1<<5) |
+-			/* ignore_cdc_only_when_one_empty_intra */
+-			(1<<4) |
+-			/* ignore_cdc_range_max_intra 0-0, 1-1, 2-2, 3-3 */
+-			(1<<2) |
+-			/* ignore_cdc_abs_max_intra 0-1, 1-2, 2-3, 3-4 */
+-			(0<<0));
+-	else
+-		WRITE_HREG(HCODEC_IGNORE_CONFIG_2,
+-			(1 << 31) | /* ignore_t_lac_coeff_en */
+-			(1 << 26) | /* ignore_t_lac_coeff_else (<1) */
+-			(1 << 21) | /* ignore_t_lac_coeff_2 (<1) */
+-			(5 << 16) | /* ignore_t_lac_coeff_1 (<5) */
+-			(0 << 0));
+-#else
+-	WRITE_HREG(HCODEC_IGNORE_CONFIG, 0);
+-	WRITE_HREG(HCODEC_IGNORE_CONFIG_2, 0);
+-#endif
++	/* Use the existing GXL coefficient filter only while over budget.
++	 * Always clear both registers on the next non-eligible picture.
++	 */
++	if (ordinary == 320 && !IDR && quant == 50 && wq->lab_bias) {
++		WRITE_ONCE(lab_hits, READ_ONCE(lab_hits) + 1);
++		WRITE_HREG(HCODEC_IGNORE_CONFIG,
++			(1 << 31) | /* ignore_lac_coeff_en */
++			(1 << 26) | /* ignore_lac_coeff_else (<1) */
++			(1 << 21) | /* ignore_lac_coeff_2 (<1) */
++			(2 << 16) | /* ignore_lac_coeff_1 (<2) */
++			(1 << 15) | /* ignore_cac_coeff_en */
++			(1 << 10) | /* ignore_cac_coeff_else (<1) */
++			(1 << 5)  | /* ignore_cac_coeff_2 (<1) */
++			(3 << 0));  /* ignore_cac_coeff_1 (<2) */
++
++		if (get_cpu_type() >= MESON_CPU_MAJOR_ID_GXTVBB)
++			WRITE_HREG(HCODEC_IGNORE_CONFIG_2,
++				(1 << 31) | /* ignore_t_lac_coeff_en */
++				(1 << 26) | /* ignore_t_lac_coeff_else (<1) */
++				(2 << 21) | /* ignore_t_lac_coeff_2 (<2) */
++				(6 << 16) | /* ignore_t_lac_coeff_1 (<6) */
++				(1<<15) | /* ignore_cdc_coeff_en */
++				(0<<14) | /* ignore_t_lac_coeff_else_le_3 */
++				(1<<13) | /* ignore_t_lac_coeff_else_le_4 */
++				(1<<12) | /* ignore_cdc_only_when_empty_cac_inter */
++				(1<<11) | /* ignore_cdc_only_when_one_empty_inter */
++				/* ignore_cdc_range_max_inter 0-0, 1-1, 2-2, 3-3 */
++				(2<<9) |
++				/* ignore_cdc_abs_max_inter 0-1, 1-2, 2-3, 3-4 */
++				(0<<7) |
++				/* ignore_cdc_only_when_empty_cac_intra */
++				(1<<5) |
++				/* ignore_cdc_only_when_one_empty_intra */
++				(1<<4) |
++				/* ignore_cdc_range_max_intra 0-0, 1-1, 2-2, 3-3 */
++				(1<<2) |
++				/* ignore_cdc_abs_max_intra 0-1, 1-2, 2-3, 3-4 */
++				(0<<0));
++		else
++			WRITE_HREG(HCODEC_IGNORE_CONFIG_2,
++				(1 << 31) | /* ignore_t_lac_coeff_en */
++				(1 << 26) | /* ignore_t_lac_coeff_else (<1) */
++				(1 << 21) | /* ignore_t_lac_coeff_2 (<1) */
++				(5 << 16) | /* ignore_t_lac_coeff_1 (<5) */
++				(0 << 0));
++	} else {
++		WRITE_HREG(HCODEC_IGNORE_CONFIG, 0);
++		WRITE_HREG(HCODEC_IGNORE_CONFIG_2, 0);
++	}
+ 
+ 	WRITE_HREG(HCODEC_QDCT_MB_CONTROL,
+ 		(1 << 9) | /* mb_info_soft_reset */
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -228,7 +228,7 @@
+ 
+ static bool lab_budget;
+ module_param(lab_budget, bool, 0444);
+-MODULE_PARM_DESC(lab_budget, "Lab: bias ordinary inter cost on byte debt at QP 50");
++MODULE_PARM_DESC(lab_budget, "Lab: filter ordinary coefficients on byte debt at QP 50");
+ 
+ /*
+  * Frame-level rate control on a log scale (6 QP for roughly 2x bits).

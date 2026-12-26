@@ -1,0 +1,11 @@
+--- a/trial.py
++++ b/trial.py
+@@ -78,7 +78,7 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "5568448d4afe64746a84adc29cb8bd98dd66239e79cad2251b67379797a9266f")
++    verify(ENCODER, "e694f693dd7a832e534a317b141e8126146ae928dcafcd790313239e2ac82032")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")

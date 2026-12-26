@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[H.264 overshoot, playback latency and CMA](HCODEC-RATE.md)
+
 [Bright top edge and QP 50 guard](HCODEC-EDGE16.md) · ME 320 throughout, with frame-by-frame reconstruction checks.
 
 [Five ordinary P thresholds and the bright top edge](HCODEC-ORDINARY-SWEEP.md) · P1 fixed at 320, continuous P1 through P60 quality and Chrome playback.

@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 596" role="img">
+<title>Phicomm N1 | H.264 byte allocation and live browser results</title>
+<rect width="1050" height="596" rx="18" fill="#0e1c2d"/>
+<g font-family="system-ui,sans-serif" fill="#edf6ff">
+<text x="36" y="45" font-size="25" fill="#edf6ff" text-anchor="start">N1   /   1080p60     •     ME 320     •     P QP ≤ 50</text>
+<text x="36" y="78" font-size="16" fill="#a3bddb" text-anchor="start">GXL    +    2 CPU workers     /     H.264    /    WebRTC    /    Chrome</text>
+<text x="36" y="122" font-size="16" fill="#edf6ff" text-anchor="start">Run</text>
+<rect x="194.00" y="109" width="12.00" height="12" rx="2" fill="#58d3c4"/>
+<text x="214" y="122" font-size="16" fill="#edf6ff" text-anchor="start">P frames</text>
+<rect x="310.00" y="109" width="12.00" height="12" rx="2" fill="#ffbb6a"/>
+<text x="330" y="122" font-size="16" fill="#edf6ff" text-anchor="start">IDR</text>
+<text x="645" y="122" font-size="16" fill="#aec4df" text-anchor="end">Mbps</text>
+<text x="760" y="122" font-size="16" fill="#aec4df" text-anchor="end">View fps</text>
+<text x="883" y="122" font-size="16" fill="#aec4df" text-anchor="end">P95 ms</text>
+<text x="1010" y="122" font-size="16" fill="#aec4df" text-anchor="end">Y-SSIM</text>
+<text x="36" y="158" font-size="16" fill="#edf6ff" text-anchor="start">A1 / control</text>
+<rect x="194.00" y="144" width="298.18" height="16" rx="2" fill="#58d3c4"/>
+<rect x="492.18" y="144" width="49.34" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="158" font-size="17" fill="#f6f9ff" text-anchor="end">4.238</text>
+<text x="760" y="158" font-size="17" fill="#f6f9ff" text-anchor="end">58.79</text>
+<text x="883" y="158" font-size="17" fill="#f6f9ff" text-anchor="end">104.0</text>
+<text x="1010" y="158" font-size="17" fill="#f6f9ff" text-anchor="end">0.9479</text>
+<rect x="24.00" y="180" width="1000.00" height="38" rx="2" fill="#16283d"/>
+<text x="36" y="205" font-size="16" fill="#edf6ff" text-anchor="start">W / inter cost</text>
+<rect x="194.00" y="191" width="299.76" height="16" rx="2" fill="#58d3c4"/>
+<rect x="493.76" y="191" width="50.52" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="205" font-size="17" fill="#f6f9ff" text-anchor="end">4.272</text>
+<text x="760" y="205" font-size="17" fill="#f6f9ff" text-anchor="end">59.48</text>
+<text x="883" y="205" font-size="17" fill="#f6f9ff" text-anchor="end">100.5</text>
+<text x="1010" y="205" font-size="17" fill="#f6f9ff" text-anchor="end">0.9491</text>
+<text x="36" y="252" font-size="16" fill="#edf6ff" text-anchor="start">L / RTP 1350</text>
+<rect x="194.00" y="238" width="299.96" height="16" rx="2" fill="#58d3c4"/>
+<rect x="493.96" y="238" width="51.71" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="252" font-size="17" fill="#f6f9ff" text-anchor="end">4.289</text>
+<text x="760" y="252" font-size="17" fill="#f6f9ff" text-anchor="end">59.59</text>
+<text x="883" y="252" font-size="17" fill="#f6f9ff" text-anchor="end">106.0</text>
+<text x="1010" y="252" font-size="17" fill="#f6f9ff" text-anchor="end">0.9480</text>
+<rect x="24.00" y="274" width="1000.00" height="38" rx="2" fill="#16283d"/>
+<text x="36" y="299" font-size="16" fill="#edf6ff" text-anchor="start">M / 3 slots</text>
+<rect x="194.00" y="285" width="302.44" height="16" rx="2" fill="#58d3c4"/>
+<rect x="496.44" y="285" width="51.78" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="299" font-size="17" fill="#f6f9ff" text-anchor="end">4.320</text>
+<text x="760" y="299" font-size="17" fill="#f6f9ff" text-anchor="end">59.86</text>
+<text x="883" y="299" font-size="17" fill="#f6f9ff" text-anchor="end">100.7</text>
+<text x="1010" y="299" font-size="17" fill="#f6f9ff" text-anchor="end">0.9484</text>
+<text x="36" y="346" font-size="16" fill="#edf6ff" text-anchor="start">A2 / control</text>
+<rect x="194.00" y="332" width="299.80" height="16" rx="2" fill="#58d3c4"/>
+<rect x="493.80" y="332" width="50.35" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="346" font-size="17" fill="#f6f9ff" text-anchor="end">4.270</text>
+<text x="760" y="346" font-size="17" fill="#f6f9ff" text-anchor="end">59.55</text>
+<text x="883" y="346" font-size="17" fill="#f6f9ff" text-anchor="end">98.3</text>
+<text x="1010" y="346" font-size="17" fill="#f6f9ff" text-anchor="end">0.9506</text>
+<rect x="24.00" y="368" width="1000.00" height="38" rx="2" fill="#16283d"/>
+<text x="36" y="393" font-size="16" fill="#edf6ff" text-anchor="start">F / residuals</text>
+<rect x="194.00" y="379" width="295.22" height="16" rx="2" fill="#58d3c4"/>
+<rect x="489.22" y="379" width="50.41" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="393" font-size="17" fill="#f6f9ff" text-anchor="end">4.215</text>
+<text x="760" y="393" font-size="17" fill="#f6f9ff" text-anchor="end">59.66</text>
+<text x="883" y="393" font-size="17" fill="#f6f9ff" text-anchor="end">98.6</text>
+<text x="1010" y="393" font-size="17" fill="#f6f9ff" text-anchor="end">0.9471</text>
+<text x="36" y="440" font-size="16" fill="#edf6ff" text-anchor="start">A3 / control</text>
+<rect x="194.00" y="426" width="300.41" height="16" rx="2" fill="#58d3c4"/>
+<rect x="494.41" y="426" width="50.51" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="440" font-size="17" fill="#f6f9ff" text-anchor="end">4.280</text>
+<text x="760" y="440" font-size="17" fill="#f6f9ff" text-anchor="end">59.67</text>
+<text x="883" y="440" font-size="17" fill="#f6f9ff" text-anchor="end">95.6</text>
+<text x="1010" y="440" font-size="17" fill="#f6f9ff" text-anchor="end">0.9492</text>
+<rect x="24.00" y="462" width="1000.00" height="38" rx="2" fill="#16283d"/>
+<text x="36" y="487" font-size="16" fill="#edf6ff" text-anchor="start">J / combined</text>
+<rect x="194.00" y="473" width="295.60" height="16" rx="2" fill="#58d3c4"/>
+<rect x="489.60" y="473" width="51.75" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="487" font-size="17" fill="#f6f9ff" text-anchor="end">4.236</text>
+<text x="760" y="487" font-size="17" fill="#f6f9ff" text-anchor="end">59.76</text>
+<text x="883" y="487" font-size="17" fill="#f6f9ff" text-anchor="end">98.2</text>
+<text x="1010" y="487" font-size="17" fill="#f6f9ff" text-anchor="end">0.9475</text>
+<path d="M440 132V505" stroke="#fff" stroke-width="2" stroke-dasharray="4 4"/>
+<text x="440" y="531" font-size="15" fill="#f6f9ff" text-anchor="middle">3 Mbps</text>
+<text x="36" y="568" font-size="16" fill="#aec4df" text-anchor="start">Synthetic MJPEG loop   •   P95 from source timestamp to expected display   •   Quality over P1–P60</text>
+</g></svg>

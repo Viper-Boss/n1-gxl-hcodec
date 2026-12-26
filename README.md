@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[H.264 overshoot, playback latency and CMA](docs/n1-codec/HCODEC-RATE.md)
+
 [Bright top edge and QP 50 guard](docs/n1-codec/HCODEC-EDGE16.md) · ME 320 throughout, with frame-by-frame reconstruction checks.
 
 [Five ordinary P thresholds and the bright top edge](docs/n1-codec/HCODEC-ORDINARY-SWEEP.md) · P1 fixed at 320, continuous P1 through P60 quality and Chrome playback.

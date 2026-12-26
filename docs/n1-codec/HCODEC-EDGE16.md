@@ -1,5 +1,7 @@
 # N1 bright top edge and a P-picture QP 50 guard
 
+[H.264 overshoot, playback latency and CMA](HCODEC-RATE.md)
+
 [中文](HCODEC-EDGE16.zh-CN.md) · [Previous sweep](HCODEC-ORDINARY-SWEEP.md) · [Candidate](hcodec-edge16/qp50.patch) · [Verification](hcodec-edge16/README.md) · [Summary](hcodec-edge16/summary.json)
 
 **Neither candidate run showed a bright edge in 7,549 encoded frames combined.** The two controls had 742 bright frames in 12 episodes across 7,568 frames. With extra surface reads off, Chrome presented 59.68 fps for the candidate and 59.77 for the control. QP 50 is a useful guard for this workload. No production setting changed.

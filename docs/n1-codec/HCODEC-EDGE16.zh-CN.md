@@ -1,5 +1,7 @@
 # N1 顶部白条定位与 P 帧 QP 50 保护
 
+[3 Mbps 超支、播放延迟与 CMA 实测](HCODEC-RATE.zh-CN.md)
+
 [English](HCODEC-EDGE16.md) · [上一轮](HCODEC-ORDINARY-SWEEP.zh-CN.md) · [候选补丁](hcodec-edge16/qp50.patch) · [复核步骤](hcodec-edge16/README.md) · [汇总数据](hcodec-edge16/summary.json)
 
 **两轮候选共 7,549 帧未见顶部白条。** 两轮基线 7,568 帧中出现 742 帧白条，分布在 12 段。关闭额外表面读回后，候选在 Chrome 呈现 59.68 fps，基线 59.77 fps。可将 50 作为这个场景的候选上限。暂未修改日常配置。

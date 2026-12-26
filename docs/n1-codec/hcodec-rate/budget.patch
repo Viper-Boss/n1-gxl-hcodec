@@ -1,0 +1,80 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -2136,6 +2136,9 @@
+ 	return active ? 0x300U : V3_FORCE_SKIP_SAD_2;
+ }
+ 
++static unsigned int lab_hits;
++module_param(lab_hits, uint, 0444);
++
+ static void avc_prot_init(struct encode_wq_s *wq,
+ 	struct encode_request_s *request, u32 quant, bool IDR)
+ {
+@@ -2216,6 +2219,12 @@
+ 		(1 << 2) | /* ie_I16_enable */
+ 		(3 << 0)); /* ie_done_sel  // fastest when waiting */
+ 
++	/* Keep the search threshold and V3 relative zero offset intact. */
++	if (ordinary == 320 && !IDR && quant == 50 && wq->lab_bias &&
++	    request->me_weight == ME_WEIGHT_OFFSET) {
++		request->me_weight = 0x180;
++		WRITE_ONCE(lab_hits, READ_ONCE(lab_hits) + 1);
++	}
+ 	if (request != NULL) {
+ 		WRITE_HREG(HCODEC_IE_WEIGHT,
+ 			(request->i16_weight << 16) |
+--- a/venc-h264/encoder.h
++++ b/venc-h264/encoder.h
+@@ -330,6 +330,8 @@
+ 	u32 hw_status;
+ 	u32 output_size;
+ 	bool stalled_idr;
++	s64 lab_debt;
++	bool lab_bias;
+ 
+ 	u32 sps_size;
+ 	u32 pps_size;
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -226,6 +226,10 @@
+ 	return 0;
+ }
+ 
++static bool lab_budget;
++module_param(lab_budget, bool, 0444);
++MODULE_PARM_DESC(lab_budget, "Lab: bias ordinary inter cost on byte debt at QP 50");
++
+ /*
+  * Frame-level rate control on a log scale (6 QP for roughly 2x bits).
+  * For planar input, reserve four shares for an IDR and one for each
+@@ -241,6 +245,21 @@
+ 
+ 	if (!ctx->rc_enable->val)
+ 		return;
++	if (lab_budget && planar && target) {
++		/* Pay for actual keyframes. Bound memory of overload to one
++		 * second. Enter above four frame budgets and exit at zero.
++		 */
++		s64 limit = ctx->bitrate->val / 8;
++		s64 debt = ctx->wq->lab_debt + (s64)size - (s64)target;
++
++		if (idr)
++			debt += ctx->hdr_len;
++		ctx->wq->lab_debt = clamp_t(s64, debt, 0, limit);
++		if (!ctx->wq->lab_debt)
++			ctx->wq->lab_bias = false;
++		else if (ctx->wq->lab_debt > 4 * (s64)target)
++			ctx->wq->lab_bias = true;
++	}
+ 	if (idr)
+ 		target *= 4;
+ 	if (planar && gop)
+@@ -460,6 +479,8 @@
+ 		if (retried)
+ 			goto retry_frame;
+ 		ctx->qp2 = 2 * (ctx->fmt->planes == 3 ? ctx->qp_p->val : ctx->qp_i->val);
++		ctx->wq->lab_debt = 0;
++		ctx->wq->lab_bias = false;
+ 		ctx->idr_qp2 = 2 * ctx->qp_i->val;
+ 		ctx->p_target_bytes = 0;
+ 		ctx->p_encoded_bytes = 0;
