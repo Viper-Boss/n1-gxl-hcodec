@@ -476,6 +476,12 @@ def main() -> int:
         )
         result = run_cmd([*(["qemu-aarch64"] if args.arm64 else []), str(harness_bin)], cwd=tmp_path)
         summary = json.loads(result.stdout.strip())
+        # Compare with the LF blob actually used by Kbuild even on Windows.
+        blob = run_cmd(["git", "hash-object", "--no-filters", str(codec_path)], cwd=tmp_path).stdout.strip()
+        index = re.search(r"^index [0-9a-f]+\.\.([0-9a-f]+) ", cand_patch.read_text(), re.M)
+        if not index or not blob.startswith(index[1]):
+            raise AssertionError("Patch index does not identify the applied LF source")
+        summary["codec_blob"] = blob
         run_cmd(["git", "apply", "-R", str(cand_patch)], cwd=tmp_path)
         if codec_path.read_bytes() != base_codec.encode("utf-8"):
             raise AssertionError("Reverse patch did not restore original source")

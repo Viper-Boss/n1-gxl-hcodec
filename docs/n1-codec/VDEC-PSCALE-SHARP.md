@@ -2,7 +2,7 @@
 
 [中文](VDEC-PSCALE-SHARP.zh-CN.md) · [Original review, PR #1](https://github.com/Viper-Boss/n1-gxl-hcodec/pull/1) · [Kernel patch](vdec-pscale-sharp-luma.patch) · [Historical replay](vdec-pscale-tests/reference.json) · [30-minute run](ADAPTIVE-60.md)
 
-**Off by default. No hardware run.** This builds on LYJ-R's review at `fb36d8b` against `ea3fae1`. The follow-up adds parameter validation, comparison with the original register writes, a disposable build check and a replay of historical measurements. The N1 was unreachable. OneKVM, the console service, installed drivers, firmware, DTB and boot settings remain unchanged. No speed or quality gain has been measured with this override.
+**Off by default.** See the [device record](VDEC-PSCALE-ABA.md) for the target build and current validation status. Historical results below use the original filter. Based on LYJ-R’s review at `fb36d8b` against `ea3fae1`.
 
 ## Why investigate the decoder
 

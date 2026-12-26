@@ -2,7 +2,7 @@
 
 [English](VDEC-PSCALE-SHARP.md) · [原始审阅 PR #1](https://github.com/Viper-Boss/n1-gxl-hcodec/pull/1) · [驱动补丁](vdec-pscale-sharp-luma.patch) · [历史数据复算](vdec-pscale-tests/reference.json) · [30 分钟实拍](ADAPTIVE-60.zh-CN.md)
 
-**候选默认关闭，尚未上机。** 原始审阅来自 LYJ-R 的 `fb36d8b`，基于 `ea3fae1`。本次增加参数预检、原始写入对照、交叉编译检查和历史数据复算。没有更改 OneKVM、3390 服务、已部署模块、固件、DTB 或启动设置。实机不可达，未开始合成图对照。下文没有新驱动的实测收益。
+**默认关闭。** [实机记录](VDEC-PSCALE-ABA.zh-CN.md) 更新了目标内核编译和验证状态。下方的历史统计来自原驱动。审阅来自 LYJ-R 的 `fb36d8b`，基于 `ea3fae1`。
 
 ## 为什么先改解码端
 

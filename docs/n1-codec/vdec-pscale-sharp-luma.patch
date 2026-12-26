@@ -1,5 +1,5 @@
 diff --git a/drivers/staging/media/meson/vdec/codec_mjpeg.c b/drivers/staging/media/meson/vdec/codec_mjpeg.c
-index 3f9cffd..ebce614 100644
+index 3f9cffd..d437113 100644
 --- a/drivers/staging/media/meson/vdec/codec_mjpeg.c
 +++ b/drivers/staging/media/meson/vdec/codec_mjpeg.c
 @@ -22,6 +22,47 @@ bool amvdec_mjpeg_test_422;

@@ -2,3 +2,4 @@ vdec-pscale-sharp-luma.patch text eol=lf whitespace=-blank-at-eol,-space-before-
 vdec-pscale-tests/*.py text eol=lf
 vdec-pscale-tests/*.sh text eol=lf
 vdec-pscale-tests/*.json text eol=lf
+vdec-pscale-aba/* text eol=lf

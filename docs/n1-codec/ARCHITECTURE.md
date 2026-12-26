@@ -4,7 +4,7 @@
 
 **[Direct camera switch and UI preview](UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The `ea3fae1` bundle passed idle checks on one N1. Live streaming on that build remains unverified.
 
-[Hybrid sharpness experiment and encoder wait analysis](VDEC-PSCALE-SHARP.md) · PSCALE override off by default, offline checks only.
+[Hybrid sharpness experiment and encoder wait analysis](VDEC-PSCALE-SHARP.md) · [PSCALE device record](VDEC-PSCALE-ABA.md) · Off by default.
 
 [HCODEC workspace candidate and offline tests (20 → 17 MiB, off by default)](HCODEC-WORKSPACE.md)
 
