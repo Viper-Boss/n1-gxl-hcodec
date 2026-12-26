@@ -1,0 +1,63 @@
+--- a/trial.py
++++ b/trial.py
+@@ -127,6 +127,8 @@
+     expected={i for i,f in enumerate(frames) if not f[1]}
+     require(set(marks)==expected and set(timings)=={(i,k) for i in expected for k in (0,1)},"missing P trace")
+     flow=[hc.timeline(stamps,i,marks[i],soak.MARKS[i]) for i in sorted(expected)]
++    # This pass executes only after tracing and streaming are off.
++    adjacent=[[x[0],stamps.get(("prev",marks[x[0]][3]+x[5]),0) if x[5] is not None else 0] for x in flow]
+     occupancy=[]
+     segments=[]
+     for i in sorted(expected):
+@@ -150,6 +152,7 @@
+         segments.append([i,*pieces,r.get("tasklet"),*pair("monitor"),*pair("worker"),r.get("done"),
+                          a-m[2],b-a,m[3]-b,m[4]-m[3],len(off),off_ns])
+     for j in range(0,len(flow),100):
++        emit(kind="adjacent",batch=adjacent[j:j+100])
+         emit(kind="segments",batch=segments[j:j+100])
+         emit(kind="occupancy",batch=occupancy[j:j+100])
+         emit(kind="flow",batch=flow[j:j+100])
+--- a/hc_trace.py
++++ b/hc_trace.py
+@@ -80,7 +80,30 @@
+     return values[bisect_left(values, a):bisect_left(values, b)]
+ 
+ 
++# Run only in the stopped trace reader. Never persist comm, pid or cgroup.
++def previous(line, cache):
++    hit=re.search(r'prev_comm=(.*?) prev_pid=(\d+) prev_prio=',line)
++    if not hit:return 0
++    comm=hit[1]
++    if comm.startswith(('swapper','kworker','ksoftirqd','encode_monitor','irq/','migration/')):return 1
++    if comm.startswith(('mjpeg-cpu-','gxl-vdec','v4l2-h264','n1-codec-eng','tokio-runtime')):return 2
++    if comm.startswith('python'):return 3
++    if comm.startswith('sshd'):return 4
++    if comm.startswith(('containerd','dockerd','docker-proxy','runc')):return 5
++    if comm.startswith(('journald','systemd','rsyslog','dbus-','udevd','cron')):return 6
++    if comm.startswith(('netdata','telegraf','node_exporter','collectd','top','htop','iostat','vmstat')):return 7
++    if comm.startswith(('NetworkManager','tailscale','dhclient','dnsmasq','wpa_supplicant')):return 8
++    key=int(hit[2])
++    if key not in cache:
++        try:
++            groups=Path(f'/proc/{key}/cgroup').read_text()
++            cache[key]=9 if ('docker' in groups or 'containerd' in groups) else (
++              10 if 'system.slice' in groups else 11)
++        except (OSError,UnicodeError):cache[key]=12
++    return cache[key]
++
+ def parse(lines):
++    cache={}
+     stamps = defaultdict(list)
+     qp = {}
+     raw=0
+@@ -123,7 +146,9 @@
+             stamps["where",pid,label,ns]=(cpu,prio)
+             if pid==TARGET:
+                 stamps[label].append(ns)
+-                if switch:stamps["cpu"].append(cpu)
++                if switch:
++                    stamps["cpu"].append(cpu)
++                    stamps["prev",ns]=previous(line,cache)
+             continue
+         if label in ("core","cmd","irq","tasklet","done"):
+             stamps["thread",label,ns]=(int(tid),cpu)

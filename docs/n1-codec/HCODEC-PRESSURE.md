@@ -1,5 +1,7 @@
 # N1 GXL · runnable time and WebRTC refresh pressure
 
+[Software decode scheduling, task contention and encoder latency](HCODEC-YIELD.md)
+
 [中文](HCODEC-PRESSURE.zh-CN.md) · [Kernel timing](hcodec-pressure/kernel.patch) · [Engine guard](hcodec-pressure/engine.patch) · [Viewer and harness](hcodec-pressure/lab.patch) · [Verification](hcodec-pressure/README.md) · [Full summary](hcodec-pressure/summary.json)
 
 **The rate guard met the average bandwidth target. The all-P deadline, steady 60 fps and live text target remain open.** Prefer R for further testing. All 40 P1 calls met the deadline but 28 ordinary calls missed, averaging 2.792 Mbps and 59.79 presented fps for this arm. J missed 32 of 3,769 P calls with a 19.762 ms peak and 59.60 presented fps. Experimental only. No deployment.

@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[Software decode scheduling, task contention and encoder latency](docs/n1-codec/HCODEC-YIELD.md)
+
 [CPU contention, IRQ time and adaptive refresh under pressure](docs/n1-codec/HCODEC-PRESSURE.md)
 
 [All-P traces, completion wakeups, epoll and scheduler slices](docs/n1-codec/HCODEC-NOTIFY.md)

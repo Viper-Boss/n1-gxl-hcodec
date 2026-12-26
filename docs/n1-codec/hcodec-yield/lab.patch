@@ -1,0 +1,167 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={980+i:i for i in (0,1,3,5,7)}
++ARMS={990+i:i for i in range(4)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -45,7 +45,7 @@
+ INTERVALS = (4,4)
+ SECONDS = 55
+ # Only core entry, return, command and IRQ. Leave global tracing untouched.
+-assert [p[1] for p in hc.PROBES] == ["core","done","cmd","irq","edge","tail","tasklet","ready","busy","load"]
++assert [p[1] for p in hc.PROBES] == ["core","done","cmd","irq","edge","tail","tasklet","ready","busy","load","roles"]
+ 
+ 
+ def idle_camera():
+@@ -68,7 +68,7 @@
+     source = CURRENT / "hardware.py"
+     verify(source, "121364a02da4887fa1508a5b217017af903417c04f79af5925def7cc3ef89437")
+     verify(MOD, "8ebfdfb2999dac78663e61924a8df92177615c897a6d86107910e8c5c7e1009c")
+-    verify(ENGINE, "55c9b791e6322e3cc3a8bc9aef672aea5cb9a56e31c6f939c091c665672052e4")
++    verify(ENGINE, "3e7cda27c7093de4748e240f1a9487ad3c5d838c04e7b27d85b23024598f7c34")
+     verify(ROOT/"scene.bin","42e492391a598e6be069c64f0cc13ef2202dcf238866f896bd18bbcd9274811a")
+     verify(ROOT/"replay.py","b8dc8e1b57929bfc7a0df4acd7353af3f9de69beadfbdf25c6cc90273591fc42")
+     spec = importlib.util.spec_from_file_location("hardware", source)
+@@ -78,7 +78,7 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "be555583434050268788ad835d88aedd2e7eeeb0de138326b3075cad1381c5c0")
++    verify(ENCODER, "13e4845708cb5b3ed5c91ebe6417aa4847a702c68cfb46e84a8870b7a0b2c195")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")
+@@ -128,6 +128,7 @@
+     require(set(marks)==expected and set(timings)=={(i,k) for i in expected for k in (0,1)},"missing P trace")
+     flow=[hc.timeline(stamps,i,marks[i],soak.MARKS[i]) for i in sorted(expected)]
+     occupancy=[]
++    segments=[]
+     for i in sorted(expected):
+         busy,load=stamps["busy",i],stamps["load",i]
+         if len(busy)==len(load)==1:
+@@ -135,7 +136,21 @@
+             if event[1]&255==1:require(event[2]==sum(event[3:]),"CPU interval")
+             occupancy.append(event)
+         else:occupancy.append([i,4,0]+[0]*8)
++        roles=stamps["roles",i]
++        pieces=roles[0] if len(roles)==1 else [None]*5
++        q=frames[i][3]
++        k,m=marks[i],soak.MARKS[i]
++        r=hc.chain(stamps,q,k[0],m[1],k[2])
++        def pair(key):
++            return list(r.get(key,[])[:2]) or [None,None]
++        a,b,_,_=timings[i,1]
++        off=hc.interval(stamps['out'],m[2],m[3])
++        on=hc.interval(stamps['sched_switch'],m[2],m[3])
++        off_ns=sum(v-u for u,v in zip(off,on)) if len(off)==len(on) and all(u<=v for u,v in zip(off,on)) else None
++        segments.append([i,*pieces,r.get("tasklet"),*pair("monitor"),*pair("worker"),r.get("done"),
++                         a-m[2],b-a,m[3]-b,m[4]-m[3],len(off),off_ns])
+     for j in range(0,len(flow),100):
++        emit(kind="segments",batch=segments[j:j+100])
+         emit(kind="occupancy",batch=occupancy[j:j+100])
+         emit(kind="flow",batch=flow[j:j+100])
+     for i in sorted(expected):
+@@ -289,9 +304,10 @@
+             pin=0
+             soak.HANDOFF=True
+             soak.NOTIFY=4
+-            soak.TREAT=variant
++            soak.TREAT=5
++            soak.CPU_TRIAL=variant
+             soak.PACE=False
+-            soak.BUFFER=12 if variant&2 else 0
++            soak.BUFFER=0
+             soak.MODE=2
+             extend=320
+             fix=1
+@@ -305,7 +321,7 @@
+             b.command("udevadm","settle","--timeout=2")
+             require(PARAM.read_text().strip()==str(mode) and b.name(0)=="meson-video-decoder"
+                     and "MJPG" in b.command("v4l2-ctl","-d",b.D,"--list-formats-out"), "VDEC")
+-            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"pressure_trace=1","notify_sync=0","compact_v4l2_cma=1","measure_all_p=1","measure_return=1",f"capture_vmalloc={vm}")
++            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),f"bench_tgid={os.getpid()}","pressure_trace=1","notify_sync=0","compact_v4l2_cma=1","measure_all_p=1","measure_return=1",f"capture_vmalloc={vm}")
+             b.command("udevadm","settle","--timeout=2")
+             require(b.name(3)=="meson-venc-h264" and "YM12" in b.command(
+                 "v4l2-ctl","-d",b.E,"--list-formats-out"), "HCODEC")
+--- a/hc_trace.py
++++ b/hc_trace.py
+@@ -22,7 +22,7 @@
+                "".join(f" r{j}=$arg{j}:u64" for j in range(1,7))))
+ PROBES.append(("p","tasklet","amvenc_avc:encode_isr_tasklet",""))
+ PROBES.append(("p","ready","amvenc_avc:gxl_poll_point"," seq=$arg1:u32 at=$arg2:u64"))
+-for name in ("busy","load"):
++for name in ("busy","load","roles"):
+     PROBES.append(("p",name,"amvenc_avc:gxl_"+name+"_point",
+                    "".join(f" r{j}=$arg{j}:u64" for j in range(1,7))))
+ TARGET=None
+@@ -130,10 +130,10 @@
+             if label=="tasklet":
+                 stamps[label].append(ns)
+                 continue
+-        if label in ("edge","tail","busy","load"):
++        if label in ("edge","tail","busy","load","roles"):
+             data=[int(v,0) for v in re.findall(r"r[1-6]=(0x[0-9a-f]+|[0-9]+)",line)]
+             if len(data)!=6:raise ValueError("invalid return marker")
+-            if label in ("busy","load"):
++            if label in ("busy","load","roles"):
+                 stamps[label,data[0]].append(data[1:])
+                 continue
+             stamps[label].append(data)
+--- a/soak.py
++++ b/soak.py
+@@ -113,6 +113,7 @@
+ NET={}
+ 
+ PIN=BOOST=False
++CPU_TRIAL=0
+ TREAT=0
+ NOTIFY=0
+ MODE=0
+@@ -189,7 +190,15 @@
+     last_key=0
+     gop=-1
+     for line in engine.stderr:
+-        if line.startswith(b'POOL '):
++        if line.startswith(b'CPU_PLAN '):
++            _,idx,flags,prior,rc,after=line.split()
++            if (int(flags),int(prior),int(rc),int(after))!=(CPU_TRIAL,0,0,3 if CPU_TRIAL&2 else 0):
++                raise RuntimeError("software priority")
++            emit("cpuplan",worker=int(idx),mask=CPU_TRIAL,nice=int(after))
++        elif line.startswith(b'CPU_STATS '):
++            _,idx,jobs,hits,slept,maximum=line.split()
++            emit("cpustats",worker=int(idx),jobs=int(jobs),hits=int(hits),slept=int(slept),maximum=int(maximum))
++        elif line.startswith(b'POOL '):
+             emit('pool',sizes=list(map(int,line.split()[1:])))
+         elif line.startswith(b'ENC '):
+             hc.append(int(line.split()[-1]))
+@@ -303,7 +312,7 @@
+         # Verified synthetic input only. Exclusive, bounded output in lab tmpfs.
+         tap=stack.enter_context((BASE/f"synthetic-{ORDINARY}.bin").open("xb"))
+         engine=subprocess.Popen(args,stdin=cam.stdout,stdout=tap,pass_fds=(dec,enc,heap),
+-            env={'N1_REFRESH_BUDGET':str((TREAT>>2)&1),'N1_REFRESH_BURST':str(TREAT&1),'N1_NOTIFY_EPOLL':str((NOTIFY>>1)&1),'N1_IDR_SPREAD':str(int(PACE)),'N1_LAB_COMPACT':'1','N1_SYNTHETIC_TAP':'42e49239','N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
++            env={'N1_CPU_TRIAL':str(CPU_TRIAL),'N1_REFRESH_BUDGET':str((TREAT>>2)&1),'N1_REFRESH_BURST':str(TREAT&1),'N1_NOTIFY_EPOLL':str((NOTIFY>>1)&1),'N1_IDR_SPREAD':str(int(PACE)),'N1_LAB_COMPACT':'1','N1_SYNTHETIC_TAP':'42e49239','N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
+         children.append(engine)
+         # Popen has completed exec and pass_fds has transferred all three.
+         if HANDOFF:handles.close()
+--- a/test_trial.py
++++ b/test_trial.py
+@@ -94,11 +94,11 @@
+                     param.exists.return_value=False
+                     if fail:
+                         with self.assertRaisesRegex(RuntimeError,"shutdown"):
+-                            trial.run(b,["A","B"],980987)
+-                    else:trial.run(b,["A","B"],980987)
++                            trial.run(b,["A","B"],990993)
++                    else:trial.run(b,["A","B"],990993)
+                     flags=[a[2:11] for a in calls if a[:2]==("insmod",trial.ENCODER)]
+                     self.assertEqual(flags,[("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=1","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]+([] if fail=="A" else [("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=1","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]))
+-                    caps=[a[-16:-6] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
++                    caps=[a[-17:-7] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
+                     self.assertEqual(caps,[("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]+([] if fail=="A" else [("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]))
+                     self.assertEqual(rate,30)
+                     self.assertEqual(b.preflight.call_count,2)

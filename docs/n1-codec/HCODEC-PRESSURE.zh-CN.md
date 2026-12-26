@@ -1,5 +1,7 @@
 # N1 GXL 实测 · 编码线程等谁，刷新压力怎样影响播放
 
+[软解让行、后台任务竞争和编码尾部实测](HCODEC-YIELD.zh-CN.md)
+
 [English](HCODEC-PRESSURE.md) · [内核计时](hcodec-pressure/kernel.patch) · [引擎保护](hcodec-pressure/engine.patch) · [播放与实验](hcodec-pressure/lab.patch) · [复核步骤](hcodec-pressure/README.md) · [完整统计](hcodec-pressure/summary.json)
 
 **压力码率达标，所有 P 帧按时、稳定 60 fps 和在线文字 85% 仍未达标。** 推荐继续验证单开保护 R。它在 40 张 P1 中没有超时，但普通 P 仍有 28 张超时，整档平均 2.792 Mbps、呈现 59.79 fps。联测 J 的 3,769 张 P 中有 32 张超过 16.67 ms，峰值 19.762 ms，呈现 59.60 fps。仅发布候选，未上线。

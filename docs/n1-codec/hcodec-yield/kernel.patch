@@ -1,0 +1,69 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -1300,7 +1300,24 @@
+ module_param(pressure_trace, bool, 0444);
+ MODULE_PARM_DESC(pressure_trace, "Measure encoder runnable intervals in an isolated session");
+ 
+-enum busy_class { HARD, NET, SOFT, WORK, KTHREAD, OWN, USER_TASK, IDLE_TASK, NCLASS };
++static int bench_tgid;
++module_param(bench_tgid, int, 0400);
++MODULE_PARM_DESC(bench_tgid, "Test controller group for aggregate wait attribution");
++enum busy_class { HARD, NET, SOFT, WORK, KTHREAD, OWN, USER_TASK, IDLE_TASK,
++                  JPEG_CPU, VDEC_TASK, CONTROLLER, PYTHON_TASK, SSH_TASK, NCLASS };
++
++/* Best effort on a concurrent rename. Never retain a command or a task ID
++ * in the per-CPU ring, and never acquire task_lock from a scheduling hook.
++ */
++static bool busy_prefix(struct task_struct *t, const char *prefix)
++{
++	unsigned int i;
++
++	for (i = 0; prefix[i]; i++)
++		if (i >= sizeof(t->comm) || READ_ONCE(t->comm[i]) != prefix[i])
++			return false;
++	return true;
++}
+ struct busy_step {
+ 	u64 end;
+ 	u8 kind;
+@@ -1329,7 +1346,20 @@
+ 		return WORK;
+ 	if (t->flags & PF_KTHREAD)
+ 		return KTHREAD;
+-	return t->tgid == READ_ONCE(busy_group) ? OWN : USER_TASK;
++	if (t->tgid == READ_ONCE(busy_group)) {
++		if (busy_prefix(t, "mjpeg-cpu-"))
++			return JPEG_CPU;
++		if (busy_prefix(t, "gxl-vdec"))
++			return VDEC_TASK;
++		return OWN;
++	}
++	if (t->tgid == bench_tgid)
++		return CONTROLLER;
++	if (busy_prefix(t, "python"))
++		return PYTHON_TASK;
++	if (busy_prefix(t, "sshd"))
++		return SSH_TASK;
++	return USER_TASK;
+ }
+ 
+ /* Each entry describes the interval that just ended. IRQ context has
+@@ -1499,6 +1529,7 @@
+ 	}
+ BUSY_MARKER(gxl_busy_point)
+ BUSY_MARKER(gxl_load_point)
++BUSY_MARKER(gxl_roles_point)
+ #undef BUSY_MARKER
+ #undef BUSY_ARGS
+ 
+@@ -1517,7 +1548,9 @@
+ 
+ 	WRITE_ONCE(busy_pid, 0);
+ 	gxl_busy_point(seq, busy_result.state, busy_result.elapsed, s[HARD], s[NET], s[SOFT]);
+-	gxl_load_point(seq, s[WORK], s[KTHREAD], s[OWN], s[USER_TASK], s[IDLE_TASK]);
++	gxl_load_point(seq, s[WORK], s[KTHREAD], s[OWN] + s[JPEG_CPU] + s[VDEC_TASK],
++		       s[USER_TASK] + s[CONTROLLER] + s[PYTHON_TASK] + s[SSH_TASK], s[IDLE_TASK]);
++	gxl_roles_point(seq, s[JPEG_CPU], s[VDEC_TASK], s[CONTROLLER], s[PYTHON_TASK], s[SSH_TASK]);
+ }
+ 
+ void gxl_poll_point(u32 seq, u64 ready);

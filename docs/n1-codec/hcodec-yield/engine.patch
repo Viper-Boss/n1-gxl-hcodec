@@ -1,0 +1,100 @@
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -186,6 +186,23 @@
+     thread: Option<JoinHandle<()>>,
+ }
+ 
++// Single-encoder replay harness only. Never delay while holding a surface.
++static LAB_CALL_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++
++fn near_return(start: u64, now: u64) -> bool {
++    start != 0 && (12_500_000..16_670_000).contains(&now.saturating_sub(start))
++}
++
++#[test]
++fn phase_bounds() {
++    assert!(!near_return(0, 14_000_000));
++    assert!(!near_return(20, 10));
++    assert!(!near_return(100, 12_500_099));
++    assert!(near_return(100, 12_500_100));
++    assert!(near_return(100, 16_670_099));
++    assert!(!near_return(100, 16_670_100));
++}
++
+ impl Worker {
+     fn start(
+         mut decoder: Decoder,
+@@ -210,6 +227,24 @@
+                 format!("mjpeg-cpu-{id}")
+             })
+             .spawn(move || {
++                let lab = !hardware && std::env::var("N1_SYNTHETIC_TAP").as_deref() == Ok("42e49239");
++                let flags = if lab {
++                    std::env::var("N1_CPU_TRIAL").ok().and_then(|v| v.parse::<u8>().ok())
++                        .filter(|v| *v < 4).unwrap_or(0)
++                } else { 0 };
++                let mut jobs_seen = 0u64;
++                let mut hits = 0u64;
++                let mut slept = 0u64;
++                let mut max_pause = 0u64;
++                if lab {
++                    // Linux pid=0 selects only this calling software thread.
++                    let prior = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
++                    let rc = if flags & 2 != 0 {
++                        unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 3) }
++                    } else { 0 };
++                    let after = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
++                    eprintln!("CPU_PLAN {id} {flags} {prior} {rc} {after}");
++                }
+                 let mut rejected = 0;
+                 while let Ok(frame) = pending.recv() {
+                     if let Some(window) = &window {
+@@ -217,6 +252,22 @@
+                     }
+                     let wall = Instant::now();
+                     let cpu = if hardware { 0 } else { thread_cpu_us() };
++                    if lab {
++                        jobs_seen += 1;
++                        let start = LAB_CALL_NS.load(Ordering::Acquire);
++                        let now = crate::vdec_segments::monotonic_ns().unwrap_or_default();
++                        if near_return(start, now) {
++                            hits += 1;
++                            if flags & 1 != 0 {
++                                // A single bounded request. The scheduler can resume us later.
++                                let before = Instant::now();
++                                std::thread::sleep(std::time::Duration::from_micros(180));
++                                let elapsed = before.elapsed().as_nanos() as u64;
++                                slept += elapsed;
++                                max_pause = max_pause.max(elapsed);
++                            }
++                        }
++                    }
+                     let mut result = decoder.decode(frame);
+                     if hardware && matches!(result, Ok(None)) {
+                         rejected += 1;
+@@ -259,6 +310,9 @@
+                     if failed {
+                         break;
+                     }
++                }
++                if lab {
++                    eprintln!("CPU_STATS {id} {jobs_seen} {hits} {slept} {max_pause}");
+                 }
+             })
+             .map_err(|cause| error(cause.to_string()))?;
+@@ -331,6 +385,7 @@
+                     timing.marks[8] = begin_ns;
+                     let refresh = !want_key && metrics.refresh.as_ref()
+                         .is_some_and(|g| g.take(&mut gate, started));
++                    if synthetic { LAB_CALL_NS.store(begin_ns, Ordering::Release); }
+                     let mut result = encoder.refresh_planes(
+                         frame.planes(),
+                         frame.bytes,
+@@ -340,6 +395,7 @@
+                         &mut timing,
+                         &mut risk, adaptive.filter(|_| refresh).map(|on| (on, frame.jpeg_bytes)),
+                     );
++                    if synthetic { LAB_CALL_NS.store(0, Ordering::Release); }
+                     if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
+                         result = Err(error("HCODEC ignored requested keyframe"));
+                     }
