@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="560" viewBox="0 0 1120 560">
+<title>HCODEC / ME 320 / ordinary P / 1080p60</title>
+<rect width="1120" height="560" rx="20" fill="#0e1c2c"/>
+<g font-family="Segoe UI, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<text x="34" y="48" font-size="27" fill="#eef5ff" font-weight="700">N1   /   ME 320     ·     普通 P 帧   Ordinary P pictures</text>
+<text x="34" y="83" font-size="17" fill="#adc1d7" font-weight="400">1920 × 1080   /   MJPEG 60 fps   /   vmalloc CAPTURE   /   RTP Q8   /   1,324 P per arm</text>
+<text x="34" y="129" font-size="16" fill="#adc1d7" font-weight="400">配置  Scope</text>
+<text x="220" y="129" font-size="16" fill="#adc1d7" font-weight="400">均值  Mean   /   ms</text>
+<text x="703" y="129" font-size="16" fill="#adc1d7" font-weight="400">达标  On time</text>
+<text x="865" y="129" font-size="16" fill="#adc1d7" font-weight="400">Chrome</text>
+<text x="990" y="129" font-size="16" fill="#adc1d7" font-weight="400">接收 Mbps</text>
+<text x="34" y="182" font-size="17" fill="#adc1d7" font-weight="400">1A</text>
+<text x="80" y="182" font-size="18" fill="#eef5ff" font-weight="600">P1 only</text>
+<rect x="220" y="157" width="374.52" height="17" rx="4" fill="#65e2c0"/>
+<text x="603.52352" y="171" font-size="15" fill="#65e2c0" font-weight="600">26.75</text>
+<rect x="220" y="182" width="381.72" height="17" rx="4" fill="#ffc18c"/>
+<text x="610.71952" y="196" font-size="15" fill="#ffc18c" font-weight="600">27.27</text>
+<text x="707" y="182" font-size="17" fill="#eef5ff" font-weight="400">0.00%</text>
+<text x="860" y="182" font-size="17" fill="#eef5ff" font-weight="400">37.04 fps</text>
+<text x="1003" y="182" font-size="17" fill="#eef5ff" font-weight="400">2.43</text>
+<text x="34" y="260" font-size="17" fill="#adc1d7" font-weight="400">1B</text>
+<text x="80" y="260" font-size="18" fill="#eef5ff" font-weight="600">All P  全 P</text>
+<rect x="220" y="235" width="219.43" height="17" rx="4" fill="#65e2c0"/>
+<text x="448.43306" y="249" font-size="15" fill="#65e2c0" font-weight="600">15.67</text>
+<rect x="220" y="260" width="227.16" height="17" rx="4" fill="#ffc18c"/>
+<text x="456.16232" y="274" font-size="15" fill="#ffc18c" font-weight="600">16.23</text>
+<text x="707" y="260" font-size="17" fill="#eef5ff" font-weight="400">95.17%</text>
+<text x="860" y="260" font-size="17" fill="#eef5ff" font-weight="400">59.68 fps</text>
+<text x="1003" y="260" font-size="17" fill="#eef5ff" font-weight="400">4.48</text>
+<text x="34" y="338" font-size="17" fill="#adc1d7" font-weight="400">2A</text>
+<text x="80" y="338" font-size="18" fill="#eef5ff" font-weight="600">All P  全 P</text>
+<rect x="220" y="313" width="219.05" height="17" rx="4" fill="#65e2c0"/>
+<text x="448.0503" y="327" font-size="15" fill="#65e2c0" font-weight="600">15.65</text>
+<rect x="220" y="338" width="226.88" height="17" rx="4" fill="#ffc18c"/>
+<text x="455.87504" y="352" font-size="15" fill="#ffc18c" font-weight="600">16.21</text>
+<text x="707" y="338" font-size="17" fill="#eef5ff" font-weight="400">94.71%</text>
+<text x="860" y="338" font-size="17" fill="#eef5ff" font-weight="400">59.75 fps</text>
+<text x="1003" y="338" font-size="17" fill="#eef5ff" font-weight="400">4.42</text>
+<text x="34" y="416" font-size="17" fill="#adc1d7" font-weight="400">2B</text>
+<text x="80" y="416" font-size="18" fill="#eef5ff" font-weight="600">P1 only</text>
+<rect x="220" y="391" width="371.77" height="17" rx="4" fill="#65e2c0"/>
+<text x="600.7729400000001" y="405" font-size="15" fill="#65e2c0" font-weight="600">26.56</text>
+<rect x="220" y="416" width="378.96" height="17" rx="4" fill="#ffc18c"/>
+<text x="607.9640400000001" y="430" font-size="15" fill="#ffc18c" font-weight="600">27.07</text>
+<text x="707" y="416" font-size="17" fill="#eef5ff" font-weight="400">0.00%</text>
+<text x="860" y="416" font-size="17" fill="#eef5ff" font-weight="400">37.37 fps</text>
+<text x="1003" y="416" font-size="17" fill="#eef5ff" font-weight="400">2.43</text>
+<path d="M453.33 139 V449" stroke="#f0f3f6" stroke-dasharray="4 4"/>
+<text x="415" y="473" font-size="15" fill="#adc1d7" font-weight="400">16.67 ms</text>
+<text x="34" y="523" font-size="17" fill="#65e2c0" font-weight="600">●   硬件段  HW</text>
+<text x="247" y="523" font-size="17" fill="#ffc18c" font-weight="600">●   整帧  Full call</text>
+<text x="516" y="523" font-size="16" fill="#adc1d7" font-weight="400">达标按整帧计算    /    On time = full call ≤ 1/60 s</text>
+</g></svg>

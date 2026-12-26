@@ -1,5 +1,7 @@
 # N1 · HCODEC dequeue, kernel scheduling and RTP writes under load
 
+[ME 320 on ordinary P pictures](HCODEC-ALLP320.md) · Timing, text sharpness and Chrome presentation on identical replay input.
+
 [中文](HCODEC-TAIL320.zh-CN.md) · [Earlier threshold and scheduling study](HCODEC-ME-SCHED.md) · [Patches and checks](hcodec-tail320/README.md) · [Summary](hcodec-tail320/summary.json)
 
 **The 16.67 ms deadline was not sustained.** Combining all three changes hit 15/16, mean P1 15.94, peak 17.46. Chrome presented 37.33 fps. Other P pictures spent about 26.6 ms in hardware, the main limit on 60 fps here. Larger RTP payloads reduced average write cost but queue spikes remained.

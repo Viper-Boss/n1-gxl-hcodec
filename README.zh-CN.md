@@ -1,5 +1,7 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
+[ME 320 扩展到普通 P 帧实测](docs/n1-codec/HCODEC-ALLP320.zh-CN.md) · 相同复杂输入下比较编码耗时、文字锐度和 Chrome 呈现。
+
 [ME 320 复杂画面实测](docs/n1-codec/HCODEC-TAIL320.zh-CN.md) · 分解 DQBUF、工作线程等待和 RTP 写包，比较 P1 与普通 P 帧。
 
 [P1 高阈值与线程调度实测](docs/n1-codec/HCODEC-ME-SCHED.zh-CN.md) · 固定 vmalloc 和 8 帧队列，比较 ME 160–320、绑核与普通优先级。

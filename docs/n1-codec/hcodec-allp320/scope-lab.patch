@@ -1,0 +1,174 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={700+j:j for j in (0,1,2,4,7)}
++ARMS={800:0,801:1}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -33,11 +33,14 @@
+         expected=str(mask) if name=="p1_step2_sad" else "N"
+         require(CAP.with_name(name).read_text().strip()==expected,"knob mismatch")
+ 
+-def setup_count(frames):
++def setup_count(frames,extend):
+     expected=sum(a[1] and not b[1] for a,b in zip(frames,frames[1:]))
+     count=int(CAP.with_name("p1_writes").read_text())
+     require(count==expected and count>=16,"unexpected P1 setup count")
+-    emit(kind="setup",count=count)
++    ordinary=sum(not a[1] and not b[1] for a,b in zip(frames,frames[1:]))
++    writes=int(CAP.with_name("ordinary_me320_writes").read_text())
++    require(ordinary>0 and writes==ordinary*extend,"ordinary setup mismatch")
++    emit(kind="setup",count=count,ordinary=ordinary,writes=writes)
+ 
+ INTERVALS = (4,4)
+ SECONDS = 55
+@@ -75,12 +78,12 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "ccdbdf3ba5fa89efb26219af185f51f2bd5565f58c93582f30961737b95c8355")
++    verify(ENCODER, "ff2712d6e2efbb0cf2745f6a5fe00f0534fad9f0bc5ae079611b6d323bb4505c")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")
+     require("forced_idr_cap:" in mod.command("modinfo","-F","parm",ENCODER), "no transition flag")
+-    for knob in (*KNOBS,"p1_writes"):
++    for knob in (*KNOBS,"p1_writes","extend_me320","ordinary_me320_writes"):
+         require(knob+":" in mod.command("modinfo","-F","parm",ENCODER),"missing P1 option")
+     return mod
+ 
+@@ -207,7 +210,7 @@
+     codes=divmod(choice,1000)
+     if tickets:
+         require(all(code in ARMS for code in codes),"unknown experiment")
+-        require(700 in codes and codes[0]!=codes[1],"no control")
++        require(800 in codes and codes[0]!=codes[1],"no control")
+     retry=True
+     before = health()
+     stock = b.preflight()
+@@ -253,7 +256,8 @@
+             require(health()==before, "service changed")
+             guard()
+             mask,pin,boost=320,0,0
+-            soak.MODE=ARMS[codes[i]]
++            soak.MODE=0
++            extend=ARMS[codes[i]]
+             vm,depth,pause=1,8,0
+             floor,transition=40,0
+             policy=2
+@@ -263,12 +267,13 @@
+             b.command("udevadm","settle","--timeout=2")
+             require(PARAM.read_text().strip()==str(mode) and b.name(0)=="meson-video-decoder"
+                     and "MJPG" in b.command("v4l2-ctl","-d",b.D,"--list-formats-out"), "VDEC")
+-            b.command("insmod",ENCODER,f"tail_highpri={(soak.MODE>>1)&1}",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
++            b.command("insmod",ENCODER,f"extend_me320={extend}",f"tail_highpri={(soak.MODE>>1)&1}",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
+             b.command("udevadm","settle","--timeout=2")
+             require(b.name(3)=="meson-venc-h264" and "YM12" in b.command(
+                 "v4l2-ctl","-d",b.E,"--list-formats-out"), "HCODEC")
+             require(CAP.read_text().strip()=="34" and FORCED.read_text().strip()==str(cap) and STARTUP.read_text().strip()=="Y", "wrong QP mode")
+             knobs(mask)
++            require(CAP.with_name("extend_me320").read_text().strip()==("Y" if extend else "N"),"ME scope mismatch")
+             require(CAP.with_name("tail_highpri").read_text().strip()==("Y" if soak.MODE&2 else "N"),"queue readback")
+             require(CAP.with_name("capture_vmalloc").read_text().strip()==("Y" if vm else "N") and
+                     CAP.with_name("measure_return").read_text().strip()=="Y","timing settings")
+@@ -276,7 +281,7 @@
+             require(int(CAP.with_name("forced_idr_floor").read_text())==floor,"wrong guard")
+             require(CAP.with_name("retry_stalled_idr").read_text().strip()==("Y" if policy&2 else "N"),"retry mismatch")
+             soak.INTERVAL=INTERVALS[i]
+-            emit(kind="phase",tail=soak.MODE,mode=mode,level=level,protect=1,cap=34,mask=mask,pin=pin,boost=boost,vm=vm,depth=depth,pause=pause,forced_cap=cap,policy=policy,floor=floor,transition=transition,cma=pre,interval=soak.INTERVAL,temp=temp())
++            emit(kind="phase",extend=extend,tail=soak.MODE,mode=mode,level=level,protect=1,cap=34,mask=mask,pin=pin,boost=boost,vm=vm,depth=depth,pause=pause,forced_cap=cap,policy=policy,floor=floor,transition=transition,cma=pre,interval=soak.INTERVAL,temp=temp())
+             earlier=warnings()
+             device=usb_device_id()
+             frames=[]
+@@ -285,14 +290,14 @@
+                 soak.soak(b,level,SECONDS,tickets[i],frames,guard)
+                 require(usb_device_id()==device,"USB changed")
+                 report(frames, trace)
+-                setup_count(frames)
++                setup_count(frames,extend)
+                 for entry in logs(earlier):
+                     if entry:emit(**entry)
+             del frames
+             b.unload("amvenc_avc")
+             b.unload("meson_vdec")
+             guard()
+-            emit(kind="complete", mode=mode, protect=1,cap=34,mask=mask,pin=pin,boost=boost,vm=vm,depth=depth,pause=pause,forced_cap=cap,policy=policy,floor=floor,transition=transition,cma=soak.check_cma(initial), elapsed=round(time.monotonic()-start,3))
++            emit(kind="complete",extend=extend, mode=mode, protect=1,cap=34,mask=mask,pin=pin,boost=boost,vm=vm,depth=depth,pause=pause,forced_cap=cap,policy=policy,floor=floor,transition=transition,cma=soak.check_cma(initial), elapsed=round(time.monotonic()-start,3))
+     finally:
+         signal.alarm(0)
+         for sig in (signal.SIGTERM,signal.SIGINT):
+--- a/test_trial.py
++++ b/test_trial.py
+@@ -42,6 +42,15 @@
+             with self.assertRaisesRegex(RuntimeError,"CMA"):
+                 trial.soak.check_cma({"failed":1})
+ 
++    def test_ordinary_counter(self):
++        frames=[[0,int(i%5==0)] for i in range(100)]
++        with patch.object(trial,"CAP") as cap,patch.object(trial,"emit"):
++            cap.with_name.return_value.read_text.side_effect=["20","0","20","60","20","59"]
++            trial.setup_count(frames,0)
++            trial.setup_count(frames,1)
++            with self.assertRaisesRegex(RuntimeError,"ordinary setup"):
++                trial.setup_count(frames,1)
++
+     def test_restore(self):
+         for fail in (None,"A","B"):
+             with self.subTest(fail=fail):
+@@ -73,7 +82,7 @@
+                     pc=patch.object(trial,"CAP")
+                     cap=pc.start()
+                     cap.read_text.return_value="34"
+-                    cap.with_name.return_value.read_text.side_effect=["N","Y","Y","N","40","Y","Y","Y","Y","N","40","Y"]
++                    cap.with_name.return_value.read_text.side_effect=["N","N","Y","Y","N","40","Y","Y","N","Y","Y","N","40","Y"]
+                     self.addCleanup(pc.stop)
+                     sm=patch.object(trial,"FORCED")
+                     sm.start().read_text.side_effect=list(map(str,trial.CAPS))
+@@ -85,8 +94,10 @@
+                     param.exists.return_value=False
+                     if fail:
+                         with self.assertRaisesRegex(RuntimeError,"shutdown"):
+-                            trial.run(b,["A","B"],700702)
+-                    else:trial.run(b,["A","B"],700702)
++                            trial.run(b,["A","B"],800801)
++                    else:trial.run(b,["A","B"],800801)
++                    flags=[a[2:4] for a in calls if a[:2]==("insmod",trial.ENCODER)]
++                    self.assertEqual(flags,[("extend_me320=0","tail_highpri=0")]+([] if fail=="A" else [("extend_me320=1","tail_highpri=0")]))
+                     caps=[a[-12:-2] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
+                     self.assertEqual(caps,[("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]+([] if fail=="A" else [("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]))
+                     self.assertEqual(rate,30)
+--- a/viewer.html
++++ b/viewer.html
+@@ -23,6 +23,19 @@
+   const t=now(), remote=await post("time"), end=now();
+   if(end-t<best){best=end-t;offset=remote-(end+t)/2;uncertainty=best/2}
+  }
++}
++// Fixed edges in the two static outer text columns. Luma only.
++const textEdges=@@TEXT_EDGES@@;
++function scoreText(tiles) {
++ let ref=0,aligned=0,error=0,flipped=0;
++ for(const [i,g] of textEdges) {
++  const diff=tiles[i+5]-tiles[i+4];
++  ref+=Math.abs(g);
++  aligned+=Math.sign(g)*diff;
++  error+=Math.abs(diff-g);
++  if(diff*g<=0) flipped++;
++ }
++ return [textEdges.length,ref,aligned,error,flipped];
+ }
+ async function sample(meta,quality) {
+  busy++;
+@@ -54,7 +67,7 @@
+    const ms=meta.expectedDisplayTime+offset-result[0]/1e6;
+    const lag=meta.receiveTime==null?null:meta.expectedDisplayTime-meta.receiveTime;
+    await post('record',JSON.stringify({t:now()-started,path:ms,half:uncertainty,lag,
+-       index:result.at(-1),scheduled:+quality,q:result.slice(1,-1),fmt,skew}));
++       index:result.at(-1),scheduled:+quality,q:result.slice(1,-1),text:bytes[4]?scoreText(bytes):[],fmt,skew}));
+   }
+  }catch(e){await post('record',JSON.stringify({sampleError:1}))}
+  finally{busy--}

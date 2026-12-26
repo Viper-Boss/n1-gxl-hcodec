@@ -1,5 +1,7 @@
 # N1 · 复杂画面下的 HCODEC 出队、内核调度和 RTP 写包
 
+[ME 320 扩展到普通 P 帧实测](HCODEC-ALLP320.zh-CN.md) · 相同复杂输入下比较编码耗时、文字锐度和 Chrome 呈现。
+
 [English](HCODEC-TAIL320.md) · [上轮阈值与调度](HCODEC-ME-SCHED.zh-CN.md) · [候选补丁与复核](hcodec-tail320/README.md) · [逐档统计](hcodec-tail320/summary.json)
 
 **没有稳定达到 16.67 ms。** 三项联测 15/16 达标，P1 均值 15.94、峰值 17.46。Chrome 呈现 37.33 fps。普通 P 帧的硬件段均值约 26.6 ms，是这组复杂输入无法维持 60 fps 的主要限制。增大 RTP 负载能减少写包开销，未消除偶发排队。
