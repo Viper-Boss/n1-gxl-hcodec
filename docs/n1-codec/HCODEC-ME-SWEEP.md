@@ -1,5 +1,7 @@
 # N1 · P1 motion estimation step-2 threshold sweep
 
+[ME 160 copy and RTP stall study](HCODEC-EGRESS.md) · With vmalloc CAPTURE, mean P1 user copy fell from 2.90 to 0.25 ms.
+
 [中文](HCODEC-ME-SWEEP.zh-CN.md) · [Prior timing study](HCODEC-INSIDE.md) · [Candidate patch](hcodec-me-sweep/threshold.patch) · [Offline verification](hcodec-me-sweep/README.md) · [Summary](hcodec-me-sweep/summary.json)
 
 **160 gave the fastest camera P1, averaging 18.28 ms per call and peaking at 20.76 ms. The 16.67 ms goal remains unmet.** 128 was the lowest tested threshold with all 33 camera command-to-IRQ intervals within budget. All 198 scheduled camera P1 calls including the repeat were late. The candidate stays experimental with production defaults unchanged.

@@ -1,5 +1,7 @@
 # N1 实测 · P1 运动估计第 2 步阈值扫描
 
+[ME 160 码流复制与 RTP 冻结实测](HCODEC-EGRESS.zh-CN.md) · CAPTURE 改用 vmalloc 后，P1 用户态复制均值从 2.90 降至 0.25 ms。
+
 [English](HCODEC-ME-SWEEP.md) · [上一轮分段定位](HCODEC-INSIDE.zh-CN.md) · [候选补丁](hcodec-me-sweep/threshold.patch) · [离线复核](hcodec-me-sweep/README.md) · [数字汇总](hcodec-me-sweep/summary.json)
 
 **实拍阈值 160 最快，P1 整帧平均 18.28 ms，峰值 20.76 ms，仍未达到 16.67 ms。** 128 是这五档中首个让 33 张实拍 P1 的命令至中断时间全部达标的值。包括末尾复测，198 张实拍 P1 的整帧调用全部超时。保留实验补丁，生产默认值不变。

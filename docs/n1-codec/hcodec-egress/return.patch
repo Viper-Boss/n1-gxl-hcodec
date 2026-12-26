@@ -1,0 +1,98 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -25,6 +25,9 @@
+ #include <media/v4l2-ioctl.h>
+ #include <media/v4l2-mem2mem.h>
+ #include <media/videobuf2-dma-contig.h>
++#if IS_REACHABLE(CONFIG_VIDEOBUF2_VMALLOC)
++#include <media/videobuf2-vmalloc.h>
++#endif
+ 
+ #include "compat.h"
+ #include "encoder.h"
+@@ -51,6 +54,12 @@
+ #define CAP_SIZE	SZ_1M	/* = the encoder's bitstream buffer */
+ #define HDR_MAX		256
+ #define RC_P_WINDOW	8
++
++#if IS_REACHABLE(CONFIG_VIDEOBUF2_VMALLOC)
++static bool capture_vmalloc;
++module_param(capture_vmalloc, bool, 0444);
++MODULE_PARM_DESC(capture_vmalloc, "Use CPU-only vmalloc CAPTURE buffers for new V4L2 clients");
++#endif
+ 
+ /* Experimental, read-only after load. Zero retains the planar RC policy. */
+ static bool protect_start;
+@@ -342,6 +351,17 @@
+ 	       stalled && qp < 44 && ceiling >= 44;
+ }
+ 
++static bool measure_return;
++module_param(measure_return, bool, 0444);
++MODULE_PARM_DESC(measure_return, "Mark completed planar P1 buffer return times");
++
++void gxl_return_point(u32 seq, u64 begin, u64 copied, u64 src, u64 dst, u64 end);
++noinline void gxl_return_point(u32 seq, u64 begin, u64 copied, u64 src, u64 dst, u64 end)
++{
++	asm volatile("" : : "r"(seq), "r"(begin), "r"(copied),
++		     "r"(src), "r"(dst), "r"(end) : "memory");
++}
++
+ static void venc_work(struct work_struct *work)
+ {
+ 	struct venc_ctx *ctx = container_of(work, struct venc_ctx, work);
+@@ -353,6 +373,8 @@
+ 	bool arm_p1 = false;
+ 	int first_qp = 0;
+ 	u64 retry_start = 0;
++	u64 begin = 0, copied = 0, before_src = 0, before_dst = 0;
++	u32 seq = 0;
+ 	const u8 *bits;
+ 	u32 len, y, uv, v = 0, size = 0;
+ 	u8 *out;
+@@ -504,7 +526,13 @@
+ 	out = vb2_plane_vaddr(&dst->vb2_buf, 0);
+ 	if (idr)
+ 		memcpy(out, ctx->hdr, ctx->hdr_len);
++	if (measure_return && !idr && ctx->frame == 1 && ctx->fmt->planes == 3) {
++		seq = ctx->out_seq;
++		begin = ktime_get_ns();
++	}
+ 	memcpy(out + (idr ? ctx->hdr_len : 0), bits, len);
++	if (begin)
++		copied = ktime_get_ns();
+ 	if (retried)
+ 		pr_warn("gxl_retry seq=%u first=%d qp=%d size=%u us=%llu\n",
+ 			ctx->out_seq, first_qp, qp, size,
+@@ -535,8 +563,14 @@
+ 	dst->flags |= idr ? V4L2_BUF_FLAG_KEYFRAME : V4L2_BUF_FLAG_PFRAME;
+ 	dst->sequence = ctx->cap_seq++;
+ 	vb2_set_plane_payload(&dst->vb2_buf, 0, size);
++	if (begin)
++		before_src = ktime_get_ns();
+ 	v4l2_m2m_buf_done(src, state);
++	if (begin)
++		before_dst = ktime_get_ns();
+ 	v4l2_m2m_buf_done(dst, state);
++	if (begin)
++		gxl_return_point(seq, begin, copied, before_src, before_dst, ktime_get_ns());
+ 	if (last)
+ 		venc_send_eos(ctx);
+ 	mutex_unlock(&ctx->done_lock);
+@@ -697,6 +731,16 @@
+ 	dst->buf_struct_size = sizeof(struct v4l2_m2m_buffer);
+ 	dst->ops = &venc_vb2_ops;
+ 	dst->mem_ops = &vb2_dma_contig_memops;
++#if IS_REACHABLE(CONFIG_VIDEOBUF2_VMALLOC)
++	if (READ_ONCE(capture_vmalloc)) {
++		/* HCODEC writes to its internal bitstream area. venc_work()
++		 * copies bytes to CAPTURE through vb2_plane_vaddr().
++		 * Keep the alternate allocator on its CPU-only MMAP path.
++		 */
++		dst->mem_ops = &vb2_vmalloc_memops;
++		dst->io_modes = VB2_MMAP;
++	}
++#endif
+ 	dst->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+ 	dst->lock = &ctx->vdev->lock;
+ 	dst->dev = ctx->vdev->dev;

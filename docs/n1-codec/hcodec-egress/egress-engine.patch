@@ -1,0 +1,224 @@
+--- a/engine/src/mjpeg_v4l2.rs
++++ b/engine/src/mjpeg_v4l2.rs
+@@ -343,6 +343,41 @@
+     }
+ }
+ 
++pub(super) fn dequeue_timed(
++    device: &File, queue: QueueType, events: PollFlags, deadline: Instant,
++    marks: &mut [u64; 10],
++) -> Result<V4l2Buffer> {
++    use crate::vdec_segments::monotonic_ns as ns;
++    loop {
++        marks[2] = ns()?;
++        match ioctl::dqbuf::<V4l2Buffer>(device, queue, MemoryType::Mmap) {
++            Ok(buffer) => { marks[3] = ns()?; return Ok(buffer); },
++            Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
++            Err(error) => return Err(video_error(error)),
++        }
++        let time_left = deadline.saturating_duration_since(Instant::now());
++        if time_left.is_zero() {
++            return Err(video_error("V4L2 MJPEG frame timed out"));
++        }
++        let wait = PollTimeout::try_from(time_left).map_err(video_error)?;
++        let mut fds = [PollFd::new(device.as_fd(), events)];
++        marks[9] += 1;
++        marks[0] = ns()?;
++        match poll(&mut fds, wait) {
++            Ok(0) => return Err(video_error("V4L2 MJPEG frame timed out")),
++            Ok(_)
++                if fds[0].revents().is_some_and(|flags| {
++                    flags.intersects(PollFlags::POLLHUP | PollFlags::POLLNVAL | PollFlags::POLLERR)
++                }) =>
++            {
++                return Err(video_error("V4L2 MJPEG decoder signalled an error"));
++            }
++            Ok(_) | Err(Errno::EINTR) => { marks[1] = ns()?; }
++            Err(error) => return Err(video_error(error)),
++        }
++    }
++}
++
+ fn video_error(error: impl std::fmt::Display) -> AppError {
+     AppError::VideoError(format!("V4L2 MJPEG: {error}"))
+ }
+--- a/engine/src/mjpeg_h264_dmabuf.rs
++++ b/engine/src/mjpeg_h264_dmabuf.rs
+@@ -18,7 +18,7 @@
+ use v4l2r::memory::{DmaBufHandle, MemoryType};
+ 
+ use super::mjpeg_v4l2::{
+-    dequeue, map_buffer, queue_buffer, set_format, V4l2MjpegDecoder, CAPTURE, INPUT,
++    dequeue_timed, map_buffer, queue_buffer, set_format, V4l2MjpegDecoder, CAPTURE, INPUT,
+ };
+ use crate::{AppError, EncodedFrame, Resolution, Result};
+ 
+@@ -35,6 +35,7 @@
+     pub wait: Duration,
+     pub q_start: u64,
+     pub q_end: u64,
++    pub marks: [u64; 10],
+ }
+ 
+ impl EncodeTimings {
+@@ -218,14 +219,16 @@
+         }
+         timing.submit = submitted_at.elapsed();
+         let wait_at = Instant::now();
+-        let encoded = dequeue(
++        use crate::vdec_segments::monotonic_ns as ns;
++        let encoded = dequeue_timed(
+             &self.device,
+             CAPTURE,
+             PollFlags::POLLIN,
+-            Instant::now() + ENCODE_TIMEOUT,
++            Instant::now() + ENCODE_TIMEOUT, &mut timing.marks,
+         )?;
+         let consumed = ioctl::dqbuf::<V4l2Buffer>(&self.device, INPUT, MemoryType::DmaBuf)
+             .map_err(video_error)?;
++        timing.marks[4] = ns()?;
+         timing.wait = wait_at.elapsed();
+         if consumed.index() != index || encoded.index() != 0 {
+             return Err(video_error("unexpected encoder completion index"));
+@@ -255,8 +258,11 @@
+         } else {
+             None
+         };
++        timing.marks[5] = ns()?;
+         let data = tagged.map_or_else(|| Bytes::copy_from_slice(packet), Bytes::from);
++        timing.marks[6] = ns()?;
+         queue_buffer(&self.device, CAPTURE, encoded.index(), &[0])?;
++        timing.marks[7] = ns()?;
+         Ok(Some(EncodedFrame { data, key, pts }))
+     }
+ }
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -317,8 +317,10 @@
+                             g.request();
+                         }
+                     }
++                    let begin_ns = crate::vdec_segments::monotonic_ns().unwrap_or_default();
+                     let started = Instant::now();
+                     let mut timing = EncodeTimings::default();
++                    timing.marks[8] = begin_ns;
+                     let refresh = !want_key && metrics.refresh.as_ref()
+                         .is_some_and(|g| g.take(&mut gate, started));
+                     let mut result = encoder.refresh_planes(
+@@ -342,6 +344,9 @@
+                                 FrameStorage::Software(_) => "C",
+                             };
+                             timing.report(origin, packet.key, packet.data.len(), elapsed);
++                            eprintln!("EDGE {} {} {} {} {} {} {} {} {} {}",timing.marks[0],timing.marks[1],
++                                timing.marks[2],timing.marks[3],timing.marks[4],timing.marks[5],
++                                timing.marks[6],timing.marks[7],timing.marks[8],timing.marks[9]);
+                             eprintln!("INPUT {} {}", frame.pts, frame.jpeg_bytes);
+                             metrics.encode_submit.record(timing.submit);
+                             metrics.encode_wait.record(timing.wait);
+--- a/engine/src/webrtc_output.rs
++++ b/engine/src/webrtc_output.rs
+@@ -33,6 +33,14 @@
+ use std::sync::atomic::AtomicBool;
+ use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
+ 
++fn clock_us() -> u64 {
++    crate::vdec_segments::monotonic_ns().unwrap_or_default() / 1000
++}
++
++fn lab_depth() -> usize {
++    if std::env::var("N1_LAB_DEPTH").as_deref() == Ok("8") {8} else {4}
++}
++
+ const MAX_SIGNAL: u64 = 65536;
+ const RTP_PAYLOAD: usize = 1150;
+ const SIGNAL_TIMEOUT: Duration = Duration::from_secs(4);
+@@ -93,7 +101,7 @@
+         let runtime = tokio::runtime::Builder::new_current_thread()
+             .enable_all()
+             .build()?;
+-        let (frames, encoded) = mpsc::channel(4);
++        let (frames, encoded) = mpsc::channel(lab_depth());
+         let (config, config_rx) = watch::channel(None);
+         let skipped = Arc::new(AtomicU64::new(0));
+         let receiver_skipped = skipped.clone();
+@@ -138,11 +146,21 @@
+                 });
+             }
+         }
++        let pts = frame.pts;
++        let at = clock_us();
++        let depth = self.frames.max_capacity()-self.frames.capacity();
+         if self.wait_for_key && !key {
++            eprintln!("ENQ {pts} {at} {depth} 2");
+             self.skipped.fetch_add(1, Relaxed);
+             return;
+         }
+-        self.wait_for_key = self.frames.try_send(frame).is_err();
++        let status = match self.frames.try_send(frame) {
++            Ok(()) => 0,
++            Err(mpsc::error::TrySendError::Full(_)) => 1,
++            Err(mpsc::error::TrySendError::Closed(_)) => 3,
++        };
++        self.wait_for_key = status != 0;
++        eprintln!("ENQ {pts} {at} {depth} {status}");
+         if self.wait_for_key {
+             if let Some(g) = &self.refresh {
+                 g.request();
+@@ -543,11 +561,16 @@
+     let mut asked = false;
+     let mut counters = Counters::default();
+     let started = Instant::now();
++    // Reproducible sender stall in the isolated receiver lab only.
++    let inject = std::env::var("N1_LAB_PAUSE").as_deref() == Ok("1")
++        && crate::quality_probe::active();
++    let mut due = 16;
+     let mut report = tokio::time::interval(Duration::from_secs(1));
+     loop {
+         tokio::select! {
+             frame = frames.recv() => {
+                 let Some(frame) = frame else { break };
++                let pop_us = clock_us();
+                 let current = viewer.lock().await.clone();
+                 let Some(current) = current else { continue };
+                 if current.connection.connection_state() != RTCPeerConnectionState::Connected {
+@@ -571,6 +594,12 @@
+                 if await_idr && frame.key == 0 {
+                     continue;
+                 }
++                let hold = inject && frame.key != 0 && due <= 46 && started.elapsed().as_secs() >= due;
++                if hold {
++                    due += 15;
++                    tokio::time::sleep(Duration::from_millis(96)).await;
++                }
++                let pack_us = clock_us();
+                 let time = Instant::now();
+                 let packets = match packetizer.packets(&frame) {
+                     Ok(packets) if !packets.is_empty() => packets,
+@@ -587,6 +616,11 @@
+                 counters.payload_us += time.elapsed().as_micros() as u64;
+                 counters.frames += 1;
+                 await_idr = false;
++                let write_us = clock_us();
++                let mut last_us = write_us;
++                let mut slow = 0;
++                let count = packets.len();
++                let mut success = 0;
+                 for packet in packets {
+                     let sent = current.track.write_rtp(&packet).await;
+                     if !matches!(sent, Ok(n) if n > 0) {
+@@ -594,10 +628,15 @@
+                         if let Some(g) = &refresh { g.request(); asked = true; }
+                         break;
+                     }
++                    let now = clock_us();
++                    slow = slow.max(now.saturating_sub(last_us));
++                    last_us = now;
++                    success += 1;
+                     counters.packets += 1;
+                     counters.bytes += (12 + packet.payload.len()) as u64;
+                     counters.completed += u64::from(packet.header.marker);
+                 }
++                eprintln!("TX {} {pop_us} {pack_us} {write_us} {last_us} {slow} {count} {success} {}", frame.pts, hold as u8);
+             }
+             _ = report.tick() => {
+                 eprintln!("{}", json!({

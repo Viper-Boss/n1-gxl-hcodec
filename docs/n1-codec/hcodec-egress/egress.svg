@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 578" role="img" aria-labelledby="title">
+<title id="title">N1 HCODEC · ME 160 · P1 copy and sender stalls / 码流复制与发送停顿</title>
+<rect width="1120" height="578" rx="18" fill="#0f1925"/>
+<g font-family="Segoe UI, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<text x="32" y="50" fill="#f3f7fa" font-size="25" font-weight="700" text-anchor="start">N1   /   ME 160     •     P1 copy cost   /   码流复制耗时</text>
+<text x="32" y="86" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">Without injected pauses   /   自然实拍     ·     Mean ms   /   平均毫秒</text>
+<rect x="32" y="114" width="20.00" height="15" rx="4" fill="#5ce2c1"/>
+<text x="62" y="128" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="start">Kernel  内核</text>
+<rect x="277" y="114" width="20.00" height="15" rx="4" fill="#ffbb75"/>
+<text x="307" y="128" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="start">User packet  用户态</text>
+<rect x="522" y="114" width="20.00" height="15" rx="4" fill="#8aafff"/>
+<text x="552" y="128" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="start">Other  其他</text>
+<text x="32" y="181" fill="#f3f7fa" font-size="18" font-weight="400" text-anchor="start">DMA-contig</text>
+<rect x="202" y="158" width="40.07" height="34" rx="4" fill="#5ce2c1"/>
+<rect x="242.0722" y="158" width="545.31" height="34" rx="4" fill="#ffbb75"/>
+<text x="514.7248400000001" y="181" fill="#101a20" font-size="16" font-weight="600" text-anchor="middle">2.90</text>
+<rect x="787.3774800000001" y="158" width="106.84" height="34" rx="4" fill="#8aafff"/>
+<text x="840.7986200000001" y="181" fill="#101a20" font-size="16" font-weight="600" text-anchor="middle">0.57</text>
+<text x="908.2197600000001" y="181" fill="#f3f7fa" font-size="18" font-weight="600" text-anchor="start">3.68 ms</text>
+<text x="32" y="243" fill="#f3f7fa" font-size="18" font-weight="400" text-anchor="start">vmalloc</text>
+<rect x="202" y="220" width="37.27" height="34" rx="4" fill="#5ce2c1"/>
+<rect x="239.26724000000002" y="220" width="47.06" height="34" rx="4" fill="#ffbb75"/>
+<rect x="286.32928000000004" y="220" width="87.38" height="34" rx="4" fill="#8aafff"/>
+<text x="330.01766000000003" y="243" fill="#101a20" font-size="16" font-weight="600" text-anchor="middle">0.46</text>
+<text x="387.70604000000003" y="243" fill="#f3f7fa" font-size="18" font-weight="600" text-anchor="start">0.91 ms</text>
+<text x="32" y="296" fill="#abc0d0" font-size="15" font-weight="400" text-anchor="start">Residual after subtracting kernel core time   /   整帧扣除驱动核心函数后的余项</text>
+<rect x="32" y="321" width="1056.00" height="1" rx="4" fill="#495b70"/>
+<text x="32" y="364" fill="#f3f7fa" font-size="22" font-weight="600" text-anchor="start">RTP   /   Sender pause test   /   发送端暂停对照</text>
+<text x="32" y="393" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">3 × 96 ms   ·   Controlled test only   /   人工触发，单独统计</text>
+<text x="32" y="438" fill="#f3f7fa" font-size="20" font-weight="700" text-anchor="start">Q4</text>
+<text x="128" y="438" fill="#f3f7fa" font-size="17" font-weight="400" text-anchor="start">Full  满队列   3</text>
+<text x="327" y="438" fill="#f3f7fa" font-size="17" font-weight="400" text-anchor="start">Wait for IDR  等待时跳帧   71</text>
+<text x="655" y="438" fill="#f3f7fa" font-size="17" font-weight="400" text-anchor="start">Freezes  冻结   3</text>
+<text x="885" y="438" fill="#5ce2c1" font-size="19" font-weight="600" text-anchor="start">57.32 fps</text>
+<text x="32" y="491" fill="#f3f7fa" font-size="20" font-weight="700" text-anchor="start">Q8</text>
+<text x="128" y="491" fill="#f3f7fa" font-size="17" font-weight="400" text-anchor="start">Full  满队列   0</text>
+<text x="327" y="491" fill="#f3f7fa" font-size="17" font-weight="400" text-anchor="start">Wait for IDR  等待时跳帧   0</text>
+<text x="655" y="491" fill="#f3f7fa" font-size="17" font-weight="400" text-anchor="start">Freezes  冻结   0</text>
+<text x="885" y="491" fill="#5ce2c1" font-size="19" font-weight="600" text-anchor="start">59.07 fps</text>
+<text x="32" y="546" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">1080p60    /    MJPEG 4:2:2    /    VDEC + CPU    /    HCODEC    /    WebRTC</text>
+</g></svg>

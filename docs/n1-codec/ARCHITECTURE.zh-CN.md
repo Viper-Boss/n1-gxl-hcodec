@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[ME 160 码流复制与 RTP 冻结实测](HCODEC-EGRESS.zh-CN.md) · CAPTURE 改用 vmalloc 后，P1 用户态复制均值从 2.90 降至 0.25 ms。
+
 [P1 运动估计阈值扫描](HCODEC-ME-SWEEP.zh-CN.md) · 阈值 160 实拍硬件段平均 15.48 ms，整帧 18.28 ms，仍超出 60 fps 预算。
 
 [HCODEC 宏块进度与运动估计实测](HCODEC-INSIDE.zh-CN.md) · 采样对照中 P1 命令至中断缩短 7.07 ms，仍超出 60 fps 预算。

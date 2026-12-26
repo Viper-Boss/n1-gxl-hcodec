@@ -1,0 +1,12 @@
+--- a/engine/src/webrtc_output.rs
++++ b/engine/src/webrtc_output.rs
+@@ -93,7 +93,8 @@
+         let runtime = tokio::runtime::Builder::new_current_thread()
+             .enable_all()
+             .build()?;
+-        let (frames, encoded) = mpsc::channel(4);
++        let depth = if std::env::var("N1_LAB_DEPTH").as_deref() == Ok("8") { 8 } else { 4 };
++        let (frames, encoded) = mpsc::channel(depth);
+         let (config, config_rx) = watch::channel(None);
+         let skipped = Arc::new(AtomicU64::new(0));
+         let receiver_skipped = skipped.clone();
