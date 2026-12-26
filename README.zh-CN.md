@@ -1,5 +1,7 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
+[全 P 帧跟踪与内核唤醒、epoll、调度时间片实测](docs/n1-codec/HCODEC-NOTIFY.zh-CN.md)
+
 [D 档 CMA 回收与全 P 帧超时实测](docs/n1-codec/HCODEC-CMA.zh-CN.md)
 
 [从硬件中断到编码线程唤醒，N1 工作队列与 CPU 亲和性实测](docs/n1-codec/HCODEC-WAKE.zh-CN.md)

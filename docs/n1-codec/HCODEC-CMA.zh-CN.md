@@ -1,5 +1,7 @@
 # N1 D 档实测 · CMA 生命周期与全 P 帧超时
 
+[全 P 帧跟踪与内核唤醒、epoll、调度时间片实测](HCODEC-NOTIFY.zh-CN.md)
+
 [English](HCODEC-CMA.md) · [内核补丁](hcodec-cma/kernel.patch) · [实验程序补丁](hcodec-cma/lab.patch) · [复核与逐帧 CSV](hcodec-cma/README.md) · [完整数据](hcodec-cma/summary.json)
 
 **联合档减少 3 MiB 峰值，最后一笔释放提前约 479 ms。仍未达到稳定 60 fps。** 其 P1 最慢 17.835 ms，普通 P 最慢 19.491 ms。四档平均 H.264 码率都低于 3 Mbps。联合档离线文字过线，实时抽样未过线。保留为实验候选，未部署。

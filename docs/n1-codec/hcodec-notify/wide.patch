@@ -1,0 +1,15 @@
+--- a/hc_trace.py
++++ b/hc_trace.py
+@@ -199,8 +199,10 @@
+     a,b=k[3],m[1]
+     def window(key):
+         return interval(s[key],a-1000,b+1000)
+-    wake=window("sched_wakeup")
+-    waking=window("sched_waking")
++    # V4L2 can signal on OUTPUT completion before CAPTURE completion.
++    # Preserve the CAPTURE time origin and signed offsets, even for early wakes.
++    wake=interval(s["sched_wakeup"],k[2]-1000,b+1000)
++    waking=interval(s["sched_waking"],k[2]-1000,b+1000)
+     switches=window("sched_switch")
+     exits=window("out")
+     runnable=window("runnable")

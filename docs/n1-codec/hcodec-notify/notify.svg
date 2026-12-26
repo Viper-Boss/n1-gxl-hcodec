@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 800" role="img">
+<title>N1 GXL | 1080p60 poll and frame deadlines</title>
+<rect width="1100" height="800" rx="24" fill="#0b1524"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#f3f9ff">
+<text x="36" y="45" font-size="16" fill="#62e4ba" font-weight="700">N1   /   GXL     •     1080p60     /     D</text>
+<text x="35" y="91" font-size="33" fill="#f3f9ff" font-weight="700">Wake-to-run and P-frame deadlines</text>
+<text x="36" y="125" font-size="18" fill="#adbfda" font-weight="400">Hybrid MJPEG  →  H.264      /      Same synthetic scene      /      Dual priority, no affinity pin</text>
+<text x="36" y="179" font-size="17" fill="#adbfda" font-weight="700">Experiment</text>
+<text x="256" y="179" font-size="17" fill="#adbfda" font-weight="700">To CPU · p95 µs</text>
+<text x="475" y="179" font-size="17" fill="#adbfda" font-weight="700">Poll exit · p95 µs</text>
+<text x="690" y="179" font-size="17" fill="#adbfda" font-weight="700">Late P / total</text>
+<text x="896" y="179" font-size="17" fill="#adbfda" font-weight="700">Chrome · fps</text>
+<text x="36" y="227" font-size="19" fill="#f3f9ff" font-weight="700">B    Baseline</text>
+<text x="256" y="227" font-size="19" fill="#f3f9ff" font-weight="400">92.04</text>
+<rect x="256" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="237" width="149.1" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="227" font-size="19" fill="#f3f9ff" font-weight="400">29.58</text>
+<rect x="475" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="237" width="147.0" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="227" font-size="19" fill="#ffd387" font-weight="400">46 / 3777</text>
+<text x="896" y="227" font-size="19" fill="#f3f9ff" font-weight="400">59.60</text>
+<rect x="20" y="260" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="290" font-size="19" fill="#f3f9ff" font-weight="700">S    Sync hint</text>
+<text x="256" y="290" font-size="19" fill="#f3f9ff" font-weight="400">90.11</text>
+<rect x="256" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="300" width="146.0" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="290" font-size="19" fill="#f3f9ff" font-weight="400">29.42</text>
+<rect x="475" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="300" width="146.2" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="290" font-size="19" fill="#ffd387" font-weight="400">48 / 3842</text>
+<text x="896" y="290" font-size="19" fill="#f3f9ff" font-weight="400">59.76</text>
+<text x="36" y="353" font-size="19" fill="#f3f9ff" font-weight="700">E    Epoll</text>
+<text x="256" y="353" font-size="19" fill="#f3f9ff" font-weight="400">87.56</text>
+<rect x="256" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="363" width="141.8" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="353" font-size="19" fill="#f3f9ff" font-weight="400">26.33</text>
+<rect x="475" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="363" width="130.9" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="353" font-size="19" fill="#ffd387" font-weight="400">38 / 3824</text>
+<text x="896" y="353" font-size="19" fill="#f3f9ff" font-weight="400">45.22</text>
+<rect x="20" y="386" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="416" font-size="19" fill="#f3f9ff" font-weight="700">Q    1 ms slice</text>
+<text x="256" y="416" font-size="19" fill="#f3f9ff" font-weight="400">75.76</text>
+<rect x="256" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="426" width="122.7" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="416" font-size="19" fill="#f3f9ff" font-weight="400">30.00</text>
+<rect x="475" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="426" width="149.1" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="416" font-size="19" fill="#ffd387" font-weight="400">30 / 3730</text>
+<text x="896" y="416" font-size="19" fill="#f3f9ff" font-weight="400">25.56</text>
+<text x="36" y="479" font-size="19" fill="#f3f9ff" font-weight="700">J     Combined</text>
+<text x="256" y="479" font-size="19" fill="#f3f9ff" font-weight="400">75.71</text>
+<rect x="256" y="489" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="489" width="122.6" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="479" font-size="19" fill="#f3f9ff" font-weight="400">25.83</text>
+<rect x="475" y="489" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="489" width="128.4" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="479" font-size="19" fill="#ffd387" font-weight="400">35 / 3834</text>
+<text x="896" y="479" font-size="19" fill="#f3f9ff" font-weight="400">59.69</text>
+<rect x="20" y="512" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="542" font-size="19" fill="#f3f9ff" font-weight="700">B2  Baseline</text>
+<text x="256" y="542" font-size="19" fill="#f3f9ff" font-weight="400">85.36</text>
+<rect x="256" y="552" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="552" width="138.3" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="542" font-size="19" fill="#f3f9ff" font-weight="400">29.08</text>
+<rect x="475" y="552" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="552" width="144.5" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="542" font-size="19" fill="#ffd387" font-weight="400">36 / 3770</text>
+<text x="896" y="542" font-size="19" fill="#f3f9ff" font-weight="400">59.69</text>
+<text x="36" y="605" font-size="19" fill="#f3f9ff" font-weight="700">Q2  1 ms slice</text>
+<text x="256" y="605" font-size="19" fill="#f3f9ff" font-weight="400">67.81</text>
+<rect x="256" y="615" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="615" width="109.8" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="605" font-size="19" fill="#f3f9ff" font-weight="400">28.58</text>
+<rect x="475" y="615" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="615" width="142.0" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="605" font-size="19" fill="#ffd387" font-weight="400">27 / 3836</text>
+<text x="896" y="605" font-size="19" fill="#f3f9ff" font-weight="400">59.68</text>
+<rect x="20" y="638" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="668" font-size="19" fill="#f3f9ff" font-weight="700">E2   Epoll</text>
+<text x="256" y="668" font-size="19" fill="#f3f9ff" font-weight="400">89.24</text>
+<rect x="256" y="678" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="678" width="144.6" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="668" font-size="19" fill="#f3f9ff" font-weight="400">26.79</text>
+<rect x="475" y="678" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="678" width="133.1" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="668" font-size="19" fill="#ffd387" font-weight="400">40 / 3766</text>
+<text x="896" y="668" font-size="19" fill="#f3f9ff" font-weight="400">59.67</text>
+<text x="36" y="741" font-size="16" fill="#adbfda" font-weight="400">To CPU starts at CAPTURE completion entry. Poll exit starts at the final ready check. Late means over 16.67 ms.</text>
+<text x="36" y="770" font-size="16" fill="#adbfda" font-weight="400">Fixed dual priority and compact CMA. Chrome counts presented frames. Each bar column uses its own scale.</text>
+</g></svg>

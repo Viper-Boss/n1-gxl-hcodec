@@ -1,0 +1,85 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -126,6 +126,9 @@
+ static u32 reset_delay_ms = 30;
+ static int nr_mode = -1;
+ static bool compact_v4l2_cma;
++static bool notify_sync;
++module_param(notify_sync, bool, 0444);
++MODULE_PARM_DESC(notify_sync, "Synchronous wake hint for planar encoder work");
+ static u32 qp_table_debug;
+ static u32 use_reset_control;
+ static u32 use_ge2d;
+@@ -3979,6 +3982,7 @@
+ 		 * planar V4L2 DMA path has no scaler. Keep the reference,
+ 		 * DCT and bitstream regions at their original offsets.
+ 		 */
++		wq->sync_planar = notify_sync;
+ 		wq->mem.bufspec.min_buffsize = alloc_size;
+ 		wq->mem.bufspec.scale_buff = (struct Buff_s){ 0 };
+ 		wq->mem.bufspec.dump_info.buf_start = PLANAR_DUMP_START;
+@@ -4795,7 +4799,10 @@
+ 	}
+ 	atomic_inc(&wq->request_ready);
+ 	/* not _interruptible: avc_k_run() sleeps uninterruptibly */
+-	wake_up(&wq->request_complete);
++	if (wq->sync_planar)
++		wake_up_sync(&wq->request_complete);
++	else
++		wake_up(&wq->request_complete);
+ 	return ret;
+ }
+ 
+--- a/venc-h264/encoder.h
++++ b/venc-h264/encoder.h
+@@ -349,6 +349,7 @@
+ 	struct encode_request_s request;
+ 	struct encode_cbr_s cbr_info;
+ 	atomic_t request_ready;
++	bool sync_planar;
+ 	wait_queue_head_t request_complete;
+ };
+ 
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -16,6 +16,7 @@
+  * same -EIO timeouts (~frame 10) and the box rebooted once during the
+  * regression test. Single-plane stays. See TESTING.md.
+  */
++#include <linux/poll.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/version.h>
+@@ -1286,11 +1287,31 @@
+ 	return 0;
+ }
+ 
++void gxl_poll_point(u32 seq, u64 ready);
++noinline void gxl_poll_point(u32 seq, u64 ready)
++{
++	asm volatile("" : : "r"(seq), "r"(ready) : "memory");
++}
++
++static __poll_t venc_poll(struct file *file, struct poll_table_struct *wait)
++{
++	__poll_t mask = v4l2_m2m_fop_poll(file, wait);
++
++	if (measure_return && measure_all_p && (mask & EPOLLIN)) {
++		struct venc_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
++		u32 n = READ_ONCE(ctx->cap_seq);
++
++		if (n)
++			gxl_poll_point(n - 1, ktime_get_ns());
++	}
++	return mask;
++}
++
+ static const struct v4l2_file_operations venc_fops = {
+ 	.owner = THIS_MODULE,
+ 	.open = venc_open,
+ 	.release = venc_release,
+-	.poll = v4l2_m2m_fop_poll,
++	.poll = venc_poll,
+ 	.unlocked_ioctl = video_ioctl2,
+ 	.mmap = v4l2_m2m_fop_mmap,
+ };

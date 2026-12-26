@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[All-P traces, completion wakeups, epoll and scheduler slices](HCODEC-NOTIFY.md)
+
 [CMA lifetime and P-frame deadlines under dual priority](HCODEC-CMA.md)
 
 [From IRQ to encoder wakeup, N1 workqueue and CPU affinity tests](HCODEC-WAKE.md)

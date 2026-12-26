@@ -1,0 +1,112 @@
+--- a/engine/src/mjpeg_v4l2.rs
++++ b/engine/src/mjpeg_v4l2.rs
+@@ -346,6 +346,7 @@
+ pub(super) fn dequeue_timed(
+     device: &File, queue: QueueType, events: PollFlags, deadline: Instant,
+     marks: &mut [u64; 10],
++    ready: Option<&File>,
+ ) -> Result<V4l2Buffer> {
+     use crate::vdec_segments::monotonic_ns as ns;
+     loop {
+@@ -367,6 +368,24 @@
+         let mut fds = [PollFd::new(device.as_fd(), events)];
+         marks[9] += 1;
+         marks[0] = ns()?;
++        if let Some(ep) = ready {
++            use std::os::fd::AsRawFd;
++            let mut event = libc::epoll_event { events: 0, u64: 0 };
++            let ms = time_left.as_millis().min(i32::MAX as u128) as i32;
++            // One level-triggered CAPTURE registration, one outstanding encode.
++            // SAFETY: ep owns the live descriptor and exactly one event is writable.
++            let n = unsafe { libc::epoll_wait(ep.as_raw_fd(), &mut event, 1, ms) };
++            if n < 0 {
++                let error = Errno::last();
++                if error != Errno::EINTR { return Err(video_error(error)); }
++            } else if n == 0 {
++                return Err(video_error("V4L2 encoder timed out"));
++            } else if event.events & (libc::EPOLLERR | libc::EPOLLHUP) as u32 != 0 {
++                return Err(video_error("V4L2 encoder signalled an error"));
++            }
++            marks[1] = ns()?;
++            continue;
++        }
+         match poll(&mut fds, wait) {
+             Ok(0) => return Err(video_error("V4L2 MJPEG frame timed out")),
+             Ok(_)
+--- a/engine/src/mjpeg_h264_dmabuf.rs
++++ b/engine/src/mjpeg_h264_dmabuf.rs
+@@ -70,6 +70,7 @@
+     sps_minimum_level: u8,
+     idr_floor: i32,
+     input_slots: u32,
++    ready: Option<File>,
+ }
+ 
+ impl DmaH264Encoder {
+@@ -141,6 +142,7 @@
+             output_streaming: false,
+             idr_floor,
+             input_slots,
++            ready: None,
+             jpeg_bt601_full_range,
+             sps_minimum_level: crate::h264_color::gxl_minimum_level(
+                 resolution.width,
+@@ -216,6 +218,9 @@
+         if !self.output_streaming {
+             ioctl::streamon(&self.device, INPUT).map_err(video_error)?;
+             self.output_streaming = true;
++            if std::env::var("N1_NOTIFY_EPOLL").as_deref() == Ok("1") {
++                self.ready = Some(capture_ready(&self.device)?);
++            }
+         }
+         timing.submit = submitted_at.elapsed();
+         let wait_at = Instant::now();
+@@ -224,7 +229,7 @@
+             &self.device,
+             CAPTURE,
+             PollFlags::POLLIN,
+-            Instant::now() + ENCODE_TIMEOUT, &mut timing.marks,
++            Instant::now() + ENCODE_TIMEOUT, &mut timing.marks, self.ready.as_ref(),
+         )?;
+         let consumed = ioctl::dqbuf::<V4l2Buffer>(&self.device, INPUT, MemoryType::DmaBuf)
+             .map_err(video_error)?;
+@@ -348,3 +353,39 @@
+         assert_eq!(refresh_qp(true, 315597), 44);
+     }
+ }
++
++
++fn capture_ready(device: &File) -> Result<File> {
++    use std::os::fd::{AsRawFd, FromRawFd};
++    // SAFETY: a successful create returns a new descriptor, owned exactly once.
++    let fd = unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) };
++    if fd < 0 { return Err(video_error(std::io::Error::last_os_error())); }
++    let ep = unsafe { File::from_raw_fd(fd) };
++    let mut ev = libc::epoll_event { events: libc::EPOLLIN as u32, u64: 1 };
++    // SAFETY: both descriptors and the event are live for the duration of ctl.
++    if unsafe { libc::epoll_ctl(fd, libc::EPOLL_CTL_ADD, device.as_raw_fd(), &mut ev) } < 0 {
++        return Err(video_error(std::io::Error::last_os_error()));
++    }
++    Ok(ep)
++}
++
++#[cfg(test)]
++#[test]
++fn persistent_capture_readiness() {
++    use std::io::{Read, Write};
++    use std::os::fd::{AsRawFd, OwnedFd};
++    let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
++    let mut reader = File::from(OwnedFd::from(reader));
++    let ep = capture_ready(&reader).unwrap();
++    let mut ev = libc::epoll_event { events: 0, u64: 0 };
++    // SAFETY: one valid event slot and a live epoll descriptor.
++    let mut ready = || unsafe { libc::epoll_wait(ep.as_raw_fd(), &mut ev, 1, 0) };
++    for _ in 0..2 {
++        assert_eq!(ready(), 0);
++        writer.write_all(&[1]).unwrap();
++        assert_eq!(ready(), 1);
++        assert_eq!(ready(), 1);
++        reader.read_exact(&mut [0]).unwrap();
++    }
++    assert_eq!(ready(), 0);
++}

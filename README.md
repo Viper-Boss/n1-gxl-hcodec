@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[All-P traces, completion wakeups, epoll and scheduler slices](docs/n1-codec/HCODEC-NOTIFY.md)
+
 [CMA lifetime and P-frame deadlines under dual priority](docs/n1-codec/HCODEC-CMA.md)
 
 [From IRQ to encoder wakeup, N1 workqueue and CPU affinity tests](docs/n1-codec/HCODEC-WAKE.md)

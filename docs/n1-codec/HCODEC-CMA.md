@@ -1,5 +1,7 @@
 # N1 dual priority · CMA lifetime and P-frame deadlines
 
+[All-P traces, completion wakeups, epoll and scheduler slices](HCODEC-NOTIFY.md)
+
 [中文](HCODEC-CMA.zh-CN.md) · [Kernel patch](hcodec-cma/kernel.patch) · [Harness patch](hcodec-cma/lab.patch) · [Verification and CSV](hcodec-cma/README.md) · [Summary](hcodec-cma/summary.json)
 
 **Combining the changes saved 3 MiB at peak and released the last allocation about 479 ms sooner. Stable 60 fps remains open.** The combined arm reached 17.835 ms on first P pictures and 19.491 ms on later P pictures. All four average H.264 rates stayed below 3 Mbps. The combined offline text score passed 85%, while the live sample fell short. Experimental only.
