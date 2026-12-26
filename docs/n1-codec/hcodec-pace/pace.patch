@@ -1,0 +1,48 @@
+--- a/engine/src/webrtc_output.rs
++++ b/engine/src/webrtc_output.rs
+@@ -574,6 +574,7 @@
+     // Reproducible sender stall in the isolated receiver lab only.
+     let inject = std::env::var("N1_LAB_PAUSE").as_deref() == Ok("1")
+         && crate::quality_probe::active();
++    let shape = std::env::var("N1_IDR_SPREAD").as_deref() == Ok("1");
+     let mut due = 16;
+     let mut report = tokio::time::interval(Duration::from_secs(1));
+     loop {
+@@ -633,7 +634,19 @@
+                 let mut success = 0;
+                 let mut bins = [0u64; 4];
+                 let cpu = thread_us();
+-                for packet in packets {
++                // Six groups over 25 ms, anchored to the original write start.
++                // Never delay P packets here or sleep after the last group.
++                let shaped = shape && crate::quality_probe::active() && frame.key != 0 && count >= 48;
++                let mut group = 0;
++                let mut stamps = String::with_capacity(count * 14);
++                for (i, packet) in packets.into_iter().enumerate() {
++                    if shaped && i * 6 / count != group {
++                        group = i * 6 / count;
++                        let wait = (write_us + group as u64 * 5000).saturating_sub(clock_us());
++                        if wait > 0 {
++                            tokio::time::sleep(Duration::from_micros(wait)).await;
++                        }
++                    }
+                     let sent = current.track.write_rtp(&packet).await;
+                     if !matches!(sent, Ok(n) if n > 0) {
+                         await_idr = true;
+@@ -641,6 +654,8 @@
+                         break;
+                     }
+                     let now = clock_us();
++                    use std::fmt::Write as _;
++                    let _ = write!(stamps, " {} {}", now.saturating_sub(write_us), 12 + packet.payload.len());
+                     let elapsed = now.saturating_sub(last_us);
+                     bins[match elapsed { 0..=249 => 0, 250..=999 => 1, 1000..=3999 => 2, _ => 3 }] += 1;
+                     slow = slow.max(elapsed);
+@@ -651,6 +666,7 @@
+                     counters.completed += u64::from(packet.header.marker);
+                 }
+                 let used = thread_us().saturating_sub(cpu);
++                eprintln!("STAMP {} {}{}", frame.pts, shaped as u8, stamps);
+                 eprintln!("BINS {} {used} {} {} {} {} {}", frame.pts, bins[0], bins[1], bins[2], bins[3], packetizer.payload_limit);
+                 eprintln!("TX {} {pop_us} {pack_us} {write_us} {last_us} {slow} {count} {success} {}", frame.pts, hold as u8);
+             }

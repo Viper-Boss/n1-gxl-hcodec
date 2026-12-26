@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[P1 tail latency, keyframe pacing and Chrome presentation](HCODEC-PACE.md)
+
 [IDR budget forecasting and the P1 QP transition](HCODEC-LOOK.md)
 
 [Macroblock control, static recoding and text quality](HCODEC-MB.md)

@@ -1,5 +1,7 @@
 # N1 实测 | 把更多码率留给强制 IDR 后的前几帧
 
+[P1 编码尾延迟、关键帧分批发送与 Chrome 呈现实测](HCODEC-PACE.zh-CN.md)
+
 [English](HCODEC-LOOK.md) · [候选补丁](hcodec-look/look.patch) · [复核步骤](hcodec-look/README.md) · [数值结果](hcodec-look/summary.json) · [上一轮宏块实验](HCODEC-MB.zh-CN.md)
 
 **优先保留 P 档做下一轮候选，两个开关仍默认关闭。** 单开量化过渡后，P1–P60 平均文字保留率从 82.099% 升至 85.546%，PSNR 提高 0.995 dB，平均码率 2.763 Mbps，浏览器呈现 59.83 fps。33 次计划刷新中，30 张 P1 在一帧时间内完成，最慢一张仍需 21.092 ms。没有一档同时满足全部目标。

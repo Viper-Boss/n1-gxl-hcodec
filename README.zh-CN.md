@@ -1,5 +1,7 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
+[P1 编码尾延迟、关键帧分批发送与 Chrome 呈现实测](docs/n1-codec/HCODEC-PACE.zh-CN.md)
+
 [IDR 前瞻预算和 P1 量化过渡实测](docs/n1-codec/HCODEC-LOOK.zh-CN.md)
 
 [宏块码控、静态重复编码与文字锐度实测](docs/n1-codec/HCODEC-MB.zh-CN.md)

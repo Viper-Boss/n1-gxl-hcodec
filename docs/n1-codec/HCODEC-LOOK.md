@@ -1,5 +1,7 @@
 # N1 measurements | Spending more of the budget just after a forced IDR
 
+[P1 tail latency, keyframe pacing and Chrome presentation](HCODEC-PACE.md)
+
 [中文](HCODEC-LOOK.zh-CN.md) · [Candidate patch](hcodec-look/look.patch) · [Verification](hcodec-look/README.md) · [Numeric results](hcodec-look/summary.json) · [Previous macroblock study](HCODEC-MB.md)
 
 **Keep P for further testing. Both switches stay off by default.** The QP ramp alone raised mean text retention over P1–P60 from 82.099% to 85.546% and PSNR by 0.995 dB at 2.763 Mbps. Chrome presented 59.83 fps. Of 33 scheduled P1 calls, 30 finished within a frame. The slowest took 21.092 ms. No arm met all targets.

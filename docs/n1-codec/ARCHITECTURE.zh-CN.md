@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[P1 编码尾延迟、关键帧分批发送与 Chrome 呈现实测](HCODEC-PACE.zh-CN.md)
+
 [IDR 前瞻预算和 P1 量化过渡实测](HCODEC-LOOK.zh-CN.md)
 
 [宏块码控、静态重复编码与文字锐度实测](HCODEC-MB.zh-CN.md)

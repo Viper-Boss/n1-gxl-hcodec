@@ -1,0 +1,192 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={800+i:i for i in range(4)}
++ARMS={900+i:i for i in (0,1,2,4,7)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -68,7 +68,7 @@
+     source = CURRENT / "hardware.py"
+     verify(source, "121364a02da4887fa1508a5b217017af903417c04f79af5925def7cc3ef89437")
+     verify(MOD, "8ebfdfb2999dac78663e61924a8df92177615c897a6d86107910e8c5c7e1009c")
+-    verify(ENGINE, "59e41dcc841d4210108b5f33f8c60e301eb86998a3383b454ad737cebfb18130")
++    verify(ENGINE, "9981cdf1b56ad8ae3cf4c1861e598ea17b080ae9952e34661a7bded63fa28a97")
+     verify(ROOT/"scene.bin","42e492391a598e6be069c64f0cc13ef2202dcf238866f896bd18bbcd9274811a")
+     verify(ROOT/"replay.py","b8dc8e1b57929bfc7a0df4acd7353af3f9de69beadfbdf25c6cc90273591fc42")
+     spec = importlib.util.spec_from_file_location("hardware", source)
+@@ -78,7 +78,7 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "247579712850e11ff5c6a1e69062142cc1c9ba0b3c87c7a3f959224b530b24c1")
++    verify(ENCODER, "04a4c6095ecbb7d1e7cd0cf8bac74ac8afe285ed5fdac63ab0f2f6707375868d")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")
+@@ -103,6 +103,7 @@
+     require(len(timings)==len(stamps["tail"]),"duplicate tail")
+     net=[]
+     bins=[]
++    packets=[]
+     for i,f in enumerate(frames):
+         meta=soak.NET.get(f[8],{})
+         if b'ENQ' not in meta:continue
+@@ -111,14 +112,17 @@
+         tx=[]
+         if send:
+             pop,pack,write,last,slow,count,success,hold=send
++            packets.append([i,*meta[b"STAMP"]])
+             bins.append([i,*meta[b'BINS']])
+             tx=[pop-at,pack-pop,write-pack,last-write,slow,count,success,hold]
+         net.append([i,at-zero//1000,depth,status,*tx])
++    for n in range(0,len(packets),40):
++        emit(kind="packets",batch=packets[n:n+40])
+     for n in range(0,len(bins),100):
+         emit(kind="bins",batch=bins[n:n+100])
+     for n in range(0,len(net),100):
+         emit(kind="sender",batch=net[n:n+100])
+-    for i in range(721,2072,90):
++    for i in range(721,3602,90):
+         if i>=len(frames) or i not in marks:continue
+         q=frames[i][3]
+         k=marks[i]
+@@ -257,6 +261,9 @@
+             guard()
+             mask,pin,boost=320,0,0
+             variant=ARMS[codes[i]]
++            boost=variant&1
++            soak.PACE=bool(variant&2)
++            soak.BUFFER=25 if variant&4 else 0
+             soak.MODE=0
+             extend=320
+             fix=1
+@@ -270,7 +277,7 @@
+             b.command("udevadm","settle","--timeout=2")
+             require(PARAM.read_text().strip()==str(mode) and b.name(0)=="meson-video-decoder"
+                     and "MJPG" in b.command("v4l2-ctl","-d",b.D,"--list-formats-out"), "VDEC")
+-            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}","lab_budget=0","mb_trial=25","mb_reserve=1",f"look_ahead={variant&1}",f"look_ramp={variant>>1}",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
++            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
+             b.command("udevadm","settle","--timeout=2")
+             require(b.name(3)=="meson-venc-h264" and "YM12" in b.command(
+                 "v4l2-ctl","-d",b.E,"--list-formats-out"), "HCODEC")
+@@ -280,7 +287,7 @@
+             require(int(CAP.with_name("mb_trial").read_text())==25,"MB variant")
+             require(CAP.with_name("mb_reserve").read_text().strip()=="Y","reserve")
+             for bit,name in enumerate(["look_ahead","look_ramp"]):
+-                require(CAP.with_name(name).read_text().strip()==("Y" if variant&(1<<bit) else "N"),name)
++                require(CAP.with_name(name).read_text().strip()==("Y" if bit==1 else "N"),name)
+             require(CAP.with_name("edge_trace").read_text().strip()=="N","trace")
+             require(CAP.with_name("edge_qp50").read_text().strip()==("Y" if fix else "N"),"cap")
+             require(CAP.with_name("ordinary_step2_sad").read_text().strip()==str(extend),"ME scope mismatch")
+--- a/test_trial.py
++++ b/test_trial.py
+@@ -82,7 +82,7 @@
+                     pc=patch.object(trial,"CAP")
+                     cap=pc.start()
+                     cap.read_text.return_value="34"
+-                    cap.with_name.return_value.read_text.side_effect=["N","25","Y","N","N","N","Y","320","N","Y","Y","N","40","Y","0","0","0","N","25","Y","Y","Y","N","Y","320","N","Y","Y","N","40","Y","0","0","0"]
++                    cap.with_name.return_value.read_text.side_effect=["N","25","Y","N","Y","N","Y","320","N","Y","Y","N","40","Y","0","0","0","N","25","Y","N","Y","N","Y","320","N","Y","Y","N","40","Y","0","0","0"]
+                     self.addCleanup(pc.stop)
+                     sm=patch.object(trial,"FORCED")
+                     sm.start().read_text.side_effect=list(map(str,trial.CAPS))
+@@ -94,10 +94,10 @@
+                     param.exists.return_value=False
+                     if fail:
+                         with self.assertRaisesRegex(RuntimeError,"shutdown"):
+-                            trial.run(b,["A","B"],800803)
+-                    else:trial.run(b,["A","B"],800803)
++                            trial.run(b,["A","B"],900907)
++                    else:trial.run(b,["A","B"],900907)
+                     flags=[a[2:11] for a in calls if a[:2]==("insmod",trial.ENCODER)]
+-                    self.assertEqual(flags,[("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=0")]+([] if fail=="A" else [("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=1","look_ramp=1")]))
++                    self.assertEqual(flags,[("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]+([] if fail=="A" else [("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]))
+                     caps=[a[-12:-2] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
+                     self.assertEqual(caps,[("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]+([] if fail=="A" else [("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]))
+                     self.assertEqual(rate,30)
+--- a/soak.py
++++ b/soak.py
+@@ -57,7 +57,7 @@
+         def do_GET(self):
+             if self.headers.get('Host')!=f"127.0.0.1:{PORT}" or self.path!=prefix:
+                 return self.send_error(404)
+-            self.reply((BASE/'viewer.html').read_bytes(),True)
++            self.reply((BASE/'viewer.html').read_bytes().replace(b'const targetBuffer=0;',f'const targetBuffer={BUFFER};'.encode()),True)
+         def do_POST(self):
+             if (self.headers.get('Origin')!=f'http://127.0.0.1:{PORT}' or
+                     not self.path.startswith(prefix)):
+@@ -114,6 +114,8 @@
+ 
+ PIN=BOOST=False
+ MODE=0
++PACE=False
++BUFFER=0
+ 
+ def reset_trace(trace,depth,pause,pin,boost):
+     global PIN,BOOST
+@@ -175,7 +177,7 @@
+             state['frames'].append([origin.decode(),*map(int,(key,size,qstart,qend,sub,wait,duration))])
+         elif line.startswith(b'EDGE '):
+             MARKS[len(state["frames"])-1]=list(map(int,line.split()[1:]))
+-        elif line.startswith((b'ENQ ',b'TX ',b'BINS ')):
++        elif line.startswith((b'ENQ ',b'TX ',b'BINS ',b'STAMP ')):
+             op,pts,*rest=line.split()
+             NET.setdefault(int(pts),{})[op]=list(map(int,rest))
+         elif line.startswith(b'INPUT '):
+@@ -265,7 +267,7 @@
+         # Verified synthetic input only. Exclusive, bounded output in lab tmpfs.
+         tap=stack.enter_context((BASE/f"synthetic-{ORDINARY}.bin").open("xb"))
+         engine=subprocess.Popen(args,stdin=cam.stdout,stdout=tap,pass_fds=(dec,enc,heap),
+-            env={'N1_LAB_COMPACT':'1','N1_SYNTHETIC_TAP':'42e49239','N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
++            env={'N1_IDR_SPREAD':str(int(PACE)),'N1_LAB_COMPACT':'1','N1_SYNTHETIC_TAP':'42e49239','N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
+         children.append(engine)
+         cam.stdout.close()
+         thread=threading.Thread(target=consume,args=(engine,state),daemon=True)
+--- a/viewer.html
++++ b/viewer.html
+@@ -10,6 +10,8 @@
+ const sleep=n=>new Promise(r=>setTimeout(r,n));
+ const now=()=>performance.now();
+ let pictures=0, rendered=0, lastSample=-5000, target=null, offset=null, uncertainty=null;
++const targetBuffer=0;
++let callbacks=0, gapTwenty=0, gapForty=0, missed=0, largest=0, lastDisplay=0;
+ let busy=0, started=0, latest=0;
+ async function targets(){
+  while(pc.connectionState!=='closed'){
+@@ -74,6 +76,15 @@
+ }
+ function presented(n,m){
+  video.requestVideoFrameCallback(presented);
++ if(lastDisplay){
++   const delta=m.expectedDisplayTime-lastDisplay;
++   callbacks++;
++   if(delta>20)gapTwenty++;
++   if(delta>40)gapForty++;
++   largest=Math.max(largest,delta);
++   missed+=Math.max(0,m.presentedFrames-rendered-1);
++ }
++ lastDisplay=m.expectedDisplayTime;
+  pictures++;rendered=m.presentedFrames;latest=n;
+  if(!started) started=n;
+  if(m.rtpTimestamp!==undefined){
+@@ -89,7 +100,7 @@
+  pc.ontrack=e=>{video.srcObject=new MediaStream([e.track]);video.play()};
+  const tx=pc.addTransceiver('video',{direction:'recvonly'});
+  tx.setCodecPreferences(RTCRtpReceiver.getCapabilities('video').codecs.filter(c=>c.mimeType==='video/H264'));
+- if('jitterBufferTarget' in tx.receiver)tx.receiver.jitterBufferTarget=0;
++ if('jitterBufferTarget' in tx.receiver)tx.receiver.jitterBufferTarget=targetBuffer;
+  await pc.setLocalDescription(await pc.createOffer());
+  for(let i=0;i<100 && pc.iceGatheringState!=='complete';i++)await sleep(40);
+  const {answer}=await post('offer',JSON.stringify(pc.localDescription));
+@@ -100,7 +111,7 @@
+  for(let i=0;now()<deadline;i++){
+   await sleep(1000);
+   const stats=await pc.getStats();
+-  const row={t:started?now()-started:0,pictures,rendered,connected:+(pc.connectionState==='connected'),
++  const row={t:started?now()-started:0,pictures,rendered,callbacks,gapTwenty,gapForty,missed,largest,buffer:tx.receiver.jitterBufferTarget??-1,connected:+(pc.connectionState==='connected'),
+     age:latest?now()-latest:null,chrome:+(navigator.userAgent.match(/Chrome\/(\d+)/)||[0,0])[1]};
+   for(const s of stats.values()){
+    if(s.type==='inbound-rtp'&&s.kind==='video'){
