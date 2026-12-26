@@ -10,7 +10,7 @@
 
 **[3390 采集卡直连开关与界面预览](docs/n1-codec/UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。合并版 `ea3fae1` 已在一台 N1 上通过空闲检查，实机取流仍待验证。
 
-[混合解码锐度实验与编码等待分析](docs/n1-codec/VDEC-PSCALE-SHARP.zh-CN.md) · [PSCALE 实机记录](docs/n1-codec/VDEC-PSCALE-ABA.zh-CN.md) · 默认关闭。
+[混合解码锐度实验与编码等待分析](docs/n1-codec/VDEC-PSCALE-SHARP.zh-CN.md) · [PSCALE 实测 · 桌面亮度 PSNR 提升 8.21 dB，未校正交替编码耗时下降 12.09%](docs/n1-codec/VDEC-PSCALE-ABA.zh-CN.md) · 默认关闭。
 
 [直采合并补丁、HCODEC 固定索引与对照结果](docs/n1-codec/UVC-IMPORTS.zh-CN.md)
 

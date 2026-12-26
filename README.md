@@ -10,7 +10,7 @@ Stock OneKVM 0.2.9 supplies MJPEG to the independent service. GXL VDEC decodes t
 
 **[Direct camera switch and UI preview](docs/n1-codec/UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The `ea3fae1` bundle passed idle checks on one N1. Live streaming on that build remains unverified.
 
-[Hybrid sharpness experiment and encoder wait analysis](docs/n1-codec/VDEC-PSCALE-SHARP.md) · [PSCALE device record](docs/n1-codec/VDEC-PSCALE-ABA.md) · Off by default.
+[Hybrid sharpness experiment and encoder wait analysis](docs/n1-codec/VDEC-PSCALE-SHARP.md) · [PSCALE desktop test · +8.21 dB Y PSNR and 12.09% less encode time with alternating uncorrected inputs](docs/n1-codec/VDEC-PSCALE-ABA.md) · Off by default.
 
 [Direct capture bundle, HCODEC import reuse and test results](docs/n1-codec/UVC-IMPORTS.md)
 

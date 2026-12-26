@@ -1,0 +1,617 @@
+{
+  "phase_to_mode": [
+    0,
+    3,
+    0
+  ],
+  "pooled_phases": [
+    0,
+    2
+  ],
+  "deltas": {
+    "desktop": {
+      "y_psnr_db": 8.2081,
+      "y_ssim": 0.017096,
+      "decoder_mae_pct": -93.45,
+      "V to V": {
+        "mean_ms": 0.6504,
+        "time_pct": 4.34,
+        "bytes_pct": -41.19
+      },
+      "VC to VC": {
+        "mean_ms": -2.1678,
+        "time_pct": -12.09,
+        "bytes_pct": -68.74
+      },
+      "VC+fixed to VC+fixed": {
+        "mean_ms": 3.2167,
+        "time_pct": 21.0,
+        "bytes_pct": 195.05
+      },
+      "VC+fixed to VC": {
+        "mean_ms": 0.4482,
+        "time_pct": 2.93,
+        "bytes_pct": -13.17
+      }
+    },
+    "scene-q55": {
+      "y_psnr_db": 4.8135,
+      "y_ssim": 0.047479,
+      "decoder_mae_pct": -91.71,
+      "V to V": {
+        "mean_ms": 0.2989,
+        "time_pct": 1.63,
+        "bytes_pct": 31.77
+      },
+      "VC to VC": {
+        "mean_ms": -2.8359,
+        "time_pct": -11.16,
+        "bytes_pct": -79.6
+      },
+      "VC+fixed to VC+fixed": {
+        "mean_ms": 1.5241,
+        "time_pct": 6.52,
+        "bytes_pct": 184.1
+      },
+      "VC+fixed to VC": {
+        "mean_ms": -0.8072,
+        "time_pct": -3.45,
+        "bytes_pct": -35.87
+      }
+    }
+  },
+  "quality": {
+    "desktop/0": {
+      "sample_mae": [
+        2.24946,
+        0.67455,
+        0.40682
+      ],
+      "raw_v": {
+        "mae": 2.17809,
+        "bias": -0.13577,
+        "psnr": 30.3996,
+        "ssim": 0.9808511
+      },
+      "raw_ref": {
+        "mae": 1.76085,
+        "bias": 0.86627,
+        "psnr": 38.48397,
+        "ssim": 0.9969445
+      },
+      "v_ref": {
+        "mae": 2.95539,
+        "bias": 1.00204,
+        "psnr": 30.23766,
+        "ssim": 0.9798467
+      },
+      "matched_v": {
+        "mae": 0.12227,
+        "bias": -0.11058,
+        "psnr": 56.5378,
+        "ssim": 0.9996355
+      },
+      "matched_ref": {
+        "mae": 2.93997,
+        "bias": 0.89146,
+        "psnr": 30.21478,
+        "ssim": 0.9799356
+      }
+    },
+    "scene-q55/0": {
+      "sample_mae": [
+        6.18994,
+        2.08019,
+        2.57074
+      ],
+      "raw_v": {
+        "mae": 6.09437,
+        "bias": -0.44503,
+        "psnr": 25.00361,
+        "ssim": 0.9403137
+      },
+      "raw_ref": {
+        "mae": 3.61447,
+        "bias": 0.10061,
+        "psnr": 29.78016,
+        "ssim": 0.984566
+      },
+      "v_ref": {
+        "mae": 6.18933,
+        "bias": 0.54564,
+        "psnr": 25.05255,
+        "ssim": 0.9369759
+      },
+      "matched_v": {
+        "mae": 0.40987,
+        "bias": -0.40413,
+        "psnr": 51.8669,
+        "ssim": 0.9994397
+      },
+      "matched_ref": {
+        "mae": 5.93733,
+        "bias": 0.1415,
+        "psnr": 25.06207,
+        "ssim": 0.9375261
+      }
+    },
+    "desktop/1": {
+      "sample_mae": [
+        0.14718,
+        0.6126,
+        0.37284
+      ],
+      "raw_v": {
+        "mae": 0.14263,
+        "bias": -0.11704,
+        "psnr": 55.81001,
+        "ssim": 0.9999332
+      },
+      "raw_ref": {
+        "mae": 1.76085,
+        "bias": 0.86627,
+        "psnr": 38.48397,
+        "ssim": 0.9969445
+      },
+      "v_ref": {
+        "mae": 1.77568,
+        "bias": 0.9833,
+        "psnr": 38.44577,
+        "ssim": 0.9969422
+      },
+      "matched_v": {
+        "mae": 2.13519,
+        "bias": -0.09185,
+        "psnr": 30.57934,
+        "ssim": 0.9817289
+      },
+      "matched_ref": {
+        "mae": 2.93997,
+        "bias": 0.89146,
+        "psnr": 30.21478,
+        "ssim": 0.9799356
+      }
+    },
+    "scene-q55/1": {
+      "sample_mae": [
+        0.49996,
+        0.3507,
+        0.68249
+      ],
+      "raw_v": {
+        "mae": 0.50522,
+        "bias": -0.40789,
+        "psnr": 50.12619,
+        "ssim": 0.9997007
+      },
+      "raw_ref": {
+        "mae": 3.61447,
+        "bias": 0.10061,
+        "psnr": 29.78016,
+        "ssim": 0.984566
+      },
+      "v_ref": {
+        "mae": 3.8174,
+        "bias": 0.5085,
+        "psnr": 29.86605,
+        "ssim": 0.9844549
+      },
+      "matched_v": {
+        "mae": 5.91975,
+        "bias": -0.367,
+        "psnr": 25.27791,
+        "ssim": 0.9431325
+      },
+      "matched_ref": {
+        "mae": 5.93733,
+        "bias": 0.1415,
+        "psnr": 25.06207,
+        "ssim": 0.9375261
+      }
+    },
+    "desktop/2": {
+      "sample_mae": [
+        2.24946,
+        0.67455,
+        0.40682
+      ],
+      "raw_v": {
+        "mae": 2.17809,
+        "bias": -0.13577,
+        "psnr": 30.3996,
+        "ssim": 0.9808511
+      },
+      "raw_ref": {
+        "mae": 1.76085,
+        "bias": 0.86627,
+        "psnr": 38.48397,
+        "ssim": 0.9969445
+      },
+      "v_ref": {
+        "mae": 2.95539,
+        "bias": 1.00204,
+        "psnr": 30.23766,
+        "ssim": 0.9798467
+      },
+      "matched_v": {
+        "mae": 0.12227,
+        "bias": -0.11058,
+        "psnr": 56.5378,
+        "ssim": 0.9996355
+      },
+      "matched_ref": {
+        "mae": 2.93997,
+        "bias": 0.89146,
+        "psnr": 30.21478,
+        "ssim": 0.9799356
+      }
+    },
+    "scene-q55/2": {
+      "sample_mae": [
+        6.18994,
+        2.08019,
+        2.57074
+      ],
+      "raw_v": {
+        "mae": 6.09437,
+        "bias": -0.44503,
+        "psnr": 25.00361,
+        "ssim": 0.9403137
+      },
+      "raw_ref": {
+        "mae": 3.61447,
+        "bias": 0.10061,
+        "psnr": 29.78016,
+        "ssim": 0.984566
+      },
+      "v_ref": {
+        "mae": 6.18933,
+        "bias": 0.54564,
+        "psnr": 25.05255,
+        "ssim": 0.9369759
+      },
+      "matched_v": {
+        "mae": 0.40987,
+        "bias": -0.40413,
+        "psnr": 51.8669,
+        "ssim": 0.9994397
+      },
+      "matched_ref": {
+        "mae": 5.93733,
+        "bias": 0.1415,
+        "psnr": 25.06207,
+        "ssim": 0.9375261
+      }
+    }
+  },
+  "encodes": {
+    "desktop/V/0": {
+      "frames": 96,
+      "mean_ms": 14.92585,
+      "p95_ms": 16.59587,
+      "within_60fps": 92,
+      "submit_ms": 0.40244,
+      "wait_ms": 14.31488,
+      "irq_ms": 13.59374,
+      "paired": 96,
+      "qp": 23.875,
+      "bytes": 4004.042
+    },
+    "desktop/V/1": {
+      "frames": 96,
+      "mean_ms": 15.65212,
+      "p95_ms": 17.93197,
+      "within_60fps": 68,
+      "submit_ms": 0.43521,
+      "wait_ms": 15.05791,
+      "irq_ms": 14.4802,
+      "paired": 96,
+      "qp": 26.771,
+      "bytes": 2353.521
+    },
+    "desktop/V/2": {
+      "frames": 96,
+      "mean_ms": 15.07757,
+      "p95_ms": 17.16271,
+      "within_60fps": 89,
+      "submit_ms": 0.39763,
+      "wait_ms": 14.4409,
+      "irq_ms": 13.60424,
+      "paired": 96,
+      "qp": 23.875,
+      "bytes": 3999.302
+    },
+    "desktop/V/pooled": {
+      "frames": 192,
+      "mean_ms": 15.00171,
+      "p95_ms": 16.97917,
+      "within_60fps": 181,
+      "submit_ms": 0.40004,
+      "wait_ms": 14.37789,
+      "irq_ms": 13.59899,
+      "paired": 192,
+      "qp": 23.875,
+      "bytes": 4001.672
+    },
+    "desktop/VC+fixed/0": {
+      "frames": 96,
+      "mean_ms": 15.12493,
+      "p95_ms": 17.04392,
+      "within_60fps": 90,
+      "submit_ms": 0.43835,
+      "wait_ms": 14.49509,
+      "irq_ms": 13.97092,
+      "paired": 96,
+      "qp": 27.5,
+      "bytes": 4141.271,
+      "vdec_ms": 14.9967,
+      "cpu_source_ms": 15.25316
+    },
+    "desktop/VC+fixed/1": {
+      "frames": 96,
+      "mean_ms": 18.53742,
+      "p95_ms": 20.00229,
+      "within_60fps": 0,
+      "submit_ms": 0.4136,
+      "wait_ms": 17.71759,
+      "irq_ms": 16.9982,
+      "paired": 94,
+      "qp": 39.404,
+      "bytes": 12220.812,
+      "vdec_ms": 18.6543,
+      "cpu_source_ms": 18.42055
+    },
+    "desktop/VC+fixed/2": {
+      "frames": 96,
+      "mean_ms": 15.51646,
+      "p95_ms": 17.52492,
+      "within_60fps": 76,
+      "submit_ms": 0.50503,
+      "wait_ms": 14.76781,
+      "irq_ms": 14.04307,
+      "paired": 96,
+      "qp": 27.5,
+      "bytes": 4142.604,
+      "vdec_ms": 15.34012,
+      "cpu_source_ms": 15.69281
+    },
+    "desktop/VC+fixed/pooled": {
+      "frames": 192,
+      "mean_ms": 15.3207,
+      "p95_ms": 17.30825,
+      "within_60fps": 166,
+      "submit_ms": 0.47169,
+      "wait_ms": 14.63145,
+      "irq_ms": 14.00699,
+      "paired": 192,
+      "qp": 27.5,
+      "bytes": 4141.938,
+      "vdec_ms": 15.16841,
+      "cpu_source_ms": 15.47298
+    },
+    "desktop/VC/0": {
+      "frames": 96,
+      "mean_ms": 17.97844,
+      "p95_ms": 19.04248,
+      "within_60fps": 0,
+      "submit_ms": 0.42374,
+      "wait_ms": 17.19042,
+      "irq_ms": 16.50727,
+      "paired": 96,
+      "qp": 40.042,
+      "bytes": 11502.458,
+      "vdec_ms": 17.78887,
+      "cpu_source_ms": 18.16802
+    },
+    "desktop/VC/1": {
+      "frames": 96,
+      "mean_ms": 15.76889,
+      "p95_ms": 17.99289,
+      "within_60fps": 63,
+      "submit_ms": 0.48194,
+      "wait_ms": 15.0607,
+      "irq_ms": 14.4179,
+      "paired": 96,
+      "qp": 27.5,
+      "bytes": 3596.375,
+      "vdec_ms": 15.68787,
+      "cpu_source_ms": 15.84991
+    },
+    "desktop/VC/2": {
+      "frames": 96,
+      "mean_ms": 17.89487,
+      "p95_ms": 19.02482,
+      "within_60fps": 3,
+      "submit_ms": 0.36707,
+      "wait_ms": 17.1879,
+      "irq_ms": 16.50001,
+      "paired": 96,
+      "qp": 40.042,
+      "bytes": 11503.802,
+      "vdec_ms": 17.73043,
+      "cpu_source_ms": 18.05931
+    },
+    "desktop/VC/pooled": {
+      "frames": 192,
+      "mean_ms": 17.93666,
+      "p95_ms": 19.03915,
+      "within_60fps": 3,
+      "submit_ms": 0.3954,
+      "wait_ms": 17.18916,
+      "irq_ms": 16.50364,
+      "paired": 192,
+      "qp": 40.042,
+      "bytes": 11503.13,
+      "vdec_ms": 17.75965,
+      "cpu_source_ms": 18.11366
+    },
+    "scene-q55/V/0": {
+      "frames": 96,
+      "mean_ms": 18.30242,
+      "p95_ms": 21.11559,
+      "within_60fps": 28,
+      "submit_ms": 0.427,
+      "wait_ms": 17.68311,
+      "irq_ms": 17.00666,
+      "paired": 96,
+      "qp": 28.479,
+      "bytes": 3409.25
+    },
+    "scene-q55/V/1": {
+      "frames": 96,
+      "mean_ms": 18.67866,
+      "p95_ms": 21.29805,
+      "within_60fps": 12,
+      "submit_ms": 0.35513,
+      "wait_ms": 18.10965,
+      "irq_ms": 17.41848,
+      "paired": 95,
+      "qp": 28.589,
+      "bytes": 4493.031
+    },
+    "scene-q55/V/2": {
+      "frames": 96,
+      "mean_ms": 18.4572,
+      "p95_ms": 21.37768,
+      "within_60fps": 25,
+      "submit_ms": 0.53375,
+      "wait_ms": 17.69404,
+      "irq_ms": 17.04694,
+      "paired": 96,
+      "qp": 28.479,
+      "bytes": 3410.396
+    },
+    "scene-q55/V/pooled": {
+      "frames": 192,
+      "mean_ms": 18.37981,
+      "p95_ms": 21.26872,
+      "within_60fps": 53,
+      "submit_ms": 0.48037,
+      "wait_ms": 17.68858,
+      "irq_ms": 17.0268,
+      "paired": 192,
+      "qp": 28.479,
+      "bytes": 3409.823
+    },
+    "scene-q55/VC+fixed/0": {
+      "frames": 96,
+      "mean_ms": 23.42491,
+      "p95_ms": 25.20898,
+      "within_60fps": 0,
+      "submit_ms": 0.49512,
+      "wait_ms": 22.55086,
+      "irq_ms": 21.72847,
+      "paired": 96,
+      "qp": 43.562,
+      "bytes": 10028.479,
+      "vdec_ms": 24.08832,
+      "cpu_source_ms": 22.7615
+    },
+    "scene-q55/VC+fixed/1": {
+      "frames": 96,
+      "mean_ms": 24.91033,
+      "p95_ms": 26.84133,
+      "within_60fps": 0,
+      "submit_ms": 0.42882,
+      "wait_ms": 23.74257,
+      "irq_ms": 23.00181,
+      "paired": 96,
+      "qp": 42.625,
+      "bytes": 28491.354,
+      "vdec_ms": 25.13802,
+      "cpu_source_ms": 24.68263
+    },
+    "scene-q55/VC+fixed/2": {
+      "frames": 96,
+      "mean_ms": 23.34745,
+      "p95_ms": 25.3206,
+      "within_60fps": 0,
+      "submit_ms": 0.55266,
+      "wait_ms": 22.40356,
+      "irq_ms": 21.74147,
+      "paired": 96,
+      "qp": 43.562,
+      "bytes": 10028.479,
+      "vdec_ms": 24.09755,
+      "cpu_source_ms": 22.59736
+    },
+    "scene-q55/VC+fixed/pooled": {
+      "frames": 192,
+      "mean_ms": 23.38618,
+      "p95_ms": 25.20898,
+      "within_60fps": 0,
+      "submit_ms": 0.52389,
+      "wait_ms": 22.47721,
+      "irq_ms": 21.73497,
+      "paired": 192,
+      "qp": 43.562,
+      "bytes": 10028.479,
+      "vdec_ms": 24.09294,
+      "cpu_source_ms": 22.67943
+    },
+    "scene-q55/VC/0": {
+      "frames": 96,
+      "mean_ms": 25.40486,
+      "p95_ms": 27.41634,
+      "within_60fps": 0,
+      "submit_ms": 0.41772,
+      "wait_ms": 24.19578,
+      "irq_ms": 23.31231,
+      "paired": 96,
+      "qp": 43.583,
+      "bytes": 31519.542,
+      "vdec_ms": 26.11037,
+      "cpu_source_ms": 24.69935
+    },
+    "scene-q55/VC/1": {
+      "frames": 96,
+      "mean_ms": 22.579,
+      "p95_ms": 25.15477,
+      "within_60fps": 0,
+      "submit_ms": 0.47793,
+      "wait_ms": 21.79376,
+      "irq_ms": 20.99823,
+      "paired": 96,
+      "qp": 29.083,
+      "bytes": 6431.312,
+      "vdec_ms": 22.58749,
+      "cpu_source_ms": 22.57051
+    },
+    "scene-q55/VC/2": {
+      "frames": 96,
+      "mean_ms": 25.4249,
+      "p95_ms": 27.73338,
+      "within_60fps": 0,
+      "submit_ms": 0.42325,
+      "wait_ms": 24.16828,
+      "irq_ms": 23.30345,
+      "paired": 96,
+      "qp": 43.583,
+      "bytes": 31519.542,
+      "vdec_ms": 26.09836,
+      "cpu_source_ms": 24.75144
+    },
+    "scene-q55/VC/pooled": {
+      "frames": 192,
+      "mean_ms": 25.41488,
+      "p95_ms": 27.41634,
+      "within_60fps": 0,
+      "submit_ms": 0.42049,
+      "wait_ms": 24.18203,
+      "irq_ms": 23.30788,
+      "paired": 192,
+      "qp": 43.583,
+      "bytes": 31519.542,
+      "vdec_ms": 26.10437,
+      "cpu_source_ms": 24.72539
+    }
+  },
+  "restored": {
+    "kind": "restored",
+    "stock": true,
+    "onekvm_unchanged": true,
+    "temp_mc": 42000,
+    "seconds": 60.907,
+    "warnings": 0
+  }
+}

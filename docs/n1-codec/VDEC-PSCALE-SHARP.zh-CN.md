@@ -2,7 +2,7 @@
 
 [English](VDEC-PSCALE-SHARP.md) · [原始审阅 PR #1](https://github.com/Viper-Boss/n1-gxl-hcodec/pull/1) · [驱动补丁](vdec-pscale-sharp-luma.patch) · [历史数据复算](vdec-pscale-tests/reference.json) · [30 分钟实拍](ADAPTIVE-60.zh-CN.md)
 
-**默认关闭。** [实机记录](VDEC-PSCALE-ABA.zh-CN.md) 更新了目标内核编译和验证状态。下方的历史统计来自原驱动。审阅来自 LYJ-R 的 `fb36d8b`，基于 `ea3fae1`。
+**默认关闭。** [实机记录](VDEC-PSCALE-ABA.zh-CN.md) 已完成 0 → 3 → 0 合成图对照，模式 3 桌面亮度 PSNR 提高 8.21 dB。下方的历史统计来自原驱动。审阅来自 LYJ-R 的 `fb36d8b`，基于 `ea3fae1`。
 
 ## 为什么先改解码端
 
@@ -70,7 +70,9 @@ python3 "$d/check_build.py" "$VDEC_SRC" "$KDIR" --cross "$CROSS_COMPILE"
 - 目标是 `6.18.65-ophub`，本地缺少对应头文件和符号表。默认构建检查拒绝相邻内核。仅在另加 `--api-only` 时，使用 [ophub 6.18.69 包](https://github.com/ophub/kernel/releases/download/kernel_stable/deb-6.18.69.tar.gz) 在 WSL 做了 API 检查。压缩包 SHA-256 为 `b7f79cb05d0855eae77bcf598fc35edf5c495fd92600714cd93ac191b7f5e8b2`，内层 headers 包也通过校验。ARM64 头文件自带的 fixdep 和 modpost 在 QEMU 下运行。
 - 基线、单独 PSCALE、PSCALE 加回收唤醒都通过编译和 MODPOST。叠加顺序互换后源码一致，三者的模块名、依赖、vermagic 一致。交叉 GCC 15.2 与内核的 Arm GNU 15.3.Rel2 不同，缺少 vmlinux 跳过 BTF。没有分发二进制。相邻版本模块不能用于目标 N1。
 
-## 真机验收顺序
+## 原定验收顺序与后续工作
+
+前两步已完成，另在同一轮内进行了预解码帧交替编码。尚未做动态实拍和浏览器验收。
 
 1. 先核对设备、架构、运行内核、目标头文件、配置、符号、固件、模块哈希、ABI、温度、空闲状态和恢复路径。使用匹配工具链重新编译。不可达、占用或版本不符就停止。
 2. 在一次限时合成图实验内，用同一候选模块按 **0 → 3 → 0** 重新加载。保持原回收策略，使用相同的 1080p 4:2:2 桌面和彩色纹理，保持 CPU 参考未经校正。不读采集卡，不改 OneKVM。记录 Y/U/V 误差、偏移、彩边、亮度响应及内核告警。首尾基线应能复现。遇到异常、超时、色偏或新内核告警立即终止，卸载候选并恢复和核验原驱动。模式 0 只恢复系数，无法代替模块恢复。

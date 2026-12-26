@@ -2,7 +2,7 @@
 
 [中文](VDEC-PSCALE-SHARP.zh-CN.md) · [Original review, PR #1](https://github.com/Viper-Boss/n1-gxl-hcodec/pull/1) · [Kernel patch](vdec-pscale-sharp-luma.patch) · [Historical replay](vdec-pscale-tests/reference.json) · [30-minute run](ADAPTIVE-60.md)
 
-**Off by default.** See the [device record](VDEC-PSCALE-ABA.md) for the target build and current validation status. Historical results below use the original filter. Based on LYJ-R’s review at `fb36d8b` against `ea3fae1`.
+**Off by default.** See the [device record](VDEC-PSCALE-ABA.md) for the completed 0 → 3 → 0 comparison. Mode 3 improved desktop Y PSNR by 8.21 dB. Historical results below use the original filter. Based on LYJ-R’s review at `fb36d8b` against `ea3fae1`.
 
 ## Why investigate the decoder
 
@@ -70,7 +70,9 @@ python3 "$d/check_build.py" "$VDEC_SRC" "$KDIR" --cross "$CROSS_COMPILE"
 - Target `6.18.65-ophub` headers and symbol table were unavailable locally. The default check rejected a different kernel. An explicit `--api-only` run used [ophub 6.18.69](https://github.com/ophub/kernel/releases/download/kernel_stable/deb-6.18.69.tar.gz) in WSL. Archive SHA-256 was `b7f79cb05d0855eae77bcf598fc35edf5c495fd92600714cd93ac191b7f5e8b2`. The inner headers checksum passed. The package's AArch64 fixdep and modpost ran under QEMU.
 - Base, PSCALE and PSCALE plus recycle wake passed compilation and MODPOST. Both patch orders yielded identical sources. Module name, dependencies and vermagic matched across the three variants. Cross GCC 15.2 differed from the kernel's Arm GNU 15.3.Rel2. BTF was skipped without vmlinux. No binaries are distributed. Never load the adjacent release build on the target N1.
 
-## Hardware acceptance sequence
+## Original acceptance sequence and follow-up
+
+Steps 1 and 2 are complete. The same trial also measured alternating predecoded frames. Live motion and browser validation remain open.
 
 1. Verify device identity, architecture, running kernel, headers, configuration, symbols, firmware, module hashes, ABI, temperature, idle state and restoration path. Rebuild using the matching toolchain. Stop if unavailable, busy or mismatched.
 2. Within one bounded synthetic trial, reload the same candidate with **0 → 3 → 0**, stock recycling and identical 1080p 4:2:2 desktop and colored texture inputs. Keep the CPU reference uncorrected. Leave the capture card and OneKVM alone. Record Y/U/V error, bias, color edges, luma response and kernel warnings. Require reproducible controls. Abort on anomalies, timeout, color shifts or new warnings. Remove the candidate and verify the original driver is back. Mode 0 restores only the table.

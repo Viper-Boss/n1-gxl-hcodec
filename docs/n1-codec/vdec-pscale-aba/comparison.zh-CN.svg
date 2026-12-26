@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 584" width="1120" height="584">
+<title>N1 实测   /   文字保真度与交替编码</title>
+<rect width="1120" height="584" rx="20" fill="#0c1728"/>
+<g font-family="Arial, Microsoft YaHei, Noto Sans CJK SC, sans-serif">
+<text x="38" y="52" fill="#f1f5f9" font-size="30" font-weight="700">N1 实测   /   文字保真度与交替编码</text>
+<text x="38" y="88" fill="#b8c9da" font-size="19" font-weight="400">1080p 合成图    /    软硬交替，关闭 CPU 亮度校正</text>
+<rect x="785" y="39" width="18.00" height="18" rx="5" fill="#9cb7e9"/>
+<text x="813" y="56" fill="#9cb7e9" font-size="20" font-weight="700">模式 0</text>
+<rect x="943" y="39" width="18.00" height="18" rx="5" fill="#51e1be"/>
+<text x="971" y="56" fill="#51e1be" font-size="20" font-weight="700">模式 3</text>
+<rect x="32" y="118" width="516.00" height="392" rx="13" fill="#14253b"/>
+<text x="56" y="161" fill="#f1f5f9" font-size="23" font-weight="700">解码亮度 PSNR    /    dB ↑</text>
+<text x="56" y="207" fill="#b8c9da" font-size="19" font-weight="400">桌面细字</text>
+<rect x="56" y="225" width="285.10" height="23" rx="5" fill="#9cb7e9"/>
+<text x="353.1" y="244" fill="#9cb7e9" font-size="19" font-weight="700">30.24</text>
+<rect x="56" y="262" width="362.49" height="23" rx="5" fill="#51e1be"/>
+<text x="430.49" y="281" fill="#51e1be" font-size="19" font-weight="700">38.45</text>
+<text x="56" y="353" fill="#b8c9da" font-size="19" font-weight="400">密集纹理</text>
+<rect x="56" y="371" width="236.21" height="23" rx="5" fill="#9cb7e9"/>
+<text x="304.21" y="390" fill="#9cb7e9" font-size="19" font-weight="700">25.05</text>
+<rect x="56" y="408" width="281.59" height="23" rx="5" fill="#51e1be"/>
+<text x="349.59" y="427" fill="#51e1be" font-size="19" font-weight="700">29.87</text>
+<text x="56" y="483" fill="#b8c9da" font-size="18" font-weight="400">与 JPEG 压缩前原图比较</text>
+<rect x="572" y="118" width="516.00" height="392" rx="13" fill="#14253b"/>
+<text x="596" y="161" fill="#f1f5f9" font-size="23" font-weight="700">H.264 编码均值    /    ms ↓</text>
+<text x="596" y="207" fill="#b8c9da" font-size="19" font-weight="400">桌面细字</text>
+<rect x="596" y="225" width="236.76" height="23" rx="5" fill="#9cb7e9"/>
+<text x="844.76" y="244" fill="#9cb7e9" font-size="19" font-weight="700">17.94</text>
+<rect x="596" y="262" width="208.15" height="23" rx="5" fill="#51e1be"/>
+<text x="828.0" y="281" fill="#51e1be" font-size="19" font-weight="700">15.77</text>
+<text x="596" y="353" fill="#b8c9da" font-size="19" font-weight="400">密集纹理</text>
+<rect x="596" y="371" width="335.48" height="23" rx="5" fill="#9cb7e9"/>
+<text x="943.48" y="390" fill="#9cb7e9" font-size="19" font-weight="700">25.41</text>
+<rect x="596" y="408" width="298.04" height="23" rx="5" fill="#51e1be"/>
+<text x="906.04" y="427" fill="#51e1be" font-size="19" font-weight="700">22.58</text>
+<path d="M816.0 202 V445" stroke="#ffcd7a" stroke-width="2" stroke-dasharray="5 5"/>
+<text x="596" y="483" fill="#ffcd7a" font-size="18" font-weight="400">虚线为 60 fps 的单帧预算 16.67 ms</text>
+<text x="38" y="555" fill="#b8c9da" font-size="18" font-weight="400">0 → 3 → 0     每场景合并两次基线 192 帧，对比模式 3 的 96 帧。编码计时只含 P 帧。</text>
+</g></svg>
