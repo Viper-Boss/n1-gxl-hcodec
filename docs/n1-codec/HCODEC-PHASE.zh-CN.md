@@ -1,5 +1,7 @@
 # N1 GXL · P1 保护、自适应让行和 OUTPUT 出队
 
+[QBUF 分段与事件让行](HCODEC-EVENT.zh-CN.md)
+
 [English](HCODEC-PHASE.md) · [内核计时](hcodec-phase/kernel.patch) · [软解候选](hcodec-phase/engine.patch) · [实验补丁](hcodec-phase/lab.patch) · [复核](hcodec-phase/README.md) · [完整统计](hcodec-phase/summary.json)
 
 **未同时达标。暂不启用新策略。** P 组超时帧数最少（21/3,783），但启动 P1 仍超时。PA 联测有 41/3,781 张 P 超过 16.67 ms，多于 SN 的 34/3,783 和 SN2 的 27/3,786。PA 最慢一帧降至 18.984 ms，却未稳定满足帧预算。各组平均码率都低于 3 Mbps。

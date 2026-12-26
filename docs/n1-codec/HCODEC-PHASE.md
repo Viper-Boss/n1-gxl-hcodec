@@ -1,5 +1,7 @@
 # N1 GXL · P1 protection, adaptive deferral and OUTPUT dequeue
 
+[QBUF timing and event deferral](HCODEC-EVENT.md)
+
 [中文](HCODEC-PHASE.zh-CN.md) · [Kernel timing](hcodec-phase/kernel.patch) · [Candidates](hcodec-phase/engine.patch) · [Harness](hcodec-phase/lab.patch) · [Review](hcodec-phase/README.md) · [Metrics](hcodec-phase/summary.json)
 
 **The joint target remains open. Keep both changes experimental.** P had the fewest misses (21/3,783) but still missed the startup P1. PA missed 41/3,781 P calls, more than SN at 34/3,783 and SN2 at 27/3,786. PA reduced the peak to 18.984 ms but failed to meet every deadline. All arms averaged under 3 Mbps.

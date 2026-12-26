@@ -1,0 +1,127 @@
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -189,6 +189,74 @@
+ // Single-encoder replay harness only. Never delay while holding a surface.
+ static LAB_PHASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+ 
++// The encoder never waits for a decoder. Register before checking the
++// snapshot, then use an epoch compare-and-wait to close the lost-wake gap.
++// Same bounded request as fixed sleep. No shared surface is held here.
++#[derive(Default)]
++struct ReturnEvent {
++    epoch: std::sync::atomic::AtomicU32,
++    waiters: std::sync::atomic::AtomicU32,
++}
++static RETURN_EVENT: ReturnEvent = ReturnEvent {
++    epoch: std::sync::atomic::AtomicU32::new(0),
++    waiters: std::sync::atomic::AtomicU32::new(0),
++};
++
++impl ReturnEvent {
++    fn complete(&self) {
++        self.epoch.fetch_add(1, Ordering::SeqCst);
++        if self.waiters.load(Ordering::SeqCst) != 0 {
++            unsafe {
++                libc::syscall(libc::SYS_futex, self.epoch.as_ptr(),
++                    libc::FUTEX_WAKE | libc::FUTEX_PRIVATE_FLAG, i32::MAX);
++            }
++        }
++    }
++
++    fn defer(&self, phase: &std::sync::atomic::AtomicU64, expected: u64, us: u64) -> usize {
++        let epoch = self.epoch.load(Ordering::SeqCst);
++        self.waiters.fetch_add(1, Ordering::SeqCst);
++        let outcome = if phase.load(Ordering::SeqCst) != expected {
++            2
++        } else {
++            let timeout = libc::timespec { tv_sec: 0, tv_nsec: (us * 1000) as _ };
++            let rc = unsafe {
++                libc::syscall(libc::SYS_futex, self.epoch.as_ptr(),
++                    libc::FUTEX_WAIT | libc::FUTEX_PRIVATE_FLAG, epoch, &timeout)
++            };
++            if rc == 0 { 0 } else {
++                match std::io::Error::last_os_error().raw_os_error() {
++                    Some(libc::ETIMEDOUT) => 1,
++                    Some(libc::EAGAIN) => 2,
++                    _ => 3, // Interrupted or unavailable. Never extend the deadline.
++                }
++            }
++        };
++        self.waiters.fetch_sub(1, Ordering::SeqCst);
++        outcome
++    }
++}
++
++#[test]
++fn return_event_bounds() {
++    let e = ReturnEvent::default();
++    let p = std::sync::atomic::AtomicU64::new(10);
++    assert_eq!(e.defer(&p, 9, 180), 2);
++    assert_eq!(e.defer(&p, 10, 180), 1);
++    std::thread::scope(|s| {
++        let join = s.spawn(|| e.defer(&p, 10, 200_000));
++        let t = Instant::now();
++        while e.waiters.load(Ordering::SeqCst) == 0 && t.elapsed().as_millis() < 100 {
++            std::thread::yield_now();
++        }
++        p.store(0, Ordering::SeqCst);
++        e.complete();
++        assert!(matches!(join.join().unwrap(), 0 | 2));
++    });
++    assert_eq!(e.waiters.load(Ordering::SeqCst), 0);
++    assert_eq!(e.epoch.load(Ordering::SeqCst), 1);
++}
++
+ fn near_return(start: u64, now: u64) -> bool {
+     start != 0 && (12_500_000..16_670_000).contains(&now.saturating_sub(start))
+ }
+@@ -262,13 +330,14 @@
+                 let lab = !hardware && std::env::var("N1_SYNTHETIC_TAP").as_deref() == Ok("42e49239");
+                 let flags = if lab {
+                     std::env::var("N1_CPU_TRIAL").ok().and_then(|v| v.parse::<u8>().ok())
+-                        .filter(|v| matches!(*v, 0 | 3 | 7 | 11 | 15)).unwrap_or(0)
++                        .filter(|v| matches!(*v, 0 | 2 | 3 | 17 | 19)).unwrap_or(0)
+                 } else { 0 };
+                 let mut jobs_seen = 0u64;
+                 let mut hits = 0u64;
+                 let (mut protected_hits, mut protected_pauses, mut pauses, mut request) = (0u64,0u64,0u64,0u64);
+                 let mut slept = 0u64;
+                 let mut max_pause = 0u64;
++                let mut events = [0u64; 4];
+                 if lab {
+                     // Linux pid=0 selects only this calling software thread.
+                     let prior = unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+@@ -301,7 +370,11 @@
+                                 request += us;
+                                 // A single bounded request. The scheduler can resume us later.
+                                 let before = Instant::now();
+-                                std::thread::sleep(std::time::Duration::from_micros(us));
++                                if flags & 16 != 0 {
++                                    events[RETURN_EVENT.defer(&LAB_PHASE, snapshot, us)] += 1;
++                                } else {
++                                    std::thread::sleep(std::time::Duration::from_micros(us));
++                                }
+                                 let elapsed = before.elapsed().as_nanos() as u64;
+                                 slept += elapsed;
+                                 max_pause = max_pause.max(elapsed);
+@@ -352,7 +425,7 @@
+                     }
+                 }
+                 if lab {
+-                    eprintln!("CPU_STATS {id} {jobs_seen} {hits} {slept} {max_pause} {protected_hits} {protected_pauses} {pauses} {request}");
++                    eprintln!("CPU_STATS {id} {jobs_seen} {hits} {slept} {max_pause} {protected_hits} {protected_pauses} {pauses} {request} {} {} {} {}", events[0], events[1], events[2], events[3]);
+                 }
+             })
+             .map_err(|cause| error(cause.to_string()))?;
+@@ -444,7 +517,10 @@
+                         &mut timing,
+                         &mut risk, adaptive.filter(|_| refresh).map(|on| (on, frame.jpeg_bytes)),
+                     );
+-                    if synthetic { LAB_PHASE.store(0, Ordering::Release); }
++                    if synthetic {
++                        LAB_PHASE.store(0, Ordering::SeqCst);
++                        RETURN_EVENT.complete();
++                    }
+                     if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
+                         result = Err(error("HCODEC ignored requested keyframe"));
+                     }

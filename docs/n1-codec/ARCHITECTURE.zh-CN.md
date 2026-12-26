@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[QBUF 分段与事件让行](HCODEC-EVENT.zh-CN.md)
+
 [P1 保护、自适应让行与 OUTPUT 出队实测](HCODEC-PHASE.zh-CN.md)
 
 [软解让行、后台任务竞争和编码尾部实测](HCODEC-YIELD.zh-CN.md)

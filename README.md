@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[QBUF timing and event deferral](docs/n1-codec/HCODEC-EVENT.md)
+
 [P1 protection, adaptive deferral and OUTPUT dequeue timing](docs/n1-codec/HCODEC-PHASE.md)
 
 [Software decode scheduling, task contention and encoder latency](docs/n1-codec/HCODEC-YIELD.md)

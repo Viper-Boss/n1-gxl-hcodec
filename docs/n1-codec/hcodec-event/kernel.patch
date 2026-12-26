@@ -1,0 +1,119 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -128,7 +128,7 @@
+ 	struct v4l2_ctrl *bitrate, *rc_enable, *gop, *qp_i, *qp_p;
+ 	struct v4l2_ctrl *qp_min, *qp_max, *force_key;
+ 	struct work_struct work;
+-	u64 queued_ns;
++	u64 queued_ns, vb_enter, vb_ready;
+ 	u32 tail_seq;
+ 	struct mutex done_lock;		/* job completion vs CMD_STOP */
+ 
+@@ -489,6 +489,26 @@
+ {
+ 	asm volatile("" : : "r"(seq), "r"(kind), "r"(a), "r"(b),
+ 		     "r"(delay), "r"(switches) : "memory");
++}
++
++/* Single in-flight OUTPUT in the synthetic pressure harness. The driver
++ * callback can overlap the worker, so keep ioctl exit on a separate path. */
++static int trace_qbuf(struct file *file, void *priv, struct v4l2_buffer *buf)
++{
++	struct venc_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
++	u64 start;
++	u32 seq;
++	int ret;
++
++	if (!measure_return || !pressure_trace || !V4L2_TYPE_IS_OUTPUT(buf->type))
++		return v4l2_m2m_ioctl_qbuf(file, priv, buf);
++	seq = READ_ONCE(ctx->out_seq);
++	start = ktime_get_ns();
++	ret = v4l2_m2m_ioctl_qbuf(file, priv, buf);
++	if (!ret && seq)
++		gxl_tail_point(seq, 3, start, READ_ONCE(ctx->vb_enter),
++			       READ_ONCE(ctx->vb_ready), ktime_get_ns());
++	return ret;
+ }
+ 
+ static int tail_dqbuf(struct file *file, void *priv, struct v4l2_buffer *buf)
+@@ -835,7 +855,11 @@
+ 		v4l2_m2m_last_buffer_done(ctx->fh.m2m_ctx, vbuf);
+ 		return;
+ 	}
++	if (pressure_trace && V4L2_TYPE_IS_OUTPUT(vb->type))
++		WRITE_ONCE(ctx->vb_enter, ktime_get_ns());
+ 	v4l2_m2m_buf_queue(ctx->fh.m2m_ctx, vbuf);
++	if (pressure_trace && V4L2_TYPE_IS_OUTPUT(vb->type))
++		WRITE_ONCE(ctx->vb_ready, ktime_get_ns());
+ }
+ 
+ static int venc_start_streaming(struct vb2_queue *vq, unsigned int count)
+@@ -1132,7 +1156,7 @@
+ 	.vidioc_s_parm = venc_s_parm,
+ 	.vidioc_reqbufs = v4l2_m2m_ioctl_reqbufs,
+ 	.vidioc_querybuf = v4l2_m2m_ioctl_querybuf,
+-	.vidioc_qbuf = v4l2_m2m_ioctl_qbuf,
++	.vidioc_qbuf = trace_qbuf,
+ 	.vidioc_dqbuf = tail_dqbuf,
+ 	.vidioc_prepare_buf = v4l2_m2m_ioctl_prepare_buf,
+ 	.vidioc_create_bufs = v4l2_m2m_ioctl_create_bufs,
+@@ -1305,7 +1329,7 @@
+ module_param(bench_tgid, int, 0400);
+ MODULE_PARM_DESC(bench_tgid, "Test controller group for aggregate wait attribution");
+ enum busy_class { HARD, NET, SOFT, WORK, KTHREAD, OWN, USER_TASK, IDLE_TASK,
+-                  JPEG_CPU, VDEC_TASK, CONTROLLER, PYTHON_TASK, SSH_TASK, RUNTIME, SERVICES, HEALTH, NETWORK, STORAGE, NCLASS };
++                  JPEG_CPU, VDEC_TASK, CONTROLLER, PYTHON_TASK, SSH_TASK, RUNTIME, SERVICES, HEALTH, NETWORK, STORAGE, NS_MAIN, NS_THREAD, HOST_MAIN, HOST_THREAD, NCLASS };
+ 
+ /* Best effort on a concurrent rename. Never retain a command or a task ID
+  * in the per-CPU ring, and never acquire task_lock from a scheduling hook.
+@@ -1334,6 +1358,21 @@
+ 	u64 sum[NCLASS], elapsed;
+ 	u32 state;
+ } busy_result;
++
++/* Only classify tasks already in a sched/IRQ hook. No name, namespace
++ * identifier, cgroup path or PID leaves the hook. Nested PID namespace
++ * is a proxy only. Host-PID containers are intentionally not inferred. */
++static u8 busy_scope(struct task_struct *t)
++{
++	struct pid *p = task_pid(t);
++	bool main = t->pid == t->tgid;
++
++	if (!p)
++		return USER_TASK;
++	if (p->level)
++		return main ? NS_MAIN : NS_THREAD;
++	return main ? HOST_MAIN : HOST_THREAD;
++}
+ 
+ static u8 busy_kind(struct busy_ring *r, struct task_struct *t)
+ {
+@@ -1377,7 +1416,7 @@
+ 	if (busy_prefix(t, "smbd") || busy_prefix(t, "smartd") ||
+ 	    busy_prefix(t, "udisks") || busy_prefix(t, "rsync"))
+ 		return STORAGE;
+-	return USER_TASK;
++	return busy_scope(t);
+ }
+ 
+ /* Each entry describes the interval that just ended. IRQ context has
+@@ -1549,6 +1588,7 @@
+ BUSY_MARKER(gxl_load_point)
+ BUSY_MARKER(gxl_roles_point)
+ BUSY_MARKER(gxl_groups_point)
++BUSY_MARKER(gxl_scope_point)
+ #undef BUSY_MARKER
+ #undef BUSY_ARGS
+ 
+@@ -1569,9 +1609,11 @@
+ 	gxl_busy_point(seq, busy_result.state, busy_result.elapsed, s[HARD], s[NET], s[SOFT]);
+ 	gxl_load_point(seq, s[WORK], s[KTHREAD], s[OWN] + s[JPEG_CPU] + s[VDEC_TASK],
+ 		       s[RUNTIME] + s[SERVICES] + s[HEALTH] + s[NETWORK] + s[STORAGE] +
++		       s[NS_MAIN] + s[NS_THREAD] + s[HOST_MAIN] + s[HOST_THREAD] +
+ 		       s[USER_TASK] + s[CONTROLLER] + s[PYTHON_TASK] + s[SSH_TASK], s[IDLE_TASK]);
+ 	gxl_roles_point(seq, s[JPEG_CPU], s[VDEC_TASK], s[CONTROLLER], s[PYTHON_TASK], s[SSH_TASK]);
+ 	gxl_groups_point(seq, s[RUNTIME], s[SERVICES], s[HEALTH], s[NETWORK], s[STORAGE]);
++	gxl_scope_point(seq, s[NS_MAIN], s[NS_THREAD], s[HOST_MAIN], s[HOST_THREAD], s[USER_TASK]);
+ }
+ 
+ void gxl_poll_point(u32 seq, u64 ready);
