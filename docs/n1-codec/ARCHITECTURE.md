@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[First P frame QP experiment](HCODEC-P1.md) · Keep disabled. P1 output shrank 65.7%, P2 missed all 62 deadlines and median browser latency rose 26.80 ms.
+
 [1080p60 live capture and WebRTC](VDEC-PSCALE-LIVE.md) · Mode 3 with raw CPU output presented 59.43 fps and gained 10.09 dB in sampled luma PSNR. Receive bitrate and latency rose. Every first P after a periodic IDR exceeded budget.
 
 [中文](ARCHITECTURE.zh-CN.md) · [Independent service source bundle](n1-codec-source.tar.gz)

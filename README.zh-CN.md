@@ -1,5 +1,7 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
+[首张 P 帧 QP 过渡实测](docs/n1-codec/HCODEC-P1.zh-CN.md) · 保持关闭。首张 P 帧输出缩小 65.7%，第二张 P 帧 62 次全部超时，浏览器延迟中位数增加 26.80 ms。
+
 [1080p60 采集卡与 WebRTC 实测](docs/n1-codec/VDEC-PSCALE-LIVE.zh-CN.md) · 模式 3 配合 CPU 原始软解，浏览器呈现 59.43 fps，抽样亮度 PSNR 提高 10.09 dB。接收码率和延迟上升，周期关键帧后的首张 P 帧全部超时。
 
 [English](N1.md) · [独立控制台、原理图和实测](docs/n1-codec/ARCHITECTURE.zh-CN.md) · [下载预览版](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v0.1.0-n1)

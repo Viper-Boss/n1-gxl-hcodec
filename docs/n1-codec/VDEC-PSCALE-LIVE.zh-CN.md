@@ -1,5 +1,7 @@
 # N1 实拍对照 · 1080p60 混合解码与浏览器播放
 
+[首张 P 帧 QP 过渡实测](HCODEC-P1.zh-CN.md) · 保持关闭。首张 P 帧输出缩小 65.7%，第二张 P 帧 62 次全部超时，浏览器延迟中位数增加 26.80 ms。
+
 [English](VDEC-PSCALE-LIVE.md) · [合成图 0 → 3 → 0](VDEC-PSCALE-ABA.zh-CN.md) · [数值摘要](vdec-pscale-live/summary.json) · [逐帧数据](vdec-pscale-live/live.jsonl.gz) · 2026-12-26
 
 **模式 3 配合 CPU 原始软解，浏览器抽样亮度 PSNR 提高 10.09 dB，实际呈现 59.43 fps。** 平均编码快了 0.39 ms，浏览器接收码率增加 19.3%，延迟中位数增加 6.58 ms。重视文字边缘时值得继续测试，低延迟场景建议保留原默认值。尚未达到逐帧稳定 60 fps。

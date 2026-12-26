@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 530" role="img">
+<title>周期关键帧之后的五张 P 帧</title><rect width="960" height="530" rx="14" fill="#112239"/>
+<g font-family="system-ui,sans-serif" fill="#e5edf6">
+<text x="36" y="47" fill="#e5edf6" font-size="28" text-anchor="start">周期关键帧之后的五张 P 帧</text>
+<text x="37" y="83" fill="#7bc4ff" font-size="18" text-anchor="start">■ A  原始 QP</text>
+<text x="310" y="83" fill="#44dcb3" font-size="18" text-anchor="start">■ B  首张 P 帧取中点</text>
+<text x="70" y="137" fill="#e5edf6" font-size="19" text-anchor="start">平均编码耗时 · 毫秒</text>
+<text x="104" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P1</text>
+<rect x="70" y="216.00" width="30" height="225.00" rx="3" fill="#7bc4ff"/>
+<text x="85" y="207" fill="#7bc4ff" font-size="13" text-anchor="middle">34.8</text>
+<rect x="105" y="225.90" width="30" height="215.10" rx="3" fill="#44dcb3"/>
+<text x="120" y="217" fill="#44dcb3" font-size="13" text-anchor="middle">33.3</text>
+<text x="183" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P2</text>
+<rect x="149" y="348.46" width="30" height="92.54" rx="3" fill="#7bc4ff"/>
+<text x="164" y="339" fill="#7bc4ff" font-size="13" text-anchor="middle">14.3</text>
+<rect x="184" y="271.32" width="30" height="169.68" rx="3" fill="#44dcb3"/>
+<text x="199" y="262" fill="#44dcb3" font-size="13" text-anchor="middle">26.3</text>
+<text x="262" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P3</text>
+<rect x="228" y="351.18" width="30" height="89.82" rx="3" fill="#7bc4ff"/>
+<text x="243" y="342" fill="#7bc4ff" font-size="13" text-anchor="middle">13.9</text>
+<rect x="263" y="331.92" width="30" height="109.08" rx="3" fill="#44dcb3"/>
+<text x="278" y="323" fill="#44dcb3" font-size="13" text-anchor="middle">16.9</text>
+<text x="341" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P4</text>
+<rect x="307" y="351.56" width="30" height="89.44" rx="3" fill="#7bc4ff"/>
+<text x="322" y="343" fill="#7bc4ff" font-size="13" text-anchor="middle">13.9</text>
+<rect x="342" y="338.37" width="30" height="102.63" rx="3" fill="#44dcb3"/>
+<text x="357" y="329" fill="#44dcb3" font-size="13" text-anchor="middle">15.9</text>
+<text x="420" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P5</text>
+<rect x="386" y="353.36" width="30" height="87.64" rx="3" fill="#7bc4ff"/>
+<text x="401" y="344" fill="#7bc4ff" font-size="13" text-anchor="middle">13.6</text>
+<rect x="421" y="339.77" width="30" height="101.23" rx="3" fill="#44dcb3"/>
+<text x="436" y="331" fill="#44dcb3" font-size="13" text-anchor="middle">15.7</text>
+<path d="M45 333.38 H464" stroke="#ffbb61" stroke-width="2" stroke-dasharray="6,5"/>
+<text x="33" y="511" fill="#ffbb61" font-size="16" text-anchor="start">虚线 · 每帧 16.67 毫秒预算</text>
+<text x="535" y="137" fill="#e5edf6" font-size="19" text-anchor="start">平均输出大小 · 千字节</text>
+<text x="569" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P1</text>
+<rect x="535" y="216.00" width="30" height="225.00" rx="3" fill="#7bc4ff"/>
+<text x="550" y="207" fill="#7bc4ff" font-size="13" text-anchor="middle">245</text>
+<rect x="570" y="363.80" width="30" height="77.20" rx="3" fill="#44dcb3"/>
+<text x="585" y="355" fill="#44dcb3" font-size="13" text-anchor="middle">84.1</text>
+<text x="648" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P2</text>
+<rect x="614" y="415.70" width="30" height="25.30" rx="3" fill="#7bc4ff"/>
+<text x="629" y="407" fill="#7bc4ff" font-size="13" text-anchor="middle">27.6</text>
+<rect x="649" y="296.74" width="30" height="144.26" rx="3" fill="#44dcb3"/>
+<text x="664" y="288" fill="#44dcb3" font-size="13" text-anchor="middle">157</text>
+<text x="727" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P3</text>
+<rect x="693" y="433.28" width="30" height="7.72" rx="3" fill="#7bc4ff"/>
+<text x="708" y="424" fill="#7bc4ff" font-size="13" text-anchor="middle">8.4</text>
+<rect x="728" y="418.42" width="30" height="22.58" rx="3" fill="#44dcb3"/>
+<text x="743" y="409" fill="#44dcb3" font-size="13" text-anchor="middle">24.6</text>
+<text x="806" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P4</text>
+<rect x="772" y="435.38" width="30" height="5.62" rx="3" fill="#7bc4ff"/>
+<text x="787" y="426" fill="#7bc4ff" font-size="13" text-anchor="middle">6.1</text>
+<rect x="807" y="432.60" width="30" height="8.40" rx="3" fill="#44dcb3"/>
+<text x="822" y="424" fill="#44dcb3" font-size="13" text-anchor="middle">9.2</text>
+<text x="885" y="473" fill="#e5edf6" font-size="17" text-anchor="middle">P5</text>
+<rect x="851" y="437.32" width="30" height="3.68" rx="3" fill="#7bc4ff"/>
+<text x="866" y="428" fill="#7bc4ff" font-size="13" text-anchor="middle">4.0</text>
+<rect x="886" y="435.99" width="30" height="5.01" rx="3" fill="#44dcb3"/>
+<text x="901" y="427" fill="#44dcb3" font-size="13" text-anchor="middle">5.5</text>
+</g></svg>

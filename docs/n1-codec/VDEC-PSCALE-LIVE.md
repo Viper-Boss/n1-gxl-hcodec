@@ -1,5 +1,7 @@
 # N1 live capture · 1080p60 hybrid decoding and browser playback
 
+[First P frame QP experiment](HCODEC-P1.md) · Keep disabled. P1 output shrank 65.7%, P2 missed all 62 deadlines and median browser latency rose 26.80 ms.
+
 [中文](VDEC-PSCALE-LIVE.zh-CN.md) · [Synthetic 0 → 3 → 0](VDEC-PSCALE-ABA.md) · [Summary](vdec-pscale-live/summary.json) · [Frame records](vdec-pscale-live/live.jsonl.gz) · 2026-12-26
 
 **Mode 3 with unfiltered CPU output gained 10.09 dB in sampled browser luma PSNR and presented 59.43 fps.** The average encode call saved 0.39 ms. Browser receive bitrate rose by 19.3% and median latency increased by 6.58 ms. Mode 3 merits further testing for text detail. Keep the existing default for latency-sensitive use. Neither arm sustained the 60 fps deadline on every frame.

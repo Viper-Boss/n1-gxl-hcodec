@@ -1,0 +1,83 @@
+diff --git a/venc-h264/venc_v4l2.c b/venc-h264/venc_v4l2.c
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -52,6 +52,10 @@
+ #define HDR_MAX		256
+ #define RC_P_WINDOW	8
+ 
++static bool smooth_p1;
++module_param(smooth_p1, bool, 0444);
++MODULE_PARM_DESC(smooth_p1, "Experimental planar RC midpoint on first P after periodic IDR");
++
+ struct venc_fmt {
+ 	u32 fourcc;
+ 	u32 planes;
+@@ -94,6 +98,7 @@
+ 	u32 frame;			/* since the last IDR */
+ 	int qp2;			/* rate control QP, in 1/2 steps */
+ 	int idr_qp2;			/* separate estimate for planar IDRs */
++	int p1_idr_qp;			/* saved periodic IDR request, zero if inactive */
+ 	u64 p_target_bytes;
+ 	u32 p_encoded_bytes;
+ 	u8 p_frames;
+@@ -251,6 +256,16 @@
+ 	v4l2_event_queue_fh(&ctx->fh, &ev);
+ }
+ 
++/* Keep the ordinary P estimate and feedback window intact. Only the
++ * first predicted picture can use this transition, never an IDR.
++ */
++static int venc_p1_qp(int p, int idr, int max_qp)
++{
++	if (idr <= p)
++		return p;
++	return min(p + DIV_ROUND_UP(idr - p, 2), max_qp);
++}
++
+ static void venc_work(struct work_struct *work)
+ {
+ 	struct venc_ctx *ctx = container_of(work, struct venc_ctx, work);
+@@ -258,6 +273,7 @@
+ 	struct vb2_v4l2_buffer *src, *dst;
+ 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
+ 	bool idr = false, last;
++	bool periodic, forced;
+ 	const u8 *bits;
+ 	u32 len, y, uv, v = 0, size = 0;
+ 	u8 *out;
+@@ -289,18 +305,23 @@
+ 		ctx->frame = 0;
+ 		ctx->qp2 = 2 * (ctx->fmt->planes == 3 ? ctx->qp_p->val : ctx->qp_i->val);
+ 		ctx->idr_qp2 = 2 * ctx->qp_i->val;
++		ctx->p1_idr_qp = 0;
+ 		ctx->p_target_bytes = 0;
+ 		ctx->p_encoded_bytes = 0;
+ 		ctx->p_frames = 0;
+ 	}
+ 
+-	idr = !ctx->frame || READ_ONCE(ctx->force_idr) ||
+-	      (ctx->gop->val && ctx->frame >= ctx->gop->val);
++	forced = READ_ONCE(ctx->force_idr);
++	periodic = !forced && ctx->gop->val && ctx->frame >= ctx->gop->val;
++	idr = !ctx->frame || forced || periodic;
+ 	if (idr) {
+ 		ctx->frame = 0;
+ 		WRITE_ONCE(ctx->force_idr, false);
+ 	}
+ 	qp = venc_qp(ctx, idr);
++	if (!idr && ctx->frame == 1 && ctx->p1_idr_qp && ctx->rc_enable->val)
++		qp = venc_p1_qp(qp, ctx->p1_idr_qp, ctx->qp_max->val);
++	ctx->p1_idr_qp = 0;
+ 
+ 	y = vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 0);
+ 	/*
+@@ -368,7 +389,9 @@
+ 		memcpy(out, ctx->hdr, ctx->hdr_len);
+ 	memcpy(out + (idr ? ctx->hdr_len : 0), bits, len);
+ 	venc_rc_update(ctx, len, idr);
++	if (smooth_p1 && periodic && ctx->fmt->planes == 3 && ctx->rc_enable->val)
++		ctx->p1_idr_qp = qp;
+ 	ctx->frame++;
+ 	state = VB2_BUF_STATE_DONE;
+ 
+ done:

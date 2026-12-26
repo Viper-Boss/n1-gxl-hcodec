@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[首张 P 帧 QP 过渡实测](HCODEC-P1.zh-CN.md) · 保持关闭。首张 P 帧输出缩小 65.7%，第二张 P 帧 62 次全部超时，浏览器延迟中位数增加 26.80 ms。
+
 [1080p60 采集卡与 WebRTC 实测](VDEC-PSCALE-LIVE.zh-CN.md) · 模式 3 配合 CPU 原始软解，浏览器呈现 59.43 fps，抽样亮度 PSNR 提高 10.09 dB。接收码率和延迟上升，周期关键帧后的首张 P 帧全部超时。
 
 [English](ARCHITECTURE.md) · [独立服务源码包](n1-codec-source.tar.gz)
