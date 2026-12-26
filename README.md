@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[Forced IDR cap trial](docs/n1-codec/HCODEC-FORCED.md) · P1 took 30.7% less time on average but missed all 33 deadlines. IDRs improved and overall latency increased.
+
 [IDR quality and on-demand refresh](docs/n1-codec/HCODEC-IDR.md) · The standalone engine presented 59.61 fps at 28.7% lower receive bitrate. P1 still exceeded budget. Opt-in only.
 
 [First P frame QP experiment](docs/n1-codec/HCODEC-P1.md) · Keep disabled. P1 output shrank 65.7%, P2 missed all 62 deadlines and median browser latency rose 26.80 ms.

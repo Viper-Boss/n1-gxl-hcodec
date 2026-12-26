@@ -1,5 +1,7 @@
 # N1 · Better H.264 references and fewer post-IDR spikes
 
+[Forced IDR cap trial](HCODEC-FORCED.md) · P1 took 30.7% less time on average but missed all 33 deadlines. IDRs improved and overall latency increased.
+
 [中文](HCODEC-IDR.zh-CN.md) · [Driver patch](hcodec-idr/hcodec-idr-control.patch) · [Service engine patch](hcodec-idr/engine-refresh.patch) · [Reproduction, checks and source](hcodec-idr/README.md) · 2026-12-26
 
 **The first P frame after a periodic IDR (P1) took 10.65 ms less on average. It still exceeded 16.67 ms.** Retaining more detail in the reference reduced the work needed to restore detail on P1. In a separate comparison, stretching the interval from 60 to 240 frames cut browser receive bitrate by 24.1% and P95 latency by 14.59 ms. Keep this option experimental for bandwidth-constrained use.

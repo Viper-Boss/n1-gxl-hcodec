@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="510" viewBox="0 0 920 510">
+<rect width="920" height="510" rx="18" fill="#0b1a28"/>
+<g font-family="system-ui, sans-serif">
+<text x="30" y="44" fill="#f0f7ff" font-weight="700" text-anchor="start" font-size="26">Forced IDR and the next five frames</text>
+<text x="30" y="79" fill="#f0f7ff" font-weight="500" text-anchor="start" font-size="17">Mean encode time (ms)</text>
+<text x="402" y="79" fill="#82baff" font-weight="500" text-anchor="start" font-size="17">A   Cap off</text>
+<text x="630" y="79" fill="#57e4bd" font-weight="500" text-anchor="start" font-size="17">B   Cap at QP 34</text>
+<text x="55" y="407.0" fill="#94a9bc" font-weight="500" text-anchor="end" font-size="14">0</text>
+<path d="M70 402.0H890" stroke="#324459"/>
+<text x="55" y="337.0" fill="#94a9bc" font-weight="500" text-anchor="end" font-size="14">10</text>
+<path d="M70 332.0H890" stroke="#324459"/>
+<text x="55" y="267.0" fill="#94a9bc" font-weight="500" text-anchor="end" font-size="14">20</text>
+<path d="M70 262.0H890" stroke="#324459"/>
+<text x="55" y="197.0" fill="#94a9bc" font-weight="500" text-anchor="end" font-size="14">30</text>
+<path d="M70 192.0H890" stroke="#324459"/>
+<text x="55" y="127.0" fill="#94a9bc" font-weight="500" text-anchor="end" font-size="14">40</text>
+<path d="M70 122.0H890" stroke="#324459"/>
+<text x="140" y="434" fill="#f0f7ff" font-weight="700" text-anchor="middle" font-size="18">IDR</text>
+<rect x="87" y="319.34" width="48" height="82.66" fill="#82baff" rx="4"/>
+<text x="111" y="349.33924" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">11.81</text>
+<rect x="145" y="316.95" width="48" height="85.05" fill="#57e4bd" rx="4"/>
+<text x="169" y="346.94965" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">12.15</text>
+<text x="276" y="434" fill="#f0f7ff" font-weight="700" text-anchor="middle" font-size="18">P1</text>
+<rect x="223" y="154.00" width="48" height="248.00" fill="#82baff" rx="4"/>
+<text x="247" y="183.99833" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">35.43</text>
+<rect x="281" y="230.12" width="48" height="171.88" fill="#57e4bd" rx="4"/>
+<text x="305" y="260.12403" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">24.55</text>
+<text x="412" y="434" fill="#f0f7ff" font-weight="700" text-anchor="middle" font-size="18">P2</text>
+<rect x="359" y="301.70" width="48" height="100.30" fill="#82baff" rx="4"/>
+<text x="383" y="331.69567" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">14.33</text>
+<rect x="417" y="298.64" width="48" height="103.36" fill="#57e4bd" rx="4"/>
+<text x="441" y="328.64178000000004" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">14.77</text>
+<text x="548" y="434" fill="#f0f7ff" font-weight="700" text-anchor="middle" font-size="18">P3</text>
+<rect x="495" y="304.33" width="48" height="97.67" fill="#82baff" rx="4"/>
+<text x="519" y="334.33334" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">13.95</text>
+<rect x="553" y="304.85" width="48" height="97.15" fill="#57e4bd" rx="4"/>
+<text x="577" y="334.84763" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">13.88</text>
+<text x="684" y="434" fill="#f0f7ff" font-weight="700" text-anchor="middle" font-size="18">P4</text>
+<rect x="631" y="304.14" width="48" height="97.86" fill="#82baff" rx="4"/>
+<text x="655" y="334.13824999999997" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">13.98</text>
+<rect x="689" y="306.18" width="48" height="95.82" fill="#57e4bd" rx="4"/>
+<text x="713" y="336.17777" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">13.69</text>
+<text x="820" y="434" fill="#f0f7ff" font-weight="700" text-anchor="middle" font-size="18">P5</text>
+<rect x="767" y="308.39" width="48" height="93.61" fill="#82baff" rx="4"/>
+<text x="791" y="338.39159" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">13.37</text>
+<rect x="825" y="306.62" width="48" height="95.38" fill="#57e4bd" rx="4"/>
+<text x="849" y="336.62143000000003" fill="#071b28" font-weight="700" text-anchor="middle" font-size="15">13.63</text>
+<path d="M70 285.33H890" stroke="#ffaf56" stroke-width="2" stroke-dasharray="5 5"/>
+<text x="30" y="479" fill="#ffbf79" font-weight="500" text-anchor="start" font-size="16">Dashed line   /   16.67 ms at 60 fps</text>
+<text x="890" y="479" fill="#a5bcd2" font-weight="500" text-anchor="end" font-size="16">33 scheduled refreshes per arm</text>
+</g></svg>

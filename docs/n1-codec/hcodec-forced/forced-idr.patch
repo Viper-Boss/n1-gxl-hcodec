@@ -1,0 +1,40 @@
+diff --git a/venc-h264/venc_v4l2.c b/venc-h264/venc_v4l2.c
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -78,6 +78,10 @@
+ module_param_cb(periodic_idr_cap, &idr_cap_ops, &periodic_idr_cap, 0444);
+ MODULE_PARM_DESC(periodic_idr_cap, "Planar RC periodic IDR QP ceiling (0=off, 32..51)");
+ 
++static unsigned int forced_idr_cap;
++module_param_cb(forced_idr_cap, &idr_cap_ops, &forced_idr_cap, 0444);
++MODULE_PARM_DESC(forced_idr_cap, "Planar RC forced IDR QP ceiling (0=off, 32..51)");
++
+ struct venc_fmt {
+ 	u32 fourcc;
+ 	u32 planes;
+@@ -281,11 +285,13 @@
+  * Keep startup and error recovery independent of periodic reference quality.
+  */
+ static int venc_idr_request(int qp, int floor, int ceiling, bool fresh,
+-			    bool forced, bool protect, int cap)
++			    bool forced, bool protect, int cap, int forced_cap)
+ {
+ 	if (fresh && protect)
+ 		return min(ceiling, max(qp, 38));
+-	if (fresh || forced || !cap)
++	if (forced)
++		cap = forced_cap;
++	if (fresh || !cap)
+ 		return qp;
+ 	return max(floor, min(qp, cap));
+ }
+@@ -340,7 +346,8 @@
+ 	qp = venc_qp(ctx, idr);
+ 	if (idr && ctx->fmt->planes == 3 && ctx->rc_enable->val)
+ 		qp = venc_idr_request(qp, venc_qp_min_idr(ctx), ctx->qp_max->val,
+-				      !ctx->frame, forced, protect_start, periodic_idr_cap);
++				      !ctx->frame, forced, protect_start,
++				      periodic_idr_cap, forced_idr_cap);
+ 	if (idr) {
+ 		ctx->frame = 0;
+ 		WRITE_ONCE(ctx->force_idr, false);

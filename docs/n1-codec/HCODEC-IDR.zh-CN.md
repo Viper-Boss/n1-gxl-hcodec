@@ -1,5 +1,7 @@
 # N1 · 改善关键帧画质，减少 H.264 编码尖峰
 
+[强制 IDR 上限实测](HCODEC-FORCED.zh-CN.md) · 33 次定点刷新后，首张 P 帧平均快 30.7%，仍全部超时。关键帧更清晰，整体延迟上升。
+
 [English](HCODEC-IDR.md) · [驱动补丁](hcodec-idr/hcodec-idr-control.patch) · [独立引擎补丁](hcodec-idr/engine-refresh.patch) · [复算、校验与源码](hcodec-idr/README.md) · 2026-12-26
 
 **周期关键帧后的首张 P 帧（P1）平均快了 10.65 ms，仍超过 16.67 ms。** 在周期关键帧上保留更多细节，减少了 P1 需要补回的信息。再把关键帧间隔从 60 帧延长到 240 帧，浏览器接收码率下降 24.1%，延迟 P95 下降 14.59 ms。适合作为带宽受限时的候选，暂不修改默认设置。
