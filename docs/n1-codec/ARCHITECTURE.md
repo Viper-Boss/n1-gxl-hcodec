@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[HCODEC macroblock progress and ME tests](HCODEC-INSIDE.md) · P1 command to IRQ fell by 7.07 ms in the sampled pair and remained above the 60 fps budget.
+
 [Five forced IDR QPs and a P1 transition](HCODEC-QP-SWEEP.md) · QP 40 was the lowest passing setting on the fixed fixture. Includes QP replay and browser quality.
 
 [Adaptive IDR protection and one retry](HCODEC-ADAPTIVE-IDR.md) · All ten camera stalls recovered. Ordinary scenes kept QP 32. P1 still exceeded budget. Opt-in only.

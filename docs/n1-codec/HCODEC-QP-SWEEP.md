@@ -1,5 +1,7 @@
 # N1 forced IDR QP sweep and adaptive P1 transition
 
+[HCODEC macroblock progress and ME tests](HCODEC-INSIDE.md) · P1 command to IRQ fell by 7.07 ms in the sampled pair and remained above the 60 fps budget.
+
 [中文](HCODEC-QP-SWEEP.zh-CN.md) · [Previous adaptive guard](HCODEC-ADAPTIVE-IDR.md) · [Kernel candidate](hcodec-qp-sweep/p1.patch) · [Reproduction](hcodec-qp-sweep/README.md) · [Numeric results](hcodec-qp-sweep/summary.json)
 
 **QP 40 was the lowest of five settings to complete every forced IDR on the first attempt with the fixed failure input.** Both 36 and 38 needed retries. Compared with 44, 40 preserved more keyframe detail and gave faster camera P1s. We did not test 39. The finding is specific to the tested inputs and settings. P1 still missed the 16.67 ms budget at 60 fps.

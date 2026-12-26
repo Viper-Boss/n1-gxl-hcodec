@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 578" role="img" aria-labelledby="title">
+<title id="title">N1 HCODEC · P1 macroblock progress / P1 宏块进度</title>
+<rect width="1120" height="578" rx="18" fill="#0f1925"/>
+<g font-family="Segoe UI, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<text x="38" y="45" fill="#f3f7fa" font-size="23" font-weight="700" text-anchor="start">N1   /   HCODEC    ·    P1 宏块进度   /   Macroblock progress</text>
+<text x="38" y="79" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">1080p60    ·    33 scheduled refreshes per arm    ·    ms</text>
+<rect x="275" y="100" width="15.00" height="15" rx="4" fill="#54c7ae"/>
+<text x="296" y="114" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">0–16</text>
+<rect x="426" y="100" width="15.00" height="15" rx="4" fill="#84affa"/>
+<text x="447" y="114" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">17–33</text>
+<rect x="577" y="100" width="15.00" height="15" rx="4" fill="#c3a2fd"/>
+<text x="598" y="114" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">34–50</text>
+<rect x="728" y="100" width="15.00" height="15" rx="4" fill="#ffba7e"/>
+<text x="749" y="114" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">51–67</text>
+<text x="38" y="115" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">宏块行 / MB rows</text>
+<text x="38" y="164" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">9A</text>
+<text x="95" y="164" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 40</text>
+<rect x="222" y="143" width="187.69" height="30" rx="4" fill="#54c7ae"/>
+<text x="316.34376" y="164" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">7.86</text>
+<rect x="410.68752" y="143" width="150.26" height="30" rx="4" fill="#84affa"/>
+<text x="486.31536" y="164" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">6.30</text>
+<rect x="561.9431999999999" y="143" width="130.50" height="30" rx="4" fill="#c3a2fd"/>
+<text x="627.69468" y="164" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">5.48</text>
+<rect x="693.44616" y="143" width="126.56" height="30" rx="4" fill="#ffba7e"/>
+<text x="757.2247199999999" y="164" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">5.31</text>
+<text x="833.0032799999999" y="164" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">25.03</text>
+<text x="38" y="218" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">9B</text>
+<text x="95" y="218" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 44</text>
+<rect x="222" y="197" width="191.15" height="30" rx="4" fill="#54c7ae"/>
+<text x="318.07439999999997" y="218" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">8.01</text>
+<rect x="414.1488" y="197" width="154.92" height="30" rx="4" fill="#84affa"/>
+<text x="492.10752" y="218" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">6.50</text>
+<rect x="570.06624" y="197" width="131.13" height="30" rx="4" fill="#c3a2fd"/>
+<text x="636.13308" y="218" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">5.51</text>
+<rect x="702.19992" y="197" width="177.53" height="30" rx="4" fill="#ffba7e"/>
+<text x="791.46648" y="218" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">7.44</text>
+<text x="892.7330400000001" y="218" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">27.51</text>
+<text x="38" y="272" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">10A</text>
+<text x="95" y="272" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 40</text>
+<rect x="222" y="251" width="187.72" height="30" rx="4" fill="#54c7ae"/>
+<text x="316.35756000000003" y="272" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">7.86</text>
+<rect x="410.71512" y="251" width="144.68" height="30" rx="4" fill="#84affa"/>
+<text x="483.55476" y="272" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">6.07</text>
+<rect x="556.3944" y="251" width="133.17" height="30" rx="4" fill="#c3a2fd"/>
+<text x="623.48136" y="272" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">5.59</text>
+<rect x="690.5683200000001" y="251" width="124.41" height="30" rx="4" fill="#ffba7e"/>
+<text x="753.2752800000001" y="272" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">5.23</text>
+<text x="827.98224" y="272" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">24.82</text>
+<text x="38" y="326" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">10B</text>
+<text x="95" y="326" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">ME2 64</text>
+<rect x="222" y="305" width="112.98" height="30" rx="4" fill="#54c7ae"/>
+<text x="278.988" y="326" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">4.75</text>
+<rect x="335.976" y="305" width="111.24" height="30" rx="4" fill="#84affa"/>
+<text x="392.09772" y="326" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">4.68</text>
+<rect x="448.21943999999996" y="305" width="102.24" height="30" rx="4" fill="#c3a2fd"/>
+<text x="499.84164" y="326" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">4.30</text>
+<rect x="551.46384" y="305" width="93.94" height="30" rx="4" fill="#ffba7e"/>
+<text x="598.9326" y="326" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">3.96</text>
+<text x="658.4013600000001" y="326" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">17.75</text>
+<text x="38" y="380" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">11A</text>
+<text x="95" y="380" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 40</text>
+<rect x="222" y="359" width="191.21" height="30" rx="4" fill="#54c7ae"/>
+<text x="318.10356" y="380" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">8.01</text>
+<rect x="414.20712000000003" y="359" width="141.81" height="30" rx="4" fill="#84affa"/>
+<text x="485.61168000000004" y="380" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">5.95</text>
+<rect x="557.01624" y="359" width="134.87" height="30" rx="4" fill="#c3a2fd"/>
+<text x="624.94896" y="380" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">5.66</text>
+<rect x="692.8816800000001" y="359" width="145.73" height="30" rx="4" fill="#ffba7e"/>
+<text x="766.24584" y="380" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">6.11</text>
+<text x="851.6100000000001" y="380" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">25.80</text>
+<text x="38" y="434" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">11B</text>
+<text x="95" y="434" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">MB 64</text>
+<rect x="222" y="413" width="188.27" height="30" rx="4" fill="#54c7ae"/>
+<text x="316.63668" y="434" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">7.89</text>
+<rect x="411.27336" y="413" width="140.07" height="30" rx="4" fill="#84affa"/>
+<text x="481.80648" y="434" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">5.88</text>
+<rect x="552.3396" y="413" width="129.38" height="30" rx="4" fill="#c3a2fd"/>
+<text x="617.5288800000001" y="434" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">5.43</text>
+<rect x="682.71816" y="413" width="151.80" height="30" rx="4" fill="#ffba7e"/>
+<text x="759.11916" y="434" fill="#101f2e" font-size="15" font-weight="600" text-anchor="middle">6.37</text>
+<text x="847.52016" y="434" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">25.63</text>
+<path d="M622 131 V471" stroke="#ffffff" stroke-opacity=".88" stroke-width="2" stroke-dasharray="5 6"/>
+<text x="622" y="490" fill="#ffbb75" font-size="16" font-weight="400" text-anchor="middle">16.67 ms</text>
+<text x="38" y="523" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">色块按首次到达第 17、34、51 行划分。右侧总时长包含发令前配置。</text>
+<text x="38" y="550" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">Bands use first observed crossings of rows 17, 34 and 51. Totals include pre-command setup.</text>
+</g>
+</svg>

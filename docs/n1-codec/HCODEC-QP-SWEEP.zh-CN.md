@@ -1,5 +1,7 @@
 # N1 强制 IDR 保护 QP 与 P1 量化过渡
 
+[HCODEC 宏块进度与运动估计实测](HCODEC-INSIDE.zh-CN.md) · 采样对照中 P1 命令至中断缩短 7.07 ms，仍超出 60 fps 预算。
+
 [English](HCODEC-QP-SWEEP.md) · [上轮自适应保护](HCODEC-ADAPTIVE-IDR.zh-CN.md) · [内核候选补丁](hcodec-qp-sweep/p1.patch) · [复核方法](hcodec-qp-sweep/README.md) · [完整数字结果](hcodec-qp-sweep/summary.json)
 
 **五档中，QP 40 是固定故障样本首次编码全部成功的最低一档。** 36 和 38 均需要重试。40 与 44 相比保留了更多关键帧细节，实拍 P1 也更快。没有测试 39，结论仅适用于这组输入和已测档位。P1 仍然超过 60 fps 对应的 16.67 ms 预算。
