@@ -1,5 +1,7 @@
 # N1 · QP transition on the first P after a periodic IDR
 
+[IDR quality and on-demand refresh](HCODEC-IDR.md) · The standalone engine presented 59.61 fps at 28.7% lower receive bitrate. P1 still exceeded budget. Opt-in only.
+
 [中文](HCODEC-P1.zh-CN.md) · [Candidate patch](hcodec-p1/hcodec-p1-midpoint.patch) · [Offline reproduction and source](hcodec-p1/README.md) · [Previous diagnosis](VDEC-PSCALE-LIVE.md) · 2026-12-26
 
 **The 16.67 ms goal was missed. Keep smoothing off.** The first P frame (P1) shrank by 65.7% while command-to-interrupt time did not fall. Much of the output moved to the second P frame, which missed all 62 deadlines. The first five P frames together took 17.54 ms longer. Browser receive bitrate barely changed and median latency rose by 26.80 ms.

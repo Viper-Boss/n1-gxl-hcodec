@@ -1,0 +1,90 @@
+diff --git a/venc-h264/venc_v4l2.c b/venc-h264/venc_v4l2.c
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -51,8 +51,34 @@
+ #define CAP_SIZE	SZ_1M	/* = the encoder's bitstream buffer */
+ #define HDR_MAX		256
+ #define RC_P_WINDOW	8
+ 
++/* Experimental, read-only after load. Zero retains the planar RC policy. */
++static bool protect_start;
++module_param(protect_start, bool, 0444);
++MODULE_PARM_DESC(protect_start, "Use at least QP 38 on a new planar RC instance");
++
++static unsigned int periodic_idr_cap;
++static int set_idr_cap(const char *val, const struct kernel_param *kp)
++{
++	unsigned int cap;
++	int ret = kstrtouint(val, 0, &cap);
++
++	if (ret)
++		return ret;
++	if (cap && (cap < 32 || cap > 51))
++		return -EINVAL;
++	*(unsigned int *)kp->arg = cap;
++	return 0;
++}
++
++static const struct kernel_param_ops idr_cap_ops = {
++	.set = set_idr_cap,
++	.get = param_get_uint,
++};
++module_param_cb(periodic_idr_cap, &idr_cap_ops, &periodic_idr_cap, 0444);
++MODULE_PARM_DESC(periodic_idr_cap, "Planar RC periodic IDR QP ceiling (0=off, 32..51)");
++
+ struct venc_fmt {
+ 	u32 fourcc;
+ 	u32 planes;
+ 	u32 hw_fmt;
+@@ -250,15 +276,29 @@
+ 	}
+ 	v4l2_event_queue_fh(&ctx->fh, &ev);
+ }
+ 
++/* The I control is a safety floor even if it exceeds the requested cap.
++ * Keep startup and error recovery independent of periodic reference quality.
++ */
++static int venc_idr_request(int qp, int floor, int ceiling, bool fresh,
++			    bool forced, bool protect, int cap)
++{
++	if (fresh && protect)
++		return min(ceiling, max(qp, 38));
++	if (fresh || forced || !cap)
++		return qp;
++	return max(floor, min(qp, cap));
++}
++
+ static void venc_work(struct work_struct *work)
+ {
+ 	struct venc_ctx *ctx = container_of(work, struct venc_ctx, work);
+ 	struct v4l2_m2m_ctx *m2m = ctx->fh.m2m_ctx;
+ 	struct vb2_v4l2_buffer *src, *dst;
+ 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
+ 	bool idr = false, last;
++	bool forced;
+ 	const u8 *bits;
+ 	u32 len, y, uv, v = 0, size = 0;
+ 	u8 *out;
+ 	int qp, ret;
+@@ -293,15 +333,19 @@
+ 		ctx->p_encoded_bytes = 0;
+ 		ctx->p_frames = 0;
+ 	}
+ 
+-	idr = !ctx->frame || READ_ONCE(ctx->force_idr) ||
++	forced = READ_ONCE(ctx->force_idr);
++	idr = !ctx->frame || forced ||
+ 	      (ctx->gop->val && ctx->frame >= ctx->gop->val);
++	qp = venc_qp(ctx, idr);
++	if (idr && ctx->fmt->planes == 3 && ctx->rc_enable->val)
++		qp = venc_idr_request(qp, venc_qp_min_idr(ctx), ctx->qp_max->val,
++				      !ctx->frame, forced, protect_start, periodic_idr_cap);
+ 	if (idr) {
+ 		ctx->frame = 0;
+ 		WRITE_ONCE(ctx->force_idr, false);
+ 	}
+-	qp = venc_qp(ctx, idr);
+ 
+ 	y = vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 0);
+ 	/*
+ 	 * Single-plane UV follows height (not MB-aligned) rows per V4L2 spec;

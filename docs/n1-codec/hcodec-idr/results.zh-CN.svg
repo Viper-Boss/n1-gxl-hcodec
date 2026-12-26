@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 646" width="940" height="646">
+<rect width="940" height="646" rx="20" fill="#0c1e2d"/>
+<g font-family="system-ui, sans-serif" fill="#eef6ff">
+<text x="32" y="45" fill="#eef6ff" font-size="27" font-weight="700">N1   /   1080p60 混合解码</text>
+<text x="32" y="76" fill="#a1bbcf" font-size="16" font-weight="500">每行独立刻度，除帧率外均为越低越好。</text>
+<text x="32" y="120" fill="#eef6ff" font-size="20" font-weight="700">01    周期关键帧上限    ·    关闭 → QP 34</text>
+<text x="32" y="167" fill="#eef6ff" font-size="17" font-weight="500">P1 平均耗时   /   ms</text>
+<text x="272" y="153" fill="#80b7ff" font-size="15" font-weight="500">A</text>
+<rect x="302" y="138" width="452.00" height="16" rx="5" fill="#80b7ff"/>
+<text x="770" y="153" fill="#80b7ff" font-size="16" font-weight="700">35.23</text>
+<text x="272" y="177" fill="#52ebbb" font-size="15" font-weight="500">B</text>
+<rect x="302" y="162" width="315.33" height="16" rx="5" fill="#52ebbb"/>
+<text x="770" y="177" fill="#52ebbb" font-size="16" font-weight="700">24.58</text>
+<text x="32" y="228" fill="#eef6ff" font-size="17" font-weight="500">P2 平均耗时   /   ms</text>
+<text x="272" y="214" fill="#80b7ff" font-size="15" font-weight="500">A</text>
+<rect x="302" y="199" width="429.45" height="16" rx="5" fill="#80b7ff"/>
+<text x="770" y="214" fill="#80b7ff" font-size="16" font-weight="700">14.37</text>
+<text x="272" y="238" fill="#52ebbb" font-size="15" font-weight="500">B</text>
+<rect x="302" y="223" width="452.00" height="16" rx="5" fill="#52ebbb"/>
+<text x="770" y="238" fill="#52ebbb" font-size="16" font-weight="700">15.13</text>
+<text x="32" y="293" fill="#eef6ff" font-size="20" font-weight="700">02    启用按需刷新    ·    60 → 240 帧</text>
+<text x="32" y="340" fill="#eef6ff" font-size="17" font-weight="500">浏览器接收   /   Mbps</text>
+<text x="272" y="326" fill="#80b7ff" font-size="15" font-weight="500">A</text>
+<rect x="302" y="311" width="452.00" height="16" rx="5" fill="#80b7ff"/>
+<text x="770" y="326" fill="#80b7ff" font-size="16" font-weight="700">5.11</text>
+<text x="272" y="350" fill="#52ebbb" font-size="15" font-weight="500">B</text>
+<rect x="302" y="335" width="343.06" height="16" rx="5" fill="#52ebbb"/>
+<text x="770" y="350" fill="#52ebbb" font-size="16" font-weight="700">3.88</text>
+<text x="32" y="401" fill="#eef6ff" font-size="17" font-weight="500">延迟 P95   /   ms</text>
+<text x="272" y="387" fill="#80b7ff" font-size="15" font-weight="500">A</text>
+<rect x="302" y="372" width="452.00" height="16" rx="5" fill="#80b7ff"/>
+<text x="770" y="387" fill="#80b7ff" font-size="16" font-weight="700">130.50</text>
+<text x="272" y="411" fill="#52ebbb" font-size="15" font-weight="500">B</text>
+<rect x="302" y="396" width="401.48" height="16" rx="5" fill="#52ebbb"/>
+<text x="770" y="411" fill="#52ebbb" font-size="16" font-weight="700">115.91</text>
+<text x="32" y="466" fill="#eef6ff" font-size="20" font-weight="700">03    独立服务引擎    ·    默认 → 4 秒</text>
+<text x="32" y="513" fill="#eef6ff" font-size="17" font-weight="500">浏览器呈现   /   fps</text>
+<text x="272" y="499" fill="#80b7ff" font-size="15" font-weight="500">A</text>
+<rect x="302" y="484" width="452.00" height="16" rx="5" fill="#80b7ff"/>
+<text x="770" y="499" fill="#80b7ff" font-size="16" font-weight="700">59.63</text>
+<text x="272" y="523" fill="#52ebbb" font-size="15" font-weight="500">B</text>
+<rect x="302" y="508" width="451.90" height="16" rx="5" fill="#52ebbb"/>
+<text x="770" y="523" fill="#52ebbb" font-size="16" font-weight="700">59.61</text>
+<text x="32" y="574" fill="#eef6ff" font-size="17" font-weight="500">浏览器接收   /   Mbps</text>
+<text x="272" y="560" fill="#80b7ff" font-size="15" font-weight="500">A</text>
+<rect x="302" y="545" width="452.00" height="16" rx="5" fill="#80b7ff"/>
+<text x="770" y="560" fill="#80b7ff" font-size="16" font-weight="700">5.18</text>
+<text x="272" y="584" fill="#52ebbb" font-size="15" font-weight="500">B</text>
+<rect x="302" y="569" width="322.09" height="16" rx="5" fill="#52ebbb"/>
+<text x="770" y="584" fill="#52ebbb" font-size="16" font-weight="700">3.69</text>
+<text x="32" y="620" fill="#a1bbcf" font-size="16" font-weight="500">每组先 A 后 B   /   实时采集   /   60 fps 单帧预算为 16.67 ms</text>
+</g></svg>

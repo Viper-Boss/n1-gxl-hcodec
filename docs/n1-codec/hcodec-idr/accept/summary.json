@@ -1,0 +1,129 @@
+{
+  "baseline": {
+    "capture": {
+      "frames": 3833,
+      "seconds": 63.89295,
+      "fps": 59.97532,
+      "bad": 0,
+      "gaps": 0,
+      "jpeg_bytes": 307180.29663,
+      "input_mbps": 147.42436,
+      "encoded": 3813,
+      "mean_encode_ms": 13.73996,
+      "cpu_thread_ms": 32.02041,
+      "encoded_fps": 59.67795,
+      "encoded_mbps": 5.09328,
+      "rtp_queue_drops": 0,
+      "drop_pct": 0.52178,
+      "vdec": 1872,
+      "cpu": 1955,
+      "workers": [
+        978,
+        977,
+        0,
+        0
+      ],
+      "vdec_ms": 30.51338,
+      "cpu_ms": 32.59316,
+      "mailbox_drops": 0,
+      "scheduler_drops": 6,
+      "decode_drops": 0,
+      "ready_drops": 14,
+      "encode_errors": 0
+    },
+    "browser": {
+      "chrome": 159,
+      "dt": 57.5928,
+      "received": 59.6776,
+      "decoded": 59.6776,
+      "presented": 59.62551,
+      "presented_count": 3434,
+      "mbps": 5.17717,
+      "jitter_ms": 32.85863,
+      "decode_ms": 0.27595,
+      "framesDropped": 0,
+      "packetsLost": 0,
+      "freezeCount": 0,
+      "nackCount": 0,
+      "keyFramesDecoded": 58
+    },
+    "host": {
+      "cpu_pct": 123.75109,
+      "system_pct": 39.70427,
+      "rss_mib": 27.16109,
+      "rss_peak": 29.51562,
+      "cma_min": 3.88281,
+      "ram_min": 589.73438,
+      "start_c": 50.0,
+      "max_c": 58.0
+    }
+  },
+  "candidate": {
+    "capture": {
+      "frames": 3957,
+      "seconds": 65.95521,
+      "fps": 59.9801,
+      "bad": 0,
+      "gaps": 0,
+      "jpeg_bytes": 307853.08693,
+      "input_mbps": 147.75782,
+      "encoded": 3937,
+      "mean_encode_ms": 13.45417,
+      "cpu_thread_ms": 31.99074,
+      "encoded_fps": 59.69203,
+      "encoded_mbps": 3.68788,
+      "rtp_queue_drops": 0,
+      "drop_pct": 0.50543,
+      "vdec": 1942,
+      "cpu": 2010,
+      "workers": [
+        1004,
+        1006,
+        0,
+        0
+      ],
+      "vdec_ms": 30.54354,
+      "cpu_ms": 32.50466,
+      "mailbox_drops": 0,
+      "scheduler_drops": 5,
+      "decode_drops": 0,
+      "ready_drops": 15,
+      "encode_errors": 0
+    },
+    "browser": {
+      "chrome": 159,
+      "dt": 57.6054,
+      "received": 59.66455,
+      "decoded": 59.6819,
+      "presented": 59.61247,
+      "presented_count": 3434,
+      "mbps": 3.6892,
+      "jitter_ms": 32.11104,
+      "decode_ms": 0.24899,
+      "framesDropped": 0,
+      "packetsLost": 0,
+      "freezeCount": 0,
+      "nackCount": 0,
+      "keyFramesDecoded": 15
+    },
+    "host": {
+      "cpu_pct": 120.43966,
+      "system_pct": 37.59757,
+      "rss_mib": 26.15128,
+      "rss_peak": 29.07422,
+      "cma_min": 3.89844,
+      "ram_min": 581.16406,
+      "start_c": 54.0,
+      "max_c": 58.0
+    }
+  },
+  "restore": {
+    "kind": "restored",
+    "stock": true,
+    "uvc30": true,
+    "onekvm_unchanged": true,
+    "elapsed": 132.854,
+    "warnings": 0,
+    "accepted": 0
+  }
+}

@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[IDR quality and on-demand refresh](docs/n1-codec/HCODEC-IDR.md) · The standalone engine presented 59.61 fps at 28.7% lower receive bitrate. P1 still exceeded budget. Opt-in only.
+
 [First P frame QP experiment](docs/n1-codec/HCODEC-P1.md) · Keep disabled. P1 output shrank 65.7%, P2 missed all 62 deadlines and median browser latency rose 26.80 ms.
 
 [1080p60 live capture and WebRTC](docs/n1-codec/VDEC-PSCALE-LIVE.md) · Mode 3 with raw CPU output presented 59.43 fps and gained 10.09 dB in sampled luma PSNR. Receive bitrate and latency rose. Every first P after a periodic IDR exceeded budget.

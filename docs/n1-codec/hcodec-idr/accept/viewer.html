@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><title>GXL receive test</title>
+<style>body{margin:0;background:#121a25}video{width:100vw;height:100vh}</style>
+<video autoplay playsinline muted></video>
+<script>
+const video=document.querySelector('video'), pc=new RTCPeerConnection({iceServers:[]});
+const post=async (name,body='')=>{
+ const r=await fetch(location.pathname+name,{method:'POST',body,cache:'no-store'});
+ if(!r.ok)throw Error(name);return r.json()
+};
+const sleep=n=>new Promise(r=>setTimeout(r,n));
+const now=()=>performance.now();
+let pictures=0,rendered=0,started=0,latest=0;
+function presented(n,m){
+ video.requestVideoFrameCallback(presented);
+ pictures++;rendered=m.presentedFrames;latest=n;
+ if(!started)started=n;
+}
+async function run(){
+ video.requestVideoFrameCallback(presented);
+ pc.ontrack=e=>{video.srcObject=new MediaStream([e.track]);video.play()};
+ const tx=pc.addTransceiver('video',{direction:'recvonly'});
+ tx.setCodecPreferences(RTCRtpReceiver.getCapabilities('video').codecs.filter(c=>c.mimeType==='video/H264'));
+ if('jitterBufferTarget' in tx.receiver)tx.receiver.jitterBufferTarget=0;
+ await pc.setLocalDescription(await pc.createOffer());
+ for(let i=0;i<100 && pc.iceGatheringState!=='complete';i++)await sleep(40);
+ const {answer}=await post('offer',JSON.stringify(pc.localDescription));
+ await pc.setRemoteDescription(answer);
+ const deadline=now()+100e3;
+ for(let i=0;now()<deadline;i++){
+  await sleep(1000);
+  const stats=await pc.getStats();
+  const row={t:started?now()-started:0,pictures,rendered,connected:+(pc.connectionState==='connected'),
+    age:latest?now()-latest:null,chrome:+(navigator.userAgent.match(/Chrome\/(\d+)/)||[0,0])[1]};
+  for(const s of stats.values()){
+   if(s.type==='inbound-rtp'&&s.kind==='video'){
+    for(const k of ['framesReceived','framesDecoded','framesDropped','framesRendered','framesPerSecond',
+    'frameWidth','frameHeight','bytesReceived','packetsLost','packetsReceived','jitter','jitterBufferDelay',
+    'jitterBufferEmittedCount','totalDecodeTime','totalProcessingDelay','freezeCount','totalFreezesDuration',
+    'keyFramesDecoded','pliCount','nackCount','totalInterFrameDelay','qpSum'])if(Number.isFinite(s[k]))row[k]=s[k];
+    row.h264=+(stats.get(s.codecId)?.mimeType==='video/H264');
+   }
+   if(s.type==='candidate-pair'&&s.state==='succeeded'&&s.nominated)row.rtt=s.currentRoundTripTime;
+  }
+  if(await post('record',JSON.stringify(row))===0)break;
+ }
+ pc.close();
+}
+run().catch(async e=>{await post('record',JSON.stringify({fatal:1}));pc.close()});
+</script>
