@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[CMA lifetime and P-frame deadlines under dual priority](docs/n1-codec/HCODEC-CMA.md)
+
 [From IRQ to encoder wakeup, N1 workqueue and CPU affinity tests](docs/n1-codec/HCODEC-WAKE.md)
 
 [P1 tail latency, keyframe pacing and Chrome presentation](docs/n1-codec/HCODEC-PACE.md)

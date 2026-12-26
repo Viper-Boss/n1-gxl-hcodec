@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 534" role="img">
+<title>N1 GXL | CMA and 1080p60 frame deadlines</title>
+<rect width="1100" height="534" rx="24" fill="#0b1524"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#f3f9ff">
+<text x="36" y="45" font-size="16" fill="#62e4ba" font-weight="700">N1   /   GXL     •     1080p60     /     D</text>
+<text x="35" y="91" font-size="33" fill="#f3f9ff" font-weight="700">CMA lifetime and frame deadlines</text>
+<text x="36" y="125" font-size="18" fill="#adbfda" font-weight="400">Hybrid MJPEG  →  H.264      /      Same synthetic scene      /      Dual priority, no affinity pin</text>
+<text x="36" y="179" font-size="17" fill="#adbfda" font-weight="700">Experiment</text>
+<text x="256" y="179" font-size="17" fill="#adbfda" font-weight="700">CMA peak · MiB</text>
+<text x="475" y="179" font-size="17" fill="#adbfda" font-weight="700">Last free · ms</text>
+<text x="690" y="179" font-size="17" fill="#adbfda" font-weight="700">Late P / total</text>
+<text x="896" y="179" font-size="17" fill="#adbfda" font-weight="700">Chrome · fps</text>
+<text x="36" y="227" font-size="19" fill="#f3f9ff" font-weight="700">D    Baseline</text>
+<text x="256" y="227" font-size="19" fill="#f3f9ff" font-weight="400">48.91</text>
+<rect x="256" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="237" width="148.6" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="227" font-size="19" fill="#f3f9ff" font-weight="400">578.82</text>
+<rect x="475" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="237" width="149.1" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="227" font-size="19" fill="#ffd387" font-weight="400">39 / 3761</text>
+<text x="896" y="227" font-size="19" fill="#f3f9ff" font-weight="400">57.08</text>
+<rect x="20" y="260" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="290" font-size="19" fill="#f3f9ff" font-weight="700">M    Compact</text>
+<text x="256" y="290" font-size="19" fill="#f3f9ff" font-weight="400">45.91</text>
+<rect x="256" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="300" width="139.4" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="290" font-size="19" fill="#f3f9ff" font-weight="400">524.59</text>
+<rect x="475" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="300" width="135.1" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="290" font-size="19" fill="#ffd387" font-weight="400">32 / 3840</text>
+<text x="896" y="290" font-size="19" fill="#f3f9ff" font-weight="400">59.33</text>
+<text x="36" y="353" font-size="19" fill="#f3f9ff" font-weight="700">F     Early close</text>
+<text x="256" y="353" font-size="19" fill="#f3f9ff" font-weight="400">48.91</text>
+<rect x="256" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="363" width="148.6" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="353" font-size="19" fill="#f3f9ff" font-weight="400">126.47</text>
+<rect x="475" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="363" width="32.6" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="353" font-size="19" fill="#ffd387" font-weight="400">37 / 3896</text>
+<text x="896" y="353" font-size="19" fill="#f3f9ff" font-weight="400">56.05</text>
+<rect x="20" y="386" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="416" font-size="19" fill="#f3f9ff" font-weight="700">MF  Both</text>
+<text x="256" y="416" font-size="19" fill="#f3f9ff" font-weight="400">45.91</text>
+<rect x="256" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="426" width="139.4" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="416" font-size="19" fill="#f3f9ff" font-weight="400">100.02</text>
+<rect x="475" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="426" width="25.8" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="416" font-size="19" fill="#ffd387" font-weight="400">50 / 3830</text>
+<text x="896" y="416" font-size="19" fill="#f3f9ff" font-weight="400">59.05</text>
+<text x="36" y="480" font-size="16" fill="#adbfda" font-weight="400">CMA peak counts matched allocations. Last free is relative to stop. Late means above 16.67 ms.</text>
+<text x="36" y="508" font-size="16" fill="#adbfda" font-weight="400">One run per arm. Chrome counts presented frames. The driver was restored after each pair.</text>
+</g></svg>

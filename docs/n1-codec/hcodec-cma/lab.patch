@@ -1,0 +1,235 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={920+i:i for i in (0,1,2,3,4,7)}
++ARMS={940+i:i for i in range(4)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -78,7 +78,7 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "700ad1dd335d8f4f3f71d7573cecda288a67124fc2613790c36897dee15312f6")
++    verify(ENCODER, "b8f327eb5296ab20c0e2bf192d794385c0eec1e28d451dd60a2038c9bf2ad3f9")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")
+@@ -122,23 +122,33 @@
+         emit(kind="bins",batch=bins[n:n+100])
+     for n in range(0,len(net),100):
+         emit(kind="sender",batch=net[n:n+100])
+-    for i in range(721,3602,90):
+-        if i>=len(frames) or i not in marks:continue
++    emit(kind="ledger",page_kib=os.sysconf("SC_PAGE_SIZE")//1024,
++         **hc.ledger(stamps["ledger"],**soak.CLOCK))
++    expected={i for i,f in enumerate(frames) if not f[1]}
++    require(set(marks)==expected and set(timings)=={(i,k) for i in expected for k in (0,1)},"missing P trace")
++    for i in sorted(expected):
++        planned=i in range(721,3602,90)
++        if not planned and not frames[i-1][1] and frames[i][7]<=16670000:continue
++        more={}
++        def record(kind,index,**data):
++            if planned:emit(kind=kind,index=index,**data)
++            else:more[kind]=data
+         q=frames[i][3]
+         k=marks[i]
+         m=soak.MARKS[i]
+         wakes=hc.interval(stamps["sched_wakeup"],k[2]-1000,m[1]+1000)
+         switches=hc.interval(stamps["sched_switch"],k[2]-1000,m[1]+1000)
+         hw=hc.chain(stamps,q,k[0],m[1],k[2])
+-        emit(kind="resume",index=i,**hw)
++        record(kind="resume",index=i,**hw)
+         def tail(kind):
+             a,b,d,c=timings[i,kind]
+             return [a-q,b-q,d,c]
+-        emit(kind="tail",index=i,work=tail(0),dq=tail(1),
++        record(kind="tail",index=i,work=tail(0),dq=tail(1),
+              off=[v-q for v in hc.interval(stamps["out"],m[2],m[3])],
+              on=[v-q for v in hc.interval(stamps["sched_switch"],m[2],m[3])])
+-        emit(kind="edge",index=i,kernel=[v-q for v in k],user=[v-q for v in m[:9]],
++        record(kind="edge",index=i,kernel=[v-q for v in k],user=[v-q for v in m[:9]],
+              polls=m[9],wake=[v-q for v in wakes],switch=[v-q for v in switches])
++        if more:emit(kind="extra",index=i,**more)
+     cpus=stamps["cpu"]
+     require(len(cpus)==len(stamps["sched_switch"]) and cpus and set(cpus)<={0,1,2,3},"CPU trace")
+     emit(kind="coverage",cpu=[cpus.count(j) for j in range(4)],
+@@ -251,7 +261,7 @@
+     removed=False
+     for sig in (signal.SIGTERM, signal.SIGALRM, signal.SIGINT):
+         signal.signal(sig, stop)
+-    signal.alarm(152)
++    signal.alarm(170)
+     try:
+         idle_camera()
+         # Replay uses no capture file descriptor.
+@@ -263,11 +273,12 @@
+             guard()
+             mask,pin,boost=320,0,0
+             variant=ARMS[codes[i]]
+-            boost=variant&1
+-            pin=(variant>>2)&1
++            boost=1
++            pin=0
++            soak.HANDOFF=bool(variant&2)
+             soak.PACE=False
+             soak.BUFFER=0
+-            soak.MODE=variant&2
++            soak.MODE=2
+             extend=320
+             fix=1
+             soak.ORDINARY=codes[i]
+@@ -280,7 +291,7 @@
+             b.command("udevadm","settle","--timeout=2")
+             require(PARAM.read_text().strip()==str(mode) and b.name(0)=="meson-video-decoder"
+                     and "MJPG" in b.command("v4l2-ctl","-d",b.D,"--list-formats-out"), "VDEC")
+-            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
++            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),f"compact_v4l2_cma={variant&1}","measure_all_p=1","measure_return=1",f"capture_vmalloc={vm}")
+             b.command("udevadm","settle","--timeout=2")
+             require(b.name(3)=="meson-venc-h264" and "YM12" in b.command(
+                 "v4l2-ctl","-d",b.E,"--list-formats-out"), "HCODEC")
+@@ -295,6 +306,8 @@
+             require(CAP.with_name("edge_qp50").read_text().strip()==("Y" if fix else "N"),"cap")
+             require(CAP.with_name("ordinary_step2_sad").read_text().strip()==str(extend),"ME scope mismatch")
+             require(CAP.with_name("tail_highpri").read_text().strip()==("Y" if soak.MODE&2 else "N"),"queue readback")
++            require(CAP.with_name("compact_v4l2_cma").read_text().strip()==("Y" if variant&1 else "N") and
++                    CAP.with_name("measure_all_p").read_text().strip()=="Y","CMA settings")
+             require(CAP.with_name("capture_vmalloc").read_text().strip()==("Y" if vm else "N") and
+                     CAP.with_name("measure_return").read_text().strip()=="Y","timing settings")
+             require(CAP.with_name("adaptive_forced_p1").read_text().strip()==("Y" if transition else "N"),"P1 mismatch")
+--- a/hc_trace.py
++++ b/hc_trace.py
+@@ -47,7 +47,11 @@
+         state = instance / "tracing_on"
+         state.write_text("0\n", encoding="ascii")
+         (instance / "trace_clock").write_text("mono\n", encoding="ascii")
+-        (instance / "buffer_size_kb").write_text("6144\n", encoding="ascii")
++        (instance / "buffer_size_kb").write_text("8192\n", encoding="ascii")
++        for name in ("cma_alloc_finish","cma_release","cma_alloc_busy_retry"):
++            event=instance/"events"/"cma"/name/"enable"
++            event.write_text("1")
++            cleanup.callback(event.write_text,"0")
+         for kind, label, function, arg in PROBES:
+             name = f"{group}/{label}"
+             append(definitions, f"{kind}:{name} {function}{arg}")
+@@ -86,6 +90,12 @@
+             continue
+         tid, ts, label = match.groups()
+         ns = int(Decimal(ts) * 1_000_000_000)
++        if label.startswith("cma_"):
++            vals=dict(re.findall(r"\b(pfn|count|errorno)=(0x[0-9a-f]+|-?\d+)",line))
++            if label=="cma_alloc_finish" and int(vals["errorno"]):
++                raise ValueError("CMA allocation failed")
++            stamps["ledger"].append((ns,label,int(vals["pfn"],0),int(vals["count"])))
++            continue
+         cpu=int(re.search(r"\[(\d+)\]",line)[1])
+         if label in ("sched_wakeup","sched_switch"):
+             switch=label=="sched_switch"
+@@ -151,3 +161,23 @@
+                 worker=resume(worker,irq,done+1000),
+                 user=resume(TARGET,buffer_done-1000,ready+1000),
+                 done=done-irq,poll=ready-irq)
++
++
++def ledger(events,start,stop):
++    # Match page ranges locally. Only relative times and sizes leave the N1.
++    active={}
++    rows=[]
++    busy=0
++    for ns,kind,pfn,count in events:
++        us=(ns-start)//1000
++        if kind=="cma_alloc_busy_retry":
++            busy+=1
++        elif kind=="cma_alloc_finish":
++            if (pfn,count) in active:raise ValueError("overlapping CMA allocation")
++            active[pfn,count]=len(rows)
++            rows.append([count,us,None])
++        else:
++            index=active.pop((pfn,count),None)
++            if index is None:rows.append([count,None,us])
++            else:rows[index][2]=us
++    return dict(ranges=rows,stop_us=(stop-start)//1000,busy=busy)
+--- a/soak.py
++++ b/soak.py
+@@ -236,6 +236,8 @@
+     ts=Path(f'/proc/{pid}/stat').read_text().split()
+     return int(ts[13])+int(ts[14]),int(ts[23])*os.sysconf('SC_PAGE_SIZE')//1024
+ 
++HANDOFF=False
++CLOCK={}
+ def soak(broker,level,seconds,ticket,frames,guard):
+     from trial import idle_camera,system_cpu,CAMERA
+     idle_camera()
+@@ -243,9 +245,10 @@
+     with ExitStack() as stack:
+         folder=Path(stack.enter_context(tempfile.TemporaryDirectory(dir=BASE)))
+         os.chown(folder,65534,65534)
++        handles=stack.enter_context(ExitStack())
+         def device(name):
+             fd=os.open(name,flags if name==broker.H else flags|os.O_NONBLOCK)
+-            stack.callback(os.close,fd)
++            handles.callback(os.close,fd)
+             return fd
+         dec,enc,heap=map(device,(broker.D,broker.E,broker.H))
+         args=[str(BASE/'n1-codec-engine-arm64'),f'fd:{dec}',f'fd:{enc}','1920','1080','60','3000',
+@@ -261,6 +264,7 @@
+                 try:child.wait(timeout=2)
+                 except subprocess.TimeoutExpired:child.kill();child.wait(timeout=2)
+         stack.callback(end)
++        CLOCK["start"]=time.monotonic_ns()
+         initial=cma()
+         start=time.monotonic()
+         cam=subprocess.Popen(['/usr/bin/python3','-IB',str(BASE/'replay.py')],stdin=subprocess.DEVNULL,
+@@ -271,6 +275,8 @@
+         engine=subprocess.Popen(args,stdin=cam.stdout,stdout=tap,pass_fds=(dec,enc,heap),
+             env={'N1_IDR_SPREAD':str(int(PACE)),'N1_LAB_COMPACT':'1','N1_SYNTHETIC_TAP':'42e49239','N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
+         children.append(engine)
++        # Popen has completed exec and pass_fds has transferred all three.
++        if HANDOFF:handles.close()
+         cam.stdout.close()
+         thread=threading.Thread(target=consume,args=(engine,state),daemon=True)
+         thread.start()
+@@ -307,11 +313,13 @@
+                 emit('cma',t=time.monotonic()-start,**check_cma(initial))
+                 time.sleep(.25)
+         guard(state,time.monotonic()-start)
++        CLOCK["stop"]=time.monotonic_ns()
+         state["signal_at"]=time.monotonic()
+         cam.send_signal(signal.SIGUSR1)
+         cam.wait(timeout=4)
+         state["camera_exit"]=time.monotonic()
+         engine.wait(timeout=5)
++        emit("exited",after_us=(time.monotonic_ns()-CLOCK["stop"])//1000,**check_cma(initial))
+         thread.join(timeout=3)
+         if thread.is_alive() or cam.returncode or engine.returncode:raise RuntimeError('capture shutdown')
+         state['final_uvc']=json.loads(cam.stderr.read())
+--- a/test_trial.py
++++ b/test_trial.py
+@@ -82,7 +82,7 @@
+                     pc=patch.object(trial,"CAP")
+                     cap=pc.start()
+                     cap.read_text.return_value="34"
+-                    cap.with_name.return_value.read_text.side_effect=["N","25","Y","N","Y","N","Y","320","N","Y","Y","N","40","Y","0","0","0","N","25","Y","N","Y","N","Y","320","Y","Y","Y","N","40","Y","0","0","0"]
++                    cap.with_name.return_value.read_text.side_effect=["N","25","Y","N","Y","N","Y","320","Y","N","Y","Y","Y","N","40","Y","0","0","0","N","25","Y","N","Y","N","Y","320","Y","Y","Y","Y","Y","N","40","Y","0","0","0"]
+                     self.addCleanup(pc.stop)
+                     sm=patch.object(trial,"FORCED")
+                     sm.start().read_text.side_effect=list(map(str,trial.CAPS))
+@@ -94,11 +94,11 @@
+                     param.exists.return_value=False
+                     if fail:
+                         with self.assertRaisesRegex(RuntimeError,"shutdown"):
+-                            trial.run(b,["A","B"],920927)
+-                    else:trial.run(b,["A","B"],920927)
++                            trial.run(b,["A","B"],940943)
++                    else:trial.run(b,["A","B"],940943)
+                     flags=[a[2:11] for a in calls if a[:2]==("insmod",trial.ENCODER)]
+-                    self.assertEqual(flags,[("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]+([] if fail=="A" else [("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=1","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]))
+-                    caps=[a[-12:-2] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
++                    self.assertEqual(flags,[("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=1","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]+([] if fail=="A" else [("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=1","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1")]))
++                    caps=[a[-14:-4] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
+                     self.assertEqual(caps,[("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]+([] if fail=="A" else [("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]))
+                     self.assertEqual(rate,30)
+                     self.assertEqual(b.preflight.call_count,2)

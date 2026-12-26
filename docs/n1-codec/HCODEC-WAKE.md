@@ -1,5 +1,7 @@
 # N1 measurements | HCODEC interrupt to worker execution
 
+[CMA lifetime and P-frame deadlines under dual priority](HCODEC-CMA.md)
+
 [中文](HCODEC-WAKE.zh-CN.md) · [Candidate](hcodec-wake/wake.patch) · [Unbound pair](hcodec-wake/unbound.patch) · [Verification](hcodec-wake/README.md) · [Numeric summary](hcodec-wake/summary.json) · [Previous study](HCODEC-PACE.md)
 
 **D is the candidate to repeat, with the high priority kernel queue, userspace encoder nice −5 and all four cores available.** All 33 scheduled P1 calls finished on time, peaking at 16.492 ms. Across all refreshes 36/37 met the deadline. Mean text retention was 85.356% at 2.748 Mbps. Chrome presented 59.75 fps. System free CMA reached only 100 KiB. This remains a lab candidate.

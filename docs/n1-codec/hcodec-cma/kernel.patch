@@ -1,0 +1,178 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -68,6 +68,14 @@
+ 
+ #define MIN_SIZE amvenc_buffspec[0].min_buffsize
+ #define DUMP_INFO_BYTES_PER_MB 80
++#define PLANAR_CMA_SIZE 0x1100000
++#define PLANAR_DUMP_START 0x1000000
++#define PLANAR_DUMP_SIZE 0xa0000
++#define PLANAR_CBR_START 0x10b0000
++#define PLANAR_CBR_SIZE 0x2000
++
++static_assert(PLANAR_DUMP_START + PLANAR_DUMP_SIZE <= PLANAR_CBR_START);
++static_assert(PLANAR_CBR_START + PLANAR_CBR_SIZE <= PLANAR_CMA_SIZE);
+ 
+ #define ADJUSTED_QP_FLAG 64
+ 
+@@ -117,6 +125,7 @@
+  */
+ static u32 reset_delay_ms = 30;
+ static int nr_mode = -1;
++static bool compact_v4l2_cma;
+ static u32 qp_table_debug;
+ static u32 use_reset_control;
+ static u32 use_ge2d;
+@@ -994,8 +1003,8 @@
+ 	enc_pr(LOG_INFO, "BitstreamStart is 0x%x, wq: %p.\n",
+ 		wq->mem.BitstreamStart, (void *)wq);
+ 
+-	wq->mem.scaler_buff_start_addr =
+-		wq->mem.buf_start + wq->mem.bufspec.scale_buff.buf_start;
++	wq->mem.scaler_buff_start_addr = wq->mem.bufspec.scale_buff.buf_size ?
++		wq->mem.buf_start + wq->mem.bufspec.scale_buff.buf_start : 0;
+ 	wq->mem.dump_info_ddr_start_addr =
+ 		wq->mem.buf_start + wq->mem.bufspec.dump_info.buf_start;
+ 	enc_pr(LOG_INFO,
+@@ -3899,10 +3908,15 @@
+ }
+ #endif
+ 
+-/* one encoder instance with its 20 MiB work buffer (char device or V4L2) */
+-static struct encode_wq_s *avc_instance_open(void)
++/* Keep the original 20 MiB layout for the character ABI and other formats. */
++static struct encode_wq_s *avc_instance_open(bool direct_planar)
+ {
+ 	struct encode_wq_s *wq = NULL;
++	bool compact = compact_v4l2_cma && direct_planar &&
++		       of_machine_is_compatible("amlogic,meson-gxl") &&
++		       !encode_manager.use_reserve &&
++		       !IS_ENABLED(CONFIG_AMLOGIC_MEDIA_GE2D);
++	u32 alloc_size = compact ? PLANAR_CMA_SIZE : MIN_SIZE;
+ 
+ #ifdef CONFIG_CMA
+ 	if ((encode_manager.use_reserve == false) &&
+@@ -3929,10 +3943,10 @@
+ #ifdef CONFIG_CMA
+ 	if (encode_manager.use_reserve == false) {
+ 		wq->mem.buf_start = codec_mm_alloc_for_dma(ENCODE_NAME,
+-			MIN_SIZE  >> PAGE_SHIFT, 0,
++			alloc_size >> PAGE_SHIFT, 0,
+ 			CODEC_MM_FLAGS_CPU);
+ 		if (wq->mem.buf_start) {
+-			wq->mem.buf_size = MIN_SIZE;
++			wq->mem.buf_size = alloc_size;
+ 			enc_pr(LOG_DEBUG,
+ 				"allocating phys 0x%x, size %dk, wq:%p.\n",
+ 				wq->mem.buf_start,
+@@ -3949,7 +3963,7 @@
+ #endif
+ 
+ 	if (wq->mem.buf_start == 0 ||
+-		wq->mem.buf_size < MIN_SIZE) {
++	    wq->mem.buf_size < alloc_size) {
+ 		enc_pr(LOG_ERROR,
+ 			"alloc mem failed, start: 0x%x, size:0x%x, wq:%p.\n",
+ 			wq->mem.buf_start,
+@@ -3960,6 +3974,18 @@
+ 
+ 	memcpy(&wq->mem.bufspec, &amvenc_buffspec[0],
+ 		sizeof(struct BuffInfo_s));
++	if (compact) {
++		/* GXL gets dump/CBR addresses from hardware registers. The
++		 * planar V4L2 DMA path has no scaler. Keep the reference,
++		 * DCT and bitstream regions at their original offsets.
++		 */
++		wq->mem.bufspec.min_buffsize = alloc_size;
++		wq->mem.bufspec.scale_buff = (struct Buff_s){ 0 };
++		wq->mem.bufspec.dump_info.buf_start = PLANAR_DUMP_START;
++		wq->mem.bufspec.dump_info.buf_size = PLANAR_DUMP_SIZE;
++		wq->mem.bufspec.cbr_info.buf_start = PLANAR_CBR_START;
++		wq->mem.bufspec.cbr_info.buf_size = PLANAR_CBR_SIZE;
++	}
+ 
+ 	enc_pr(LOG_DEBUG,
+ 		"amvenc_avc  memory config success, buff start:0x%x, size is 0x%x, wq:%p.\n",
+@@ -4054,9 +4080,9 @@
+  * one IDR/NON_IDR request per frame followed by the SUBMIT bookkeeping.
+  * Requests still go through the encode kthread, which owns the hardware.
+  */
+-struct encode_wq_s *avc_k_open(u32 width, u32 height)
+-{
+-	struct encode_wq_s *wq = avc_instance_open();
++struct encode_wq_s *avc_k_open(u32 width, u32 height, bool direct_planar)
++{
++	struct encode_wq_s *wq = avc_instance_open(direct_planar);
+ 
+ 	if (IS_ERR(wq))
+ 		return wq;
+@@ -4097,6 +4123,8 @@
+ 	long t;
+ 
+ 	if (convert_request(wq, a))
++		return -EINVAL;
++	if (wq->request.scale_enable && !wq->mem.bufspec.scale_buff.buf_size)
+ 		return -EINVAL;
+ 	if (u) {
+ 		/* vb2 has already mapped the source planes for this device. */
+@@ -4320,7 +4348,7 @@
+ 
+ 	file->private_data = NULL;
+ 	enc_pr(LOG_DEBUG, "avc open\n");
+-	wq = avc_instance_open();
++	wq = avc_instance_open(false);
+ 	if (IS_ERR(wq))
+ 		return PTR_ERR(wq);
+ 	file->private_data = (void *) wq;
+@@ -5773,6 +5801,8 @@
+ 
+ module_param(nr_mode, int, 0664);
+ MODULE_PARM_DESC(nr_mode, "\n nr_mode option\n");
++module_param(compact_v4l2_cma, bool, 0444);
++MODULE_PARM_DESC(compact_v4l2_cma, "Experimental 17 MiB workspace for direct V4L2 planar input");
+ 
+ module_param(qp_table_debug, uint, 0664);
+ MODULE_PARM_DESC(qp_table_debug, "\n print qp table\n");
+--- a/venc-h264/encoder.h
++++ b/venc-h264/encoder.h
+@@ -401,7 +401,7 @@
+ extern s32 destroy_encode_work_queue(struct encode_wq_s *encode_work_queue);
+ 
+ /* in-kernel API (encoder.c) used by the V4L2 wrapper (venc_v4l2.c) */
+-struct encode_wq_s *avc_k_open(u32 width, u32 height);
++struct encode_wq_s *avc_k_open(u32 width, u32 height, bool direct_planar);
+ bool avc_k_retry_close(struct encode_wq_s *wq);
+ void avc_k_close(struct encode_wq_s *wq);
+ s32 avc_k_headers(struct encode_wq_s *wq, u32 qp, const u8 **data, u32 *len);
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -453,6 +453,10 @@
+ 	       stalled && qp < 44 && ceiling >= 44;
+ }
+ 
++static bool measure_all_p;
++module_param(measure_all_p, bool, 0444);
++MODULE_PARM_DESC(measure_all_p, "Extend measure_return to every planar P frame");
++
+ static bool measure_return;
+ module_param(measure_return, bool, 0444);
+ MODULE_PARM_DESC(measure_return, "Mark completed planar P1 buffer return times");
+@@ -530,7 +534,7 @@
+ reopen:
+ 
+ 	if (!ctx->wq) {
+-		ctx->wq = avc_k_open(ctx->width, ctx->height);
++		ctx->wq = avc_k_open(ctx->width, ctx->height, ctx->fmt->planes == 3);
+ 		if (IS_ERR(ctx->wq)) {
+ 			dev_err(ctx->vdev->dev, "encoder instance: %ld\n",
+ 				PTR_ERR(ctx->wq));
+@@ -687,7 +691,8 @@
+ 	out = vb2_plane_vaddr(&dst->vb2_buf, 0);
+ 	if (idr)
+ 		memcpy(out, ctx->hdr, ctx->hdr_len);
+-	if (measure_return && !idr && ctx->frame == 1 && ctx->fmt->planes == 3) {
++	if (measure_return && !idr && (measure_all_p || ctx->frame == 1) &&
++	    ctx->fmt->planes == 3) {
+ 		seq = ctx->out_seq;
+ 		WRITE_ONCE(ctx->tail_seq, seq + 1);
+ 		gxl_tail_point(seq, 0, READ_ONCE(ctx->queued_ns), entered,

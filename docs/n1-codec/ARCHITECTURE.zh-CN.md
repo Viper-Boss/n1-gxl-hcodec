@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[D 档 CMA 回收与全 P 帧超时实测](HCODEC-CMA.zh-CN.md)
+
 [从硬件中断到编码线程唤醒，N1 工作队列与 CPU 亲和性实测](HCODEC-WAKE.zh-CN.md)
 
 [P1 编码尾延迟、关键帧分批发送与 Chrome 呈现实测](HCODEC-PACE.zh-CN.md)

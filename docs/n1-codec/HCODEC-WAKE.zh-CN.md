@@ -1,5 +1,7 @@
 # N1 实测 | 从 HCODEC 中断到工作线程恢复运行
 
+[D 档 CMA 回收与全 P 帧超时实测](HCODEC-CMA.zh-CN.md)
+
 [English](HCODEC-WAKE.md) · [候选补丁](hcodec-wake/wake.patch) · [不绑核组合](hcodec-wake/unbound.patch) · [复核步骤](hcodec-wake/README.md) · [数值汇总](hcodec-wake/summary.json) · [上一轮](HCODEC-PACE.zh-CN.md)
 
 **最值得复测的是 D，内核高优先级工作队列 + 用户态编码线程 nice −5，允许四核调度。** 33 张计划 P1 全部按时，最慢 16.492 ms。计入其他刷新后为 36/37。平均文字保留率 85.356%，码率 2.748 Mbps，Chrome 呈现 59.75 fps。系统空闲 CMA 最低仅 100 KiB，暂不部署。
