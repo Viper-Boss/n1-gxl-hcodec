@@ -1,5 +1,7 @@
 # N1 · Lowering the forced IDR QP cap from 34 to 32
 
+[P1 motion estimation, macroblock and Skip trials](HCODEC-ME.md) · Combined mean 22.36 → 19.63 ms, still over 16.67 ms. Experimental switches default off.
+
 [中文](HCODEC-FORCE32.zh-CN.md) · [Driver patch](hcodec-forced/forced-idr.patch) · [Trial patch](hcodec-force32/force32-lab.patch) · [Reproduction](hcodec-force32/README.md) · [Summary](hcodec-force32/summary.json) · [Frame data](hcodec-force32/live.jsonl.gz) · 2026-12-26
 
 **The 16.67 ms deadline remains out of reach.** At 32, the first P after a scheduled forced IDR (P1) averaged 25.19 ms. The fastest took 23.29 ms. All 33 missed the deadline. Compared with 34 in this run, peak time fell from 32.81 to 26.53 ms while the mean improved by only 1.00 ms. Forced IDRs were clearer. Presentation rate did not improve and latency P95 rose. Keep 32 as an experimental quality option with defaults unchanged.

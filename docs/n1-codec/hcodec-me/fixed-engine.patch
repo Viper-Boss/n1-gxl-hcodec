@@ -1,0 +1,40 @@
+diff --git a/engine/src/source_switch.rs b/engine/src/source_switch.rs
+--- a/engine/src/source_switch.rs
++++ b/engine/src/source_switch.rs
+@@ -24,12 +24,13 @@
+     let heap = open_heap(Path::new(&args[2]))?;
+     let slots = (pattern != "remap").then_some(2);
+     let mut encoder = DmaH264Encoder::open(
+-        Some(&decoder), Path::new(&args[1]), size, 60, 3000, 60, true, slots,
++        Some(&decoder), Path::new(&args[1]), size, 60, 3000, 240, true, slots,
+     )?;
+-    // The CPU-produced Q55 fixture failed its first IDR at 32.
+-    // Use the next recovery step (38) uniformly across synthetic patterns.
+-    encoder.recover_idr()?;
+-    encoder.recover_idr()?;
++    // Synthetic P1 control only. Driver protects startup at QP 38.
++    // Preserve the normal I-frame floor of 32 on subsequent forced keys.
++    if pattern != "VC" || path.file_name() != Some("desktop.jpg".as_ref()) {
++        return Err(error("expected fixed desktop VC control"));
++    }
+     for _ in 0..if live {6} else {1} {
+     let jpeg=if live {
+         crate::protocol::read_jpeg(&mut input).map_err(|_|error("bad JPEG"))?
+@@ -73,7 +74,7 @@
+             std::mem::swap(&mut copy.planes[i], &mut cpu.planes[i]);
+         }
+     }
+-    for (i, origin) in sequence.bytes().cycle().take(56).enumerate() {
++    for (i, origin) in sequence.bytes().cycle().take(234).enumerate() {
+         let (planes, lengths, slot) = match origin {
+             b'V' => (v.as_slice(), v_sizes, v_index),
+             b'C' => (cpu.planes.as_slice(), sizes, 4),
+@@ -81,7 +82,7 @@
+         };
+         let mut times = EncodeTimings::default();
+         let start = Instant::now();
+-        let packet = encoder.encode_planes(planes, lengths, i as i64 + 1, i == 0, slot, &mut times)?
++        let packet = encoder.encode_planes(planes, lengths, i as i64 + 1, i % 18 == 0, slot, &mut times)?
+             .ok_or_else(|| error("HCODEC rejected input"))?;
+         let duration = start.elapsed();
+         // Only our generated desktop fixture ever enters this diagnostic branch.

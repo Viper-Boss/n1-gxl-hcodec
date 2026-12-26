@@ -1,5 +1,7 @@
 # N1 · 强制 IDR 的 QP 上限从 34 降到 32
 
+[P1 运动估计、宏块与 Skip 对照](HCODEC-ME.zh-CN.md) · 联用平均 22.36 → 19.63 ms，仍未达到 16.67 ms。实验参数默认关闭。
+
 [English](HCODEC-FORCE32.md) · [驱动补丁](hcodec-forced/forced-idr.patch) · [本轮测试补丁](hcodec-force32/force32-lab.patch) · [复算](hcodec-force32/README.md) · [摘要](hcodec-force32/summary.json) · [逐帧记录](hcodec-force32/live.jsonl.gz) · 2026-12-26
 
 **未达到 16.67 ms。** 32 组定点强制 IDR 后首张 P 帧（P1）平均 25.19 ms，最快 23.29 ms，33 次全部超时。与本轮 34 组相比，峰值从 32.81 降到 26.53 ms，平均仅缩短 1.00 ms。强制 IDR 更清晰，浏览器呈现帧率没提高，延迟 P95 上升。建议保留 32 作为画质选项，不改默认值。

@@ -1,0 +1,78 @@
+diff --git a/venc-h264/encoder.c b/venc-h264/encoder.c
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -1968,9 +1968,43 @@
+ }
+ #endif
+ 
++/* GXL planar P1 experiments. Keep the original register words elsewhere. */
++static bool p1_me, p1_mb, p1_skip;
++static unsigned int p1_writes;
++module_param(p1_me, bool, 0444);
++module_param(p1_mb, bool, 0444);
++module_param(p1_skip, bool, 0444);
++module_param(p1_writes, uint, 0444);
++MODULE_PARM_DESC(p1_me, "Planar P1 step-2 SAD enough 17 -> 32");
++MODULE_PARM_DESC(p1_mb, "Planar P1 16x16 MV weight 128 -> 64");
++MODULE_PARM_DESC(p1_skip, "Planar P1 V3 level-2 skip SAD 592 -> 768");
++MODULE_PARM_DESC(p1_writes, "Eligible P1 setups (including baseline)");
++
++static bool gxl_planar_p1(const struct encode_request_s *r, u32 frame)
++{
++	return r && r->cmd == ENCODER_NON_IDR && r->plane_num == 3 &&
++	       r->fmt == FMT_YUV420 && frame == 1;
++}
++
++static u32 p1_enough(u32 word, bool active)
++{
++	return active ? (word & ~0xfffU) | 0x20U : word;
++}
++
++static u32 p1_weight(bool active)
++{
++	return active ? 0x40U : ADV_MV_16x16_WEIGHT;
++}
++
++static u32 p1_sad(bool active)
++{
++	return active ? 0x300U : V3_FORCE_SKIP_SAD_2;
++}
++
+ static void avc_prot_init(struct encode_wq_s *wq,
+ 	struct encode_request_s *request, u32 quant, bool IDR)
+ {
++	bool p1 = gxl_planar_p1(request, wq->pic.frame_number);
+ 	u32 data32;
+ 	u32 pic_width, pic_height;
+ 	u32 pic_mb_nr;
+@@ -2099,7 +2133,7 @@
+ 		(ADV_MV_4x4x4_WEIGHT << 0));
+ 	WRITE_HREG(HCODEC_ADV_MV_CTL1,
+ 		/* adv_mv_16x16_weight */
+-		(ADV_MV_16x16_WEIGHT << 16) |
++		(p1_weight(p1 && p1_mb) << 16) |
+ 		(ADV_MV_LARGE_16x16 << 15) |
+ 		(ADV_MV_16_8_WEIGHT << 0));  /* adv_mv_16_8_weight */
+ 
+@@ -2594,7 +2628,8 @@
+ 	WRITE_HREG(HCODEC_ME_MV_MERGE_CTL, me_mv_merge_ctl);
+ 	WRITE_HREG(HCODEC_ME_STEP0_CLOSE_MV, me_step0_close_mv);
+ 	WRITE_HREG(HCODEC_ME_SAD_ENOUGH_01, me_sad_enough_01);
+-	WRITE_HREG(HCODEC_ME_SAD_ENOUGH_23, me_sad_enough_23);
++	WRITE_HREG(HCODEC_ME_SAD_ENOUGH_23,
++		   p1_enough(me_sad_enough_23, p1 && p1_me));
+ 	WRITE_HREG(HCODEC_ME_F_SKIP_SAD, me_f_skip_sad);
+ 	WRITE_HREG(HCODEC_ME_F_SKIP_WEIGHT, me_f_skip_weight);
+ 	WRITE_HREG(HCODEC_ME_MV_WEIGHT_01, me_mv_weight_01);
+@@ -2653,8 +2688,10 @@
+ 			(V3_LEVEL_1_F_SKIP_MAX_SAD << 16) |
+ 			(V3_LEVEL_1_SKIP_MAX_SAD << 0));
+ 		WRITE_HREG(HCODEC_V3_L2_SKIP_WEIGHT,
+-			(V3_FORCE_SKIP_SAD_2 << 16) |
++			(p1_sad(p1 && p1_skip) << 16) |
+ 			(V3_SKIP_WEIGHT_2 << 0));
++		if (p1)
++			WRITE_ONCE(p1_writes, READ_ONCE(p1_writes) + 1);
+ 		if (request != NULL) {
+ 			unsigned int off1, off2;
+ 
