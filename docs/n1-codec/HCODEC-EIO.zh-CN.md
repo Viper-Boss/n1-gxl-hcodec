@@ -1,5 +1,7 @@
 # N1 HCODEC · 强制 IDR 的 -EIO 从哪里来？
 
+[自适应 IDR 保护与限次重试](HCODEC-ADAPTIVE-IDR.zh-CN.md) · 实拍 10 次停转均恢复，普通画面保留 QP 32。P1 仍超预算，默认关闭。
+
 [English](HCODEC-EIO.md) · [诊断补丁](hcodec-eio/diagnostic.patch) · [保护候选](hcodec-eio/forced-floor.patch) · [数据和复算](hcodec-eio/README.md) · [上轮实验](HCODEC-ME.zh-CN.md)
 
 **本轮两次实拍故障均为编码开始后停滞，等待 120 ms 超时。** 硬件报告了部分字节，未达到完成状态，剩余码流空间充足。强制刷新 QP 下限提高到 44 后，同一张合成图能完成，三段实拍合计 11,210 帧、148 次已执行强制刷新均无编码错误。代价包括关键帧细节损失和较慢的 P1。高负载下浏览器仍会卡顿。候选默认关闭。

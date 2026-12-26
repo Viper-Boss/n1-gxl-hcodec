@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[Adaptive IDR protection and one retry](HCODEC-ADAPTIVE-IDR.md) · All ten camera stalls recovered. Ordinary scenes kept QP 32. P1 still exceeded budget. Opt-in only.
+
 [Forced IDR timeouts and optional guard](HCODEC-EIO.md) · Two live failures stalled at state 5. QP 44 passed the reproducer with quality and playback trade-offs. Off by default.
 
 [P1 motion estimation, macroblock and Skip trials](HCODEC-ME.md) · Combined mean 22.36 → 19.63 ms, still over 16.67 ms. Experimental switches default off.

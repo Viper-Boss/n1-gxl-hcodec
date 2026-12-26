@@ -1,5 +1,7 @@
 # N1 HCODEC · Why forced IDRs returned -EIO
 
+[Adaptive IDR protection and one retry](HCODEC-ADAPTIVE-IDR.md) · All ten camera stalls recovered. Ordinary scenes kept QP 32. P1 still exceeded budget. Opt-in only.
+
 [中文](HCODEC-EIO.zh-CN.md) · [Diagnostics](hcodec-eio/diagnostic.patch) · [Opt-in guard](hcodec-eio/forced-floor.patch) · [Evidence and reproduction](hcodec-eio/README.md) · [Previous trials](HCODEC-ME.md)
 
 **Both live failures in this experiment were incomplete encodes at the 120 ms timeout.** The hardware had written a partial frame with ample space left. A forced IDR QP floor of 44 passed the fixed-input reproduction and three live arms totaling 11,210 encoded frames and 148 applied forced refreshes with zero encoding errors. The cost included reduced keyframe detail and slower P1s. The viewer still froze under load. The guard defaults off.

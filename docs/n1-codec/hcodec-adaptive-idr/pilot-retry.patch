@@ -1,0 +1,149 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -3456,6 +3456,7 @@
+ 
+ 	wq->hw_status = 0;
+ 	wq->output_size = 0;
++	wq->stalled_idr = false;
+ 	wq->ucode_index = encode_manager.ucode_index;
+ 
+ 	ie_me_mode = (0 & ME_PIXEL_MODE_MASK) << ME_PIXEL_MODE_SHIFT;
+@@ -4240,7 +4241,7 @@
+ /* Bench only. Record failures in the hardware worker before any reset.
+  * Never publish DMA addresses, frame data or bitstream contents.
+  */
+-static void avc_fault_snapshot(struct encode_wq_s *wq,
++static u32 avc_fault_snapshot(struct encode_wq_s *wq,
+ 			       struct encode_request_s *req, long waited,
+ 			       u64 started, u32 sample)
+ {
+@@ -4257,6 +4258,8 @@
+ 	       READ_HREG(HCODEC_VLC_STATUS_CTRL), READ_HREG(HCODEC_ME_STATUS),
+ 	       READ_HREG(HCODEC_MPC_E), gate, READ_HREG(HCODEC_ASSIST_MBOX2_IRQ_REG),
+ 	       READ_HREG(HCODEC_IRQ_MBOX_MASK));
++	return hw == ENCODER_MB_HEADER && bytes &&
++	       bytes < wq->mem.bufspec.bitstream.buf_size ? bytes : 0;
+ }
+ 
+ static s32 encode_process_request(struct encode_manager_s *manager,
+@@ -4363,10 +4366,15 @@
+ 		} else {
+ 			if (request->cmd == ENCODER_IDR ||
+ 			    request->cmd == ENCODER_NON_IDR) {
+-				avc_fault_snapshot(wq, request, waited, started, 0);
++				u32 partial = avc_fault_snapshot(wq, request, waited, started, 0);
++				u32 again;
++
+ 				/* Observe progress only after the request has failed. */
+ 				usleep_range(1000, 1500);
+-				avc_fault_snapshot(wq, request, waited, started, 1);
++				again = avc_fault_snapshot(wq, request, waited, started, 1);
++				wq->stalled_idr = request->cmd == ENCODER_IDR &&
++					wq->hw_status == ENCODER_IDR && !no_timeout &&
++					!waited && partial && partial == again;
+ 			}
+ 			manager->encode_hw_status = ENCODER_ERROR;
+ 			enc_pr(LOG_DEBUG, "avc encode light reset --- ");
+--- a/venc-h264/encoder.h
++++ b/venc-h264/encoder.h
+@@ -329,6 +329,7 @@
+ 	u32 ucode_index;
+ 	u32 hw_status;
+ 	u32 output_size;
++	bool stalled_idr;
+ 
+ 	u32 sps_size;
+ 	u32 pps_size;
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -311,6 +311,20 @@
+ 	return min(ceiling, max(qp, guard));
+ }
+ 
++/* One additional attempt on the original pinned buffers. Never retry a
++ * generic EIO, an unfinished outer wait or an already protected QP 44.
++ */
++static bool retry_stalled_idr;
++module_param(retry_stalled_idr, bool, 0444);
++MODULE_PARM_DESC(retry_stalled_idr, "One rebuild and retry for a stalled forced planar IDR");
++
++static bool venc_retry_ok(bool enabled, bool retried, bool forced, bool planar_rc,
++			  int err, bool stalled, int qp, int ceiling)
++{
++	return enabled && !retried && forced && planar_rc && err == -EIO &&
++	       stalled && qp < 44 && ceiling >= 44;
++}
++
+ static void venc_work(struct work_struct *work)
+ {
+ 	struct venc_ctx *ctx = container_of(work, struct venc_ctx, work);
+@@ -318,7 +332,9 @@
+ 	struct vb2_v4l2_buffer *src, *dst;
+ 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
+ 	bool idr = false, last;
+-	bool forced;
++	bool forced, retried = false;
++	int first_qp = 0;
++	u64 retry_start = 0;
+ 	const u8 *bits;
+ 	u32 len, y, uv, v = 0, size = 0;
+ 	u8 *out;
+@@ -326,6 +342,8 @@
+ 
+ 	src = v4l2_m2m_next_src_buf(m2m);
+ 	dst = v4l2_m2m_next_dst_buf(m2m);
++
++reopen:
+ 
+ 	if (!ctx->wq) {
+ 		ctx->wq = avc_k_open(ctx->width, ctx->height);
+@@ -348,6 +366,11 @@
+ 		memcpy(ctx->hdr, bits, len);
+ 		ctx->hdr_len = len;
+ 		ctx->frame = 0;
++		/* The failed attempt never updated RC. Keep the accumulated
++		 * P window when replaying the exact same source frame.
++		 */
++		if (retried)
++			goto retry_frame;
+ 		ctx->qp2 = 2 * (ctx->fmt->planes == 3 ? ctx->qp_p->val : ctx->qp_i->val);
+ 		ctx->idr_qp2 = 2 * ctx->qp_i->val;
+ 		ctx->p_target_bytes = 0;
+@@ -371,6 +394,9 @@
+ 		WRITE_ONCE(ctx->force_idr, false);
+ 	}
+ 
++	if (retry_stalled_idr && idr && forced)
++		retry_start = ktime_get_ns();
++retry_frame:
+ 	y = vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 0);
+ 	/*
+ 	 * Single-plane UV follows height (not MB-aligned) rows per V4L2 spec;
+@@ -390,6 +416,16 @@
+ 		ctx->out_seq, y, uv, idr);
+ 	ret = avc_k_frame(ctx->wq, idr, ctx->fmt->hw_fmt, y, uv, v, qp,
+ 			  &bits, &len);
++	if (venc_retry_ok(retry_stalled_idr, retried, forced && idr,
++			  ctx->fmt->planes == 3 && ctx->rc_enable->val,
++			  ret, ctx->wq->stalled_idr, qp, ctx->qp_max->val)) {
++		first_qp = qp;
++		retried = true;
++		qp = 44;
++		avc_k_close(ctx->wq);
++		ctx->wq = NULL;
++		goto reopen;
++	}
+ 	if (ret) {
+ 		if (ret == -EIO)
+ 			pr_err("gxl_request seq=%u idr=%u forced=%u qp=%u capture=%lu header=%u\n",
+@@ -441,6 +477,10 @@
+ 	if (idr)
+ 		memcpy(out, ctx->hdr, ctx->hdr_len);
+ 	memcpy(out + (idr ? ctx->hdr_len : 0), bits, len);
++	if (retried)
++		pr_warn("gxl_retry seq=%u first=%d qp=%d size=%u us=%llu\n",
++			ctx->out_seq, first_qp, qp, size,
++			(unsigned long long)((ktime_get_ns() - retry_start) / 1000));
+ 	venc_rc_update(ctx, len, idr);
+ 	ctx->frame++;
+ 	state = VB2_BUF_STATE_DONE;

@@ -1,0 +1,138 @@
+--- a/engine/src/mjpeg_h264_dmabuf.rs
++++ b/engine/src/mjpeg_h264_dmabuf.rs
+@@ -161,6 +161,26 @@
+         )
+     }
+ 
++    // Only this worker submits frames. Scope the I-frame control to one
++    // synchronous forced refresh, including its optional in-kernel retry.
++    pub(super) fn refresh_planes(
++        &mut self, sources: &[DmaBufHandle<File>], bytes: [usize; 3], pts: i64,
++        request: bool, slot: u32, timing: &mut EncodeTimings,
++        risk: &mut RiskWindow, hint: Option<(bool, usize)>,
++    ) -> Result<Option<EncodedFrame>> {
++        let Some((adaptive, jpeg)) = hint.filter(|_| request) else {
++            return self.encode_planes(sources, bytes, pts, request, slot, timing);
++        };
++        let qp = risk.choose(adaptive, jpeg).max(self.idr_floor);
++        set_control(&self.device, V4L2_CID_MPEG_VIDEO_H264_I_FRAME_QP, qp)?;
++        let out = self.encode_planes(sources, bytes, pts, request, slot, timing);
++        set_control(&self.device, V4L2_CID_MPEG_VIDEO_H264_I_FRAME_QP, self.idr_floor)?;
++        if adaptive && qp == 32 && matches!(&out, Ok(Some(f)) if f.key != 0) {
++            risk.observe(jpeg, timing.wait);
++        }
++        out
++    }
++
+     pub(super) fn encode_planes(
+         &mut self,
+         sources: &[DmaBufHandle<File>],
+@@ -265,3 +285,60 @@
+ fn video_error(error: impl std::fmt::Display) -> AppError {
+     AppError::VideoError(format!("Meson DMA MJPEG to H.264: {error}"))
+ }
++
++// Lab thresholds for the 1080p 4:2:2 capture path only.
++#[derive(Default)]
++pub(super) struct RiskWindow {
++    anchor: usize,
++    left: u8,
++}
++
++impl RiskWindow {
++    fn choose(&mut self, adaptive: bool, jpeg: usize) -> i32 {
++        if self.anchor.abs_diff(jpeg) > self.anchor / 200 {
++            self.left = 0;
++        }
++        if adaptive && self.left != 0 {
++            self.left -= 1;
++            return 44;
++        }
++        refresh_qp(adaptive, jpeg)
++    }
++
++    // A successful forced QP32 that spent a full hardware timeout waiting
++    // is a proxy for recovery. Never use wall time to authorize a retry.
++    fn observe(&mut self, jpeg: usize, wait: Duration) {
++        if wait >= Duration::from_millis(120) {
++            self.anchor = jpeg;
++            self.left = 8;
++        }
++    }
++}
++
++#[test]
++fn bounded_feedback() {
++    let mut w = RiskWindow::default();
++    w.observe(270000, Duration::from_millis(119));
++    assert_eq!(w.choose(true, 270000), 32);
++    w.observe(270000, Duration::from_millis(120));
++    for _ in 0..8 { assert_eq!(w.choose(true, 271350), 44); }
++    assert_eq!(w.choose(true, 270000), 32);
++    w.observe(270000, Duration::from_millis(150));
++    assert_eq!(w.choose(true, 271351), 32);
++    assert_eq!(w.choose(true, 270000), 32);
++}
++
++fn refresh_qp(adaptive: bool, jpeg: usize) -> i32 {
++    if adaptive && jpeg >= 300 * 1024 { 44 } else { 32 }
++}
++
++#[test]
++fn refresh_risk_boundaries() {
++    {
++        let limit = 300 * 1024;
++        assert_eq!(refresh_qp(true, limit - 1), 32);
++        assert_eq!(refresh_qp(true, limit), 44);
++        assert_eq!(refresh_qp(false, limit), 32);
++        assert_eq!(refresh_qp(true, 315597), 44);
++    }
++}
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -303,6 +303,8 @@
+         let thread = Builder::new()
+             .name("v4l2-h264-encoder".into())
+             .spawn(move || {
++                let mut risk = Default::default();
++                let adaptive = std::env::var("N1_LAB_ADAPTIVE").ok().map(|v| v == "1");
+                 let mut want_key = true;
+                 let mut gate = crate::refresh::Gate::default();
+                 // Lab only. Count completed encodes, never camera arrivals.
+@@ -319,13 +321,14 @@
+                     let mut timing = EncodeTimings::default();
+                     let refresh = !want_key && metrics.refresh.as_ref()
+                         .is_some_and(|g| g.take(&mut gate, started));
+-                    let mut result = encoder.encode_planes(
++                    let mut result = encoder.refresh_planes(
+                         frame.planes(),
+                         frame.bytes,
+                         frame.pts,
+                         want_key || refresh,
+                         frame.slot,
+                         &mut timing,
++                        &mut risk, adaptive.filter(|_| refresh).map(|on| (on, frame.jpeg_bytes)),
+                     );
+                     if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
+                         result = Err(error("HCODEC ignored requested keyframe"));
+--- a/engine/src/source_switch.rs
++++ b/engine/src/source_switch.rs
+@@ -73,6 +73,8 @@
+             std::mem::swap(&mut copy.planes[i], &mut cpu.planes[i]);
+         }
+     }
++    let mut risk = Default::default();
++    let adaptive = std::env::var("N1_LAB_ADAPTIVE").ok().map(|v| v == "1");
+     for (i, origin) in sequence.bytes().cycle().take(270).enumerate() {
+         let (planes, lengths, slot) = match origin {
+             b'V' => (v.as_slice(), v_sizes, v_index),
+@@ -81,7 +83,8 @@
+         };
+         let mut times = EncodeTimings::default();
+         let start = Instant::now();
+-        let packet = encoder.encode_planes(planes, lengths, i as i64 + 1, i % 9 == 0, slot, &mut times)?
++        let packet = encoder.refresh_planes(planes, lengths, i as i64 + 1, i % 9 == 0, slot, &mut times,
++            &mut risk, adaptive.filter(|_| i != 0).map(|on| (on, jpeg.len())))?
+             .ok_or_else(|| error("HCODEC rejected input"))?;
+         let duration = start.elapsed();
+         times.report(&(origin as char).to_string(), packet.key, packet.data.len(), duration);

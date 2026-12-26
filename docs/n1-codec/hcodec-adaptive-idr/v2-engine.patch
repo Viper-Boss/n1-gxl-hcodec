@@ -1,0 +1,93 @@
+--- a/engine/src/mjpeg_h264_dmabuf.rs
++++ b/engine/src/mjpeg_h264_dmabuf.rs
+@@ -161,6 +161,23 @@
+         )
+     }
+ 
++    // Only this worker submits frames. Scope the I-frame control to one
++    // synchronous forced refresh, including its optional in-kernel retry.
++    pub(super) fn refresh_planes(
++        &mut self, sources: &[DmaBufHandle<File>], bytes: [usize; 3], pts: i64,
++        request: bool, slot: u32, timing: &mut EncodeTimings,
++        hint: Option<(bool, usize, bool)>,
++    ) -> Result<Option<EncodedFrame>> {
++        let Some((adaptive, jpeg, cpu)) = hint.filter(|_| request) else {
++            return self.encode_planes(sources, bytes, pts, request, slot, timing);
++        };
++        let qp = refresh_qp(adaptive, jpeg, cpu).max(self.idr_floor);
++        set_control(&self.device, V4L2_CID_MPEG_VIDEO_H264_I_FRAME_QP, qp)?;
++        let out = self.encode_planes(sources, bytes, pts, request, slot, timing);
++        set_control(&self.device, V4L2_CID_MPEG_VIDEO_H264_I_FRAME_QP, self.idr_floor)?;
++        out
++    }
++
+     pub(super) fn encode_planes(
+         &mut self,
+         sources: &[DmaBufHandle<File>],
+@@ -265,3 +282,19 @@
+ fn video_error(error: impl std::fmt::Display) -> AppError {
+     AppError::VideoError(format!("Meson DMA MJPEG to H.264: {error}"))
+ }
++
++// Lab thresholds for the 1080p 4:2:2 capture path only.
++fn refresh_qp(adaptive: bool, jpeg: usize, cpu: bool) -> i32 {
++    if adaptive && (jpeg >= 384 * 1024 || (cpu && jpeg >= 300 * 1024)) { 44 } else { 32 }
++}
++
++#[test]
++fn refresh_risk_boundaries() {
++    for cpu in [true, false] {
++        let limit = if cpu {300 * 1024} else {384 * 1024};
++        assert_eq!(refresh_qp(true, limit - 1, cpu), 32);
++        assert_eq!(refresh_qp(true, limit, cpu), 44);
++        assert_eq!(refresh_qp(false, limit, cpu), 32);
++        assert_eq!(refresh_qp(true, 315597, cpu), if cpu {44} else {32});
++    }
++}
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -303,6 +303,7 @@
+         let thread = Builder::new()
+             .name("v4l2-h264-encoder".into())
+             .spawn(move || {
++                let adaptive = std::env::var("N1_LAB_ADAPTIVE").ok().map(|v| v == "1");
+                 let mut want_key = true;
+                 let mut gate = crate::refresh::Gate::default();
+                 // Lab only. Count completed encodes, never camera arrivals.
+@@ -319,13 +320,15 @@
+                     let mut timing = EncodeTimings::default();
+                     let refresh = !want_key && metrics.refresh.as_ref()
+                         .is_some_and(|g| g.take(&mut gate, started));
+-                    let mut result = encoder.encode_planes(
++                    let mut result = encoder.refresh_planes(
+                         frame.planes(),
+                         frame.bytes,
+                         frame.pts,
+                         want_key || refresh,
+                         frame.slot,
+                         &mut timing,
++                        adaptive.filter(|_| refresh).map(|on| (on, frame.jpeg_bytes,
++                            matches!(&frame.storage, FrameStorage::Software(_)))),
+                     );
+                     if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
+                         result = Err(error("HCODEC ignored requested keyframe"));
+--- a/engine/src/source_switch.rs
++++ b/engine/src/source_switch.rs
+@@ -73,6 +73,7 @@
+             std::mem::swap(&mut copy.planes[i], &mut cpu.planes[i]);
+         }
+     }
++    let adaptive = std::env::var("N1_LAB_ADAPTIVE").ok().map(|v| v == "1");
+     for (i, origin) in sequence.bytes().cycle().take(270).enumerate() {
+         let (planes, lengths, slot) = match origin {
+             b'V' => (v.as_slice(), v_sizes, v_index),
+@@ -81,7 +82,8 @@
+         };
+         let mut times = EncodeTimings::default();
+         let start = Instant::now();
+-        let packet = encoder.encode_planes(planes, lengths, i as i64 + 1, i % 9 == 0, slot, &mut times)?
++        let packet = encoder.refresh_planes(planes, lengths, i as i64 + 1, i % 9 == 0, slot, &mut times,
++            adaptive.filter(|_| i != 0).map(|on| (on, jpeg.len(), origin == b'C')))?
+             .ok_or_else(|| error("HCODEC rejected input"))?;
+         let duration = start.elapsed();
+         times.report(&(origin as char).to_string(), packet.key, packet.data.len(), duration);
