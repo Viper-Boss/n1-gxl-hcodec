@@ -1,5 +1,7 @@
 # H.264 overshoot, playback latency and CMA
 
+[Macroblock control, static recoding and text quality](HCODEC-MB.md)
+
 [中文](HCODEC-RATE.zh-CN.md) · [Previous stripe diagnosis](HCODEC-EDGE16.md) · [Summary](hcodec-rate/summary.json) · [Verifier](hcodec-rate/verify.py)
 
 **Retain the three-slot pool for further testing.** The combined arm reduced the CPU decode plane pool from 12,256 to 9,192 KiB. Chrome presented 59.76 fps with no stripe detected in the stream. H.264 still averaged 4.236 Mbps. Neither playback P95 nor text contrast improved. The default driver and OneKVM remain unchanged.

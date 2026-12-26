@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[宏块码控、静态重复编码与文字锐度实测](HCODEC-MB.zh-CN.md)
+
 [3 Mbps 超支、播放延迟与 CMA 实测](HCODEC-RATE.zh-CN.md)
 
 [顶部白条定位与 QP 50 保护](HCODEC-EDGE16.zh-CN.md) · 双 ME 320，逐帧对比本地重建与输出码流。

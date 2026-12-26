@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 690" role="img">
+<title>Phicomm N1 | H.264 byte allocation and live browser results</title>
+<rect width="1050" height="690" rx="18" fill="#0e1c2d"/>
+<g font-family="system-ui,sans-serif" fill="#edf6ff">
+<text x="36" y="45" font-size="25" fill="#edf6ff" text-anchor="start">N1   /   1080p60     •     ME 320     •     P QP ≤ 50</text>
+<text x="36" y="78" font-size="16" fill="#a3bddb" text-anchor="start">GXL    +    2 CPU workers     /     H.264    /    WebRTC    /    Chrome</text>
+<text x="36" y="122" font-size="16" fill="#edf6ff" text-anchor="start">Run</text>
+<rect x="194.00" y="109" width="12.00" height="12" rx="2" fill="#58d3c4"/>
+<text x="214" y="122" font-size="16" fill="#edf6ff" text-anchor="start">P frames</text>
+<rect x="310.00" y="109" width="12.00" height="12" rx="2" fill="#ffbb6a"/>
+<text x="330" y="122" font-size="16" fill="#edf6ff" text-anchor="start">IDR</text>
+<text x="645" y="122" font-size="16" fill="#aec4df" text-anchor="end">Mbps</text>
+<text x="760" y="122" font-size="16" fill="#aec4df" text-anchor="end">View fps</text>
+<text x="883" y="122" font-size="16" fill="#aec4df" text-anchor="end">P95 ms</text>
+<text x="1010" y="122" font-size="16" fill="#aec4df" text-anchor="end">Text %</text>
+<text x="36" y="158" font-size="16" fill="#edf6ff" text-anchor="start">A / original</text>
+<rect x="194.00" y="144" width="300.78" height="16" rx="2" fill="#58d3c4"/>
+<rect x="494.78" y="144" width="50.91" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="158" font-size="17" fill="#f6f9ff" text-anchor="end">4.289</text>
+<text x="760" y="158" font-size="17" fill="#f6f9ff" text-anchor="end">59.21</text>
+<text x="883" y="158" font-size="17" fill="#f6f9ff" text-anchor="end">124.5</text>
+<text x="1010" y="158" font-size="17" fill="#f6f9ff" text-anchor="end">77.72</text>
+<rect x="24.00" y="180" width="1000.00" height="38" rx="2" fill="#16283d"/>
+<text x="36" y="205" font-size="16" fill="#edf6ff" text-anchor="start">T / typed</text>
+<rect x="194.00" y="191" width="253.89" height="16" rx="2" fill="#58d3c4"/>
+<rect x="447.89" y="191" width="50.63" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="205" font-size="17" fill="#f6f9ff" text-anchor="end">3.714</text>
+<text x="760" y="205" font-size="17" fill="#f6f9ff" text-anchor="end">59.54</text>
+<text x="883" y="205" font-size="17" fill="#f6f9ff" text-anchor="end">121.0</text>
+<text x="1010" y="205" font-size="17" fill="#f6f9ff" text-anchor="end">78.56</text>
+<text x="36" y="252" font-size="16" fill="#edf6ff" text-anchor="start">S / Skip</text>
+<rect x="194.00" y="238" width="300.95" height="16" rx="2" fill="#58d3c4"/>
+<rect x="494.95" y="238" width="51.38" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="252" font-size="17" fill="#f6f9ff" text-anchor="end">4.297</text>
+<text x="760" y="252" font-size="17" fill="#f6f9ff" text-anchor="end">59.73</text>
+<text x="883" y="252" font-size="17" fill="#f6f9ff" text-anchor="end">105.2</text>
+<text x="1010" y="252" font-size="17" fill="#f6f9ff" text-anchor="end">77.79</text>
+<rect x="24.00" y="274" width="1000.00" height="38" rx="2" fill="#16283d"/>
+<text x="36" y="299" font-size="16" fill="#edf6ff" text-anchor="start">Q / QP tiers</text>
+<rect x="194.00" y="285" width="254.33" height="16" rx="2" fill="#58d3c4"/>
+<rect x="448.33" y="285" width="50.48" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="299" font-size="17" fill="#f6f9ff" text-anchor="end">3.717</text>
+<text x="760" y="299" font-size="17" fill="#f6f9ff" text-anchor="end">59.79</text>
+<text x="883" y="299" font-size="17" fill="#f6f9ff" text-anchor="end">112.9</text>
+<text x="1010" y="299" font-size="17" fill="#f6f9ff" text-anchor="end">78.75</text>
+<text x="36" y="346" font-size="16" fill="#edf6ff" text-anchor="start">R / text</text>
+<rect x="194.00" y="332" width="250.15" height="16" rx="2" fill="#58d3c4"/>
+<rect x="444.15" y="332" width="50.55" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="346" font-size="17" fill="#f6f9ff" text-anchor="end">3.667</text>
+<text x="760" y="346" font-size="17" fill="#f6f9ff" text-anchor="end">59.72</text>
+<text x="883" y="346" font-size="17" fill="#f6f9ff" text-anchor="end">113.9</text>
+<text x="1010" y="346" font-size="17" fill="#f6f9ff" text-anchor="end">78.99</text>
+<rect x="24.00" y="368" width="1000.00" height="38" rx="2" fill="#16283d"/>
+<text x="36" y="393" font-size="16" fill="#edf6ff" text-anchor="start">J / R + Skip</text>
+<rect x="194.00" y="379" width="250.81" height="16" rx="2" fill="#58d3c4"/>
+<rect x="444.81" y="379" width="50.44" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="393" font-size="17" fill="#f6f9ff" text-anchor="end">3.674</text>
+<text x="760" y="393" font-size="17" fill="#f6f9ff" text-anchor="end">59.74</text>
+<text x="883" y="393" font-size="17" fill="#f6f9ff" text-anchor="end">110.3</text>
+<text x="1010" y="393" font-size="17" fill="#f6f9ff" text-anchor="end">78.68</text>
+<text x="36" y="440" font-size="16" fill="#edf6ff" text-anchor="start">I / inter</text>
+<rect x="194.00" y="426" width="262.06" height="16" rx="2" fill="#58d3c4"/>
+<rect x="456.06" y="426" width="51.12" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="440" font-size="17" fill="#f6f9ff" text-anchor="end">3.819</text>
+<text x="760" y="440" font-size="17" fill="#f6f9ff" text-anchor="end">59.06</text>
+<text x="883" y="440" font-size="17" fill="#f6f9ff" text-anchor="end">112.9</text>
+<text x="1010" y="440" font-size="17" fill="#f6f9ff" text-anchor="end">92.15</text>
+<rect x="24.00" y="462" width="1000.00" height="38" rx="2" fill="#16283d"/>
+<text x="36" y="487" font-size="16" fill="#edf6ff" text-anchor="start">X / R + inter</text>
+<rect x="194.00" y="473" width="244.77" height="16" rx="2" fill="#58d3c4"/>
+<rect x="438.77" y="473" width="50.63" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="487" font-size="17" fill="#f6f9ff" text-anchor="end">3.602</text>
+<text x="760" y="487" font-size="17" fill="#f6f9ff" text-anchor="end">59.81</text>
+<text x="883" y="487" font-size="17" fill="#f6f9ff" text-anchor="end">115.9</text>
+<text x="1010" y="487" font-size="17" fill="#f6f9ff" text-anchor="end">88.26</text>
+<text x="36" y="534" font-size="16" fill="#edf6ff" text-anchor="start">X2 / repeat</text>
+<rect x="194.00" y="520" width="245.09" height="16" rx="2" fill="#58d3c4"/>
+<rect x="439.09" y="520" width="51.70" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="534" font-size="17" fill="#f6f9ff" text-anchor="end">3.619</text>
+<text x="760" y="534" font-size="17" fill="#f6f9ff" text-anchor="end">59.74</text>
+<text x="883" y="534" font-size="17" fill="#f6f9ff" text-anchor="end">106.7</text>
+<text x="1010" y="534" font-size="17" fill="#f6f9ff" text-anchor="end">87.99</text>
+<rect x="24.00" y="556" width="1000.00" height="38" rx="2" fill="#16283d"/>
+<text x="36" y="581" font-size="16" fill="#edf6ff" text-anchor="start">B / budget</text>
+<rect x="194.00" y="567" width="175.56" height="16" rx="2" fill="#58d3c4"/>
+<rect x="369.56" y="567" width="51.73" height="16" rx="2" fill="#ffbb6a"/>
+<text x="645" y="581" font-size="17" fill="#f6f9ff" text-anchor="end">2.772</text>
+<text x="760" y="581" font-size="17" fill="#f6f9ff" text-anchor="end">59.78</text>
+<text x="883" y="581" font-size="17" fill="#f6f9ff" text-anchor="end">109.2</text>
+<text x="1010" y="581" font-size="17" fill="#f6f9ff" text-anchor="end">81.72</text>
+<path d="M440 132V599" stroke="#fff" stroke-width="2" stroke-dasharray="4 4"/>
+<text x="440" y="625" font-size="15" fill="#f6f9ff" text-anchor="middle">3 Mbps</text>
+<text x="36" y="662" font-size="16" fill="#aec4df" text-anchor="start">Synthetic MJPEG loop   •   P95 from source timestamp to expected display   •   Quality over P1–P60</text>
+</g></svg>

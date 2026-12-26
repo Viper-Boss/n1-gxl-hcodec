@@ -1,0 +1,123 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -2136,6 +2136,23 @@
+ 	return active ? 0x300U : V3_FORCE_SKIP_SAD_2;
+ }
+ 
++/* Isolated GXL synthetic desktop benchmark. No change by default. */
++static unsigned int mb_trial;
++static unsigned int mb_tables;
++static unsigned int mb_skips;
++module_param(mb_trial, uint, 0444);
++module_param(mb_tables, uint, 0444);
++module_param(mb_skips, uint, 0444);
++MODULE_PARM_DESC(mb_trial, "GXL lab: 1 typed, 2 skip, 3 both, 5 ladder, 9 text, 11 text+skip");
++
++static bool mb_lab_picture(struct encode_wq_s *wq)
++{
++	return wq->pic.encoder_width == 1920 && wq->pic.encoder_height == 1080 &&
++	       p1_step2_sad == 320 && ordinary_step2_sad == 320 &&
++	       (mb_trial == 1 || mb_trial == 2 || mb_trial == 3 ||
++		mb_trial == 5 || mb_trial == 9 || mb_trial == 11);
++}
++
+ static unsigned int lab_hits;
+ module_param(lab_hits, uint, 0444);
+ 
+@@ -2813,13 +2830,18 @@
+ 	}
+ 
+ 	if (get_cpu_type() >= MESON_CPU_MAJOR_ID_GXL) {
++		bool lab_skip = (mb_trial & 2) && (ordinary || p1) &&
++				!IDR && mb_lab_picture(wq);
++
++		if (lab_skip)
++			WRITE_ONCE(mb_skips, READ_ONCE(mb_skips) + 1);
+ 		WRITE_HREG(HCODEC_V4_FORCE_SKIP_CFG,
+ 			(i_pic_qp << 26) | /* v4_force_q_r_intra */
+ 			(i_pic_qp << 20) | /* v4_force_q_r_inter */
+ 			(0 << 19) | /* v4_force_q_y_enable */
+ 			(5 << 16) | /* v4_force_qr_y */
+ 			(6 << 12) | /* v4_force_qp_y */
+-			(0 << 0)); /* v4_force_skip_sad */
++			(lab_skip ? 1024U : 0U)); /* v4_force_skip_sad */
+ 
+ 		/* V3 Force skip */
+ 		WRITE_HREG(HCODEC_V3_SKIP_CONTROL,
+@@ -4161,6 +4183,57 @@
+ 	return t;
+ }
+ 
++/* Synthetic fixture only. Each of the first eight rows contains 15 full
++ * regions. Exactly 40 of 120 contain the static glyph mask. The final
++ * partial row keeps the uniform allocation in both treatments.
++ */
++static bool mb_text_cell(unsigned int i)
++{
++	unsigned int col = i % 15, row = i / 15;
++
++	return row < 8 && row % 3 != 1 && row != 7 &&
++	       (col < 4 || (col >= 10 && col < 14));
++}
++
++/* Host order here. The existing submit path does the 64-bit lane
++ * conversion and DMA sync exactly once before dispatch.
++ */
++static void mb_lab_table(u8 *buf, u32 *args, u32 qp)
++{
++	u16 *budget = (u16 *)(buf + CBR_TABLE_SIZE);
++	unsigned int i;
++
++	args[44] = 8;
++	args[45] = 8;
++	args[46] = CBR_LONG_THRESH;
++	args[47] = START_TABLE_ID;
++	for (i = 0; i < 16; ++i) {
++		u8 *row = buf + 128 * i;
++		u16 *cost = (u16 *)(row + 96);
++		int q = qp;
++
++		if (mb_trial & 12)
++			q = clamp((int)qp + (int)i - START_TABLE_ID,
++				  max(10, (int)qp - 3), 50);
++		memset(row, q, 96);
++		cost[0] = I4MB_WEIGHT_OFFSET;
++		cost[1] = I16MB_WEIGHT_OFFSET;
++		cost[2] = ME_WEIGHT_OFFSET;
++		cost[3] = V3_IE_F_ZERO_SAD_I4;
++		cost[4] = V3_IE_F_ZERO_SAD_I16;
++		cost[5] = V3_ME_F_ZERO_SAD;
++		cost[6] = 0x55aa;
++		cost[7] = 0xaa55;
++		memset(row + 112, 0, 16);
++	}
++	for (i = 0; i < 256; ++i) {
++		budget[i] = 157;
++		if ((mb_trial & 8) && i < 120)
++			budget[i] = mb_text_cell(i) ? 315 : 78;
++	}
++	WRITE_ONCE(mb_tables, READ_ONCE(mb_tables) + 1);
++}
++
+ s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 u, u32 v,
+ 		u32 qp, const u8 **data, u32 *len)
+ {
+@@ -4174,7 +4247,18 @@
+ 		prev = gxl_read_top(wq, wq->mem.ref_buf_canvas);
+ 
+ 	/* GXTVBB+ always run the ucode in CBR mode: per-MB QP from this table */
++	if (!wq->mem.cbr_info_ddr_virt_addr || wq->mem.cbr_info_ddr_size < CBR_TABLE_SIZE)
++		return -EINVAL;
+ 	memset(wq->mem.cbr_info_ddr_virt_addr, qp, CBR_TABLE_SIZE);
++	if (v && fmt == FMT_YUV420 && mb_lab_picture(wq) && (mb_trial & 1)) {
++		if (wq->mem.cbr_info_ddr_size < CBR_TABLE_SIZE + 512)
++			return -EINVAL;
++		if (!idr && qp >= 10 && qp <= 50)
++			mb_lab_table(wq->mem.cbr_info_ddr_virt_addr, a, qp);
++		else
++			memset((u8 *)wq->mem.cbr_info_ddr_virt_addr + CBR_TABLE_SIZE,
++			       0, 512);
++	}
+ 	a[0] = idr ? ENCODER_IDR : ENCODER_NON_IDR;
+ 	a[1] = UCODE_MODE_FULL;
+ 	a[2] = DMA_BUFF;

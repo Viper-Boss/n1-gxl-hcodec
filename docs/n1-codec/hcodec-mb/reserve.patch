@@ -1,0 +1,46 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -226,6 +226,10 @@
+ 	return 0;
+ }
+ 
++static bool mb_reserve;
++module_param(mb_reserve, bool, 0444);
++MODULE_PARM_DESC(mb_reserve, "Lab: charge keyframe bytes to planar P feedback");
++
+ static bool lab_budget;
+ module_param(lab_budget, bool, 0444);
+ MODULE_PARM_DESC(lab_budget, "Lab: filter ordinary coefficients on byte debt at QP 50");
+@@ -245,6 +249,18 @@
+ 
+ 	if (!ctx->rc_enable->val)
+ 		return;
++	if (mb_reserve && !lab_budget && planar && target) {
++		/* Count actual IDR bytes. Save 4% for short-run burst error.
++		 * Repay debt across the next 32 frames, capped at half the
++		 * nominal frame budget. Keep the existing eight-P feedback.
++		 */
++		s64 credit = div64_u64(target * 96, 100);
++		s64 debt = ctx->wq->lab_debt + (s64)size - credit;
++
++		if (idr)
++			debt += ctx->hdr_len;
++		ctx->wq->lab_debt = clamp_t(s64, debt, 0, 32 * credit);
++	}
+ 	if (lab_budget && planar && target) {
+ 		/* Pay for actual keyframes. Bound memory of overload to one
+ 		 * second. Enter above four frame budgets and exit at zero.
+@@ -262,8 +278,12 @@
+ 	}
+ 	if (idr)
+ 		target *= 4;
+-	if (planar && gop)
++	if (mb_reserve && !lab_budget && planar && !idr) {
++		target = div64_u64(target * 96, 100);
++		target -= min_t(u64, target / 2, ctx->wq->lab_debt / 32);
++	} else if (planar && gop) {
+ 		target = mul_u64_u32_div(target, gop, gop + 3);
++	}
+ 	if (!target)
+ 		return;
+ 	if (planar) {

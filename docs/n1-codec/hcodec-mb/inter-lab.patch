@@ -1,0 +1,20 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={700+i:i for i in (0,1,2,3,5,9,11)}
++ARMS={700+i:i for i in (0,1,2,3,5,9,11,17,25,27)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -78,7 +78,7 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "d4042f1891302114beb7ac2120d27423d6e9df18f2e57173e05989ccdf169ff4")
++    verify(ENCODER, "f38ac3741637cca080da2a4a8a7fa6bd0beddc48fe4e177919ab46451a857d30")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")

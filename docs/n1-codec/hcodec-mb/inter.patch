@@ -1,0 +1,36 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -2143,14 +2143,15 @@
+ module_param(mb_trial, uint, 0444);
+ module_param(mb_tables, uint, 0444);
+ module_param(mb_skips, uint, 0444);
+-MODULE_PARM_DESC(mb_trial, "GXL lab: 1 typed, 2 skip, 3 both, 5 ladder, 9 text, 11 text+skip");
++MODULE_PARM_DESC(mb_trial, "GXL lab: 1 typed, 2 skip, 3 both, 5 ladder, 9 text, 11 text+skip, bit 4 typed inter bias");
+ 
+ static bool mb_lab_picture(struct encode_wq_s *wq)
+ {
+ 	return wq->pic.encoder_width == 1920 && wq->pic.encoder_height == 1080 &&
+ 	       p1_step2_sad == 320 && ordinary_step2_sad == 320 &&
+ 	       (mb_trial == 1 || mb_trial == 2 || mb_trial == 3 ||
+-		mb_trial == 5 || mb_trial == 9 || mb_trial == 11);
++		mb_trial == 5 || mb_trial == 9 || mb_trial == 11 ||
++		mb_trial == 17 || mb_trial == 25 || mb_trial == 27);
+ }
+ 
+ static unsigned int lab_hits;
+@@ -4218,10 +4219,13 @@
+ 		memset(row, q, 96);
+ 		cost[0] = I4MB_WEIGHT_OFFSET;
+ 		cost[1] = I16MB_WEIGHT_OFFSET;
+-		cost[2] = ME_WEIGHT_OFFSET;
++		/* Same inter bias as the previous register-only study, here
++		 * in each firmware tier. Preserve the relative zero margin.
++		 */
++		cost[2] = (mb_trial & 16) ? 0x180 : ME_WEIGHT_OFFSET;
+ 		cost[3] = V3_IE_F_ZERO_SAD_I4;
+ 		cost[4] = V3_IE_F_ZERO_SAD_I16;
+-		cost[5] = V3_ME_F_ZERO_SAD;
++		cost[5] = cost[2] + (V3_ME_F_ZERO_SAD - ME_WEIGHT_OFFSET);
+ 		cost[6] = 0x55aa;
+ 		cost[7] = 0xaa55;
+ 		memset(row + 112, 0, 16);

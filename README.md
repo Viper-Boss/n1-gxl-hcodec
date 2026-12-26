@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[Macroblock control, static recoding and text quality](docs/n1-codec/HCODEC-MB.md)
+
 [H.264 overshoot, playback latency and CMA](docs/n1-codec/HCODEC-RATE.md)
 
 [Bright top edge and QP 50 guard](docs/n1-codec/HCODEC-EDGE16.md) · ME 320 throughout, with frame-by-frame reconstruction checks.

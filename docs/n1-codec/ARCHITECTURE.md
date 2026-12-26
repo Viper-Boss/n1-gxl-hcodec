@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[Macroblock control, static recoding and text quality](HCODEC-MB.md)
+
 [H.264 overshoot, playback latency and CMA](HCODEC-RATE.md)
 
 [Bright top edge and QP 50 guard](HCODEC-EDGE16.md) · ME 320 throughout, with frame-by-frame reconstruction checks.

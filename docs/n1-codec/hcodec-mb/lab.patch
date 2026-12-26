@@ -1,0 +1,95 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={600:0,601:1,602:2,604:4,607:7}
++ARMS={700+i:i for i in (0,1,2,3,5,9,11)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -78,7 +78,7 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "e694f693dd7a832e534a317b141e8126146ae928dcafcd790313239e2ac82032")
++    verify(ENCODER, "d4042f1891302114beb7ac2120d27423d6e9df18f2e57173e05989ccdf169ff4")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")
+@@ -257,7 +257,7 @@
+             guard()
+             mask,pin,boost=320,0,0
+             variant=ARMS[codes[i]]
+-            soak.MODE=(variant & 2)<<1
++            soak.MODE=0
+             extend=320
+             fix=1
+             soak.ORDINARY=codes[i]
+@@ -270,13 +270,14 @@
+             b.command("udevadm","settle","--timeout=2")
+             require(PARAM.read_text().strip()==str(mode) and b.name(0)=="meson-video-decoder"
+                     and "MJPG" in b.command("v4l2-ctl","-d",b.D,"--list-formats-out"), "VDEC")
+-            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}",f"lab_budget={variant&1}",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
++            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}","lab_budget=0",f"mb_trial={variant}",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
+             b.command("udevadm","settle","--timeout=2")
+             require(b.name(3)=="meson-venc-h264" and "YM12" in b.command(
+                 "v4l2-ctl","-d",b.E,"--list-formats-out"), "HCODEC")
+             require(CAP.read_text().strip()=="34" and FORCED.read_text().strip()==str(cap) and STARTUP.read_text().strip()=="Y", "wrong QP mode")
+             knobs(mask)
+-            require(CAP.with_name("lab_budget").read_text().strip()==("Y" if variant&1 else "N"),"budget")
++            require(CAP.with_name("lab_budget").read_text().strip()=="N","budget")
++            require(int(CAP.with_name("mb_trial").read_text())==variant,"MB variant")
+             require(CAP.with_name("edge_trace").read_text().strip()=="N","trace")
+             require(CAP.with_name("edge_qp50").read_text().strip()==("Y" if fix else "N"),"cap")
+             require(CAP.with_name("ordinary_step2_sad").read_text().strip()==str(extend),"ME scope mismatch")
+@@ -300,7 +301,10 @@
+                 for entry in logs(earlier):
+                     if entry:emit(**entry)
+             hits=int(CAP.with_name("lab_hits").read_text())
+-            require(0<=hits<=len(frames) and (variant&1 or not hits),"bias hit count")
++            tables=int(CAP.with_name("mb_tables").read_text())
++            skips=int(CAP.with_name("mb_skips").read_text())
++            emit(kind="config",tables=tables,skips=skips)
++            require(hits==0,"old budget enabled")
+             del frames
+             b.unload("amvenc_avc")
+             b.unload("meson_vdec")
+--- a/soak.py
++++ b/soak.py
+@@ -265,7 +265,7 @@
+         # Verified synthetic input only. Exclusive, bounded output in lab tmpfs.
+         tap=stack.enter_context((BASE/f"synthetic-{ORDINARY}.bin").open("xb"))
+         engine=subprocess.Popen(args,stdin=cam.stdout,stdout=tap,pass_fds=(dec,enc,heap),
+-            env={'N1_LAB_COMPACT':str(((ORDINARY-600)>>2)&1),'N1_SYNTHETIC_TAP':'42e49239','N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
++            env={'N1_LAB_COMPACT':'1','N1_SYNTHETIC_TAP':'42e49239','N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
+         children.append(engine)
+         cam.stdout.close()
+         thread=threading.Thread(target=consume,args=(engine,state),daemon=True)
+--- a/test_trial.py
++++ b/test_trial.py
+@@ -82,7 +82,7 @@
+                     pc=patch.object(trial,"CAP")
+                     cap=pc.start()
+                     cap.read_text.return_value="34"
+-                    cap.with_name.return_value.read_text.side_effect=["N","N","Y","320","N","Y","Y","N","40","Y","0","Y","N","Y","320","N","Y","Y","N","40","Y","0"]
++                    cap.with_name.return_value.read_text.side_effect=["N","0","N","Y","320","N","Y","Y","N","40","Y","0","0","0","N","1","N","Y","320","N","Y","Y","N","40","Y","0","0","0"]
+                     self.addCleanup(pc.stop)
+                     sm=patch.object(trial,"FORCED")
+                     sm.start().read_text.side_effect=list(map(str,trial.CAPS))
+@@ -94,10 +94,10 @@
+                     param.exists.return_value=False
+                     if fail:
+                         with self.assertRaisesRegex(RuntimeError,"shutdown"):
+-                            trial.run(b,["A","B"],600601)
+-                    else:trial.run(b,["A","B"],600601)
+-                    flags=[a[2:7] for a in calls if a[:2]==("insmod",trial.ENCODER)]
+-                    self.assertEqual(flags,[("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0")]+([] if fail=="A" else [("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=1")]))
++                            trial.run(b,["A","B"],700701)
++                    else:trial.run(b,["A","B"],700701)
++                    flags=[a[2:8] for a in calls if a[:2]==("insmod",trial.ENCODER)]
++                    self.assertEqual(flags,[("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=0")]+([] if fail=="A" else [("ordinary_step2_sad=320","edge_qp50=1","edge_trace=0","tail_highpri=0","lab_budget=0","mb_trial=1")]))
+                     caps=[a[-12:-2] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
+                     self.assertEqual(caps,[("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]+([] if fail=="A" else [("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]))
+                     self.assertEqual(rate,30)

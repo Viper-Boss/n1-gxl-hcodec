@@ -1,5 +1,7 @@
 # 3 Mbps 超支、播放延迟与 CMA 实测
 
+[宏块码控、静态重复编码与文字锐度实测](HCODEC-MB.zh-CN.md)
+
 [English](HCODEC-RATE.md) · [上轮白条定位](HCODEC-EDGE16.zh-CN.md) · [数据汇总](hcodec-rate/summary.json) · [候选与验证](hcodec-rate/verify.py)
 
 **建议只保留三槽池作为后续候选。** 联测把 CPU 解码平面池从 12,256 减到 9,192 KiB。浏览器呈现 59.76 fps，整轮未发现顶部白条。裸流仍为 4.236 Mbps，播放 P95 和文字锐度均未改善。没有修改默认驱动或 OneKVM。
