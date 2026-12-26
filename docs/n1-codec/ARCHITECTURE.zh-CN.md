@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[强制 IDR 五档 QP 与 P1 过渡实测](HCODEC-QP-SWEEP.zh-CN.md) · 固定故障样本最低通过档为 QP 40，附逐帧复核和浏览器画质。
+
 [自适应 IDR 保护与限次重试](HCODEC-ADAPTIVE-IDR.zh-CN.md) · 实拍 10 次停转均恢复，普通画面保留 QP 32。P1 仍超预算，默认关闭。
 
 [强制 IDR 超时诊断与保护候选](HCODEC-EIO.zh-CN.md) · 两次实拍停在状态 5。QP 44 规避了复现故障，画质和播放仍有代价，默认关闭。

@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[Five forced IDR QPs and a P1 transition](HCODEC-QP-SWEEP.md) · QP 40 was the lowest passing setting on the fixed fixture. Includes QP replay and browser quality.
+
 [Adaptive IDR protection and one retry](HCODEC-ADAPTIVE-IDR.md) · All ten camera stalls recovered. Ordinary scenes kept QP 32. P1 still exceeded budget. Opt-in only.
 
 [Forced IDR timeouts and optional guard](HCODEC-EIO.md) · Two live failures stalled at state 5. QP 44 passed the reproducer with quality and playback trade-offs. Off by default.

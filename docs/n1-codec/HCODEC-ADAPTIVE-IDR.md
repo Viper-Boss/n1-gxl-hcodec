@@ -1,5 +1,7 @@
 # Adaptive protection and one retry for forced IDRs on N1
 
+[Five forced IDR QPs and a P1 transition](HCODEC-QP-SWEEP.md) · QP 40 was the lowest passing setting on the fixed fixture. Includes QP replay and browser quality.
+
 [中文](HCODEC-ADAPTIVE-IDR.zh-CN.md) · [Previous diagnosis](HCODEC-EIO.md) · [Kernel patch](hcodec-adaptive-idr/retry.patch) · [Engine patch](hcodec-adaptive-idr/engine.patch) · [Reproduction](hcodec-adaptive-idr/README.md) · [Results](hcodec-adaptive-idr/summary.json)
 
 **Keep this opt-in.** On the fixed input, QP 32 failed at frame 9. Preemptive protection completed all 29 subsequent forced IDRs on their first attempt. In the first camera pair, all ten timeouts recovered on the same input, costing 153–164 ms each. The final ordinary scene stayed at QP 32 and presented 59.68 fps. That pair never activated protection, leaving its performance on difficult scenes open. P1, the first predicted picture following a forced IDR, still missed the frame budget.

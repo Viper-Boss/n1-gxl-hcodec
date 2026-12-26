@@ -1,0 +1,63 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -130,6 +130,7 @@
+ 	u32 hdr_len;
+ 	u32 frame;			/* since the last IDR */
+ 	int qp2;			/* rate control QP, in 1/2 steps */
++	int forced_ref_qp;	/* successful non-startup forced IDR only */
+ 	int idr_qp2;			/* separate estimate for planar IDRs */
+ 	u64 p_target_bytes;
+ 	u32 p_encoded_bytes;
+@@ -311,6 +312,22 @@
+ 	return min(ceiling, max(qp, guard));
+ }
+ 
++/* Experimental one-frame transition, only after a forced refresh.
++ * Preserve the eight-picture RC estimator and account actual output.
++ */
++static bool adaptive_forced_p1;
++module_param(adaptive_forced_p1, bool, 0444);
++MODULE_PARM_DESC(adaptive_forced_p1, "Raise forced P1 by two thirds of a positive reference gap, at most ten");
++
++static int venc_forced_p1(int base, int ref, int ceiling)
++{
++	int gap = ref - base;
++
++	if (gap <= 0)
++		return base;
++	return min(ceiling, base + min(10, (2 * gap + 2) / 3));
++}
++
+ /* One additional attempt on the original pinned buffers. Never retry a
+  * generic EIO, an unfinished outer wait or an already protected QP 44.
+  */
+@@ -333,6 +350,7 @@
+ 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
+ 	bool idr = false, last;
+ 	bool forced, retried = false;
++	bool arm_p1 = false;
+ 	int first_qp = 0;
+ 	u64 retry_start = 0;
+ 	const u8 *bits;
+@@ -382,6 +400,12 @@
+ 	idr = !ctx->frame || forced ||
+ 	      (ctx->gop->val && ctx->frame >= ctx->gop->val);
+ 	qp = venc_qp(ctx, idr);
++	if (adaptive_forced_p1 && ctx->fmt->planes == 3 && ctx->rc_enable->val) {
++		arm_p1 = idr && forced && ctx->frame;
++		if (!idr && ctx->frame == 1 && ctx->forced_ref_qp)
++			qp = venc_forced_p1(qp, ctx->forced_ref_qp, ctx->qp_max->val);
++	}
++	ctx->forced_ref_qp = 0;
+ 	if (idr && ctx->fmt->planes == 3 && ctx->rc_enable->val) {
+ 		qp = venc_idr_request(qp, venc_qp_min_idr(ctx), ctx->qp_max->val,
+ 				      !ctx->frame, forced, protect_start,
+@@ -485,6 +509,8 @@
+ 		pr_warn("gxl_retry seq=%u first=%d qp=%d size=%u us=%llu\n",
+ 			ctx->out_seq, first_qp, qp, size,
+ 			(unsigned long long)((ktime_get_ns() - retry_start) / 1000));
++	if (arm_p1)
++		ctx->forced_ref_qp = qp;
+ 	venc_rc_update(ctx, len, idr);
+ 	ctx->frame++;
+ 	state = VB2_BUF_STATE_DONE;

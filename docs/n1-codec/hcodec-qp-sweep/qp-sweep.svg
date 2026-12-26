@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 480" role="img" aria-labelledby="title">
+<title id="title">Forced IDR QP sweep on N1 / N1 强制刷新量化对照</title>
+<rect width="1120" height="480" rx="18" fill="#0f1925"/>
+<g font-family="Segoe UI, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<text x="38" y="48" fill="#f3f7fa" font-size="23" font-weight="700" text-anchor="start">N1   /   HCODEC     +     1080p60</text>
+<text x="1080" y="48" fill="#abc0d0" font-size="18" font-weight="400" text-anchor="end">60 fps  ·  16.67 ms / frame</text>
+<text x="38" y="100" fill="#f3f7fa" font-size="22" font-weight="700" text-anchor="start">固定样本  /  Fixed Q55</text>
+<text x="38" y="129" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">首次超时次数  /  Timeouts in 29 forced IDRs</text>
+<text x="564" y="100" fill="#f3f7fa" font-size="22" font-weight="700" text-anchor="start">实拍  /  Camera</text>
+<text x="564" y="129" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">首张 P 帧平均耗时  /  Mean P1 time (ms)</text>
+<text x="38" y="176" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 36</text>
+<rect x="115" y="160" width="325.00" height="16" rx="4" fill="#26384b"/>
+<rect x="115" y="160" width="325.00" height="16" rx="4" fill="#ffbb75"/>
+<text x="488" y="176" fill="#ffbb75" font-size="18" font-weight="600" text-anchor="end">29</text>
+<text x="564" y="176" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 36</text>
+<rect x="640" y="160" width="360.00" height="16" rx="4" fill="#26384b"/>
+<rect x="640" y="160" width="262.24" height="16" rx="4" fill="#8bafe8"/>
+<text x="1080" y="176" fill="#f3f7fa" font-size="18" font-weight="600" text-anchor="end">26.22</text>
+<text x="38" y="224" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 38</text>
+<rect x="115" y="208" width="325.00" height="16" rx="4" fill="#26384b"/>
+<rect x="115" y="208" width="100.86" height="16" rx="4" fill="#ffbb75"/>
+<text x="488" y="224" fill="#ffbb75" font-size="18" font-weight="600" text-anchor="end">9</text>
+<text x="564" y="224" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 38</text>
+<rect x="640" y="208" width="360.00" height="16" rx="4" fill="#26384b"/>
+<rect x="640" y="208" width="274.21" height="16" rx="4" fill="#8bafe8"/>
+<text x="1080" y="224" fill="#f3f7fa" font-size="18" font-weight="600" text-anchor="end">27.42</text>
+<text x="38" y="272" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="start">QP 40</text>
+<rect x="115" y="256" width="325.00" height="16" rx="4" fill="#26384b"/>
+<text x="488" y="272" fill="#5ce2c1" font-size="18" font-weight="600" text-anchor="end">0</text>
+<text x="564" y="272" fill="#5ce2c1" font-size="17" font-weight="600" text-anchor="start">QP 40</text>
+<rect x="640" y="256" width="360.00" height="16" rx="4" fill="#26384b"/>
+<rect x="640" y="256" width="281.50" height="16" rx="4" fill="#5ce2c1"/>
+<text x="1080" y="272" fill="#f3f7fa" font-size="18" font-weight="600" text-anchor="end">28.15</text>
+<text x="38" y="320" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 42</text>
+<rect x="115" y="304" width="325.00" height="16" rx="4" fill="#26384b"/>
+<text x="488" y="320" fill="#5ce2c1" font-size="18" font-weight="600" text-anchor="end">0</text>
+<text x="564" y="320" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 42</text>
+<rect x="640" y="304" width="360.00" height="16" rx="4" fill="#26384b"/>
+<rect x="640" y="304" width="303.10" height="16" rx="4" fill="#8bafe8"/>
+<text x="1080" y="320" fill="#f3f7fa" font-size="18" font-weight="600" text-anchor="end">30.31</text>
+<text x="38" y="368" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 44</text>
+<rect x="115" y="352" width="325.00" height="16" rx="4" fill="#26384b"/>
+<text x="488" y="368" fill="#5ce2c1" font-size="18" font-weight="600" text-anchor="end">0</text>
+<text x="564" y="368" fill="#f3f7fa" font-size="17" font-weight="600" text-anchor="start">QP 44</text>
+<rect x="640" y="352" width="360.00" height="16" rx="4" fill="#26384b"/>
+<rect x="640" y="352" width="303.39" height="16" rx="4" fill="#8bafe8"/>
+<text x="1080" y="368" fill="#f3f7fa" font-size="18" font-weight="600" text-anchor="end">30.34</text>
+<path d="M806.67 148 V378" stroke="#ffcc86" stroke-width="2" stroke-dasharray="4 4"/>
+<text x="806.67" y="400" fill="#ffbb75" font-size="15" font-weight="400" text-anchor="middle">16.67 ms</text>
+<text x="38" y="432" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">启动帧除外，P1 过渡关闭。实拍取各档首个完整组。</text>
+<text x="38" y="457" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">Excludes startup. Transition off. First complete camera arm per QP.</text>
+</g>
+</svg>

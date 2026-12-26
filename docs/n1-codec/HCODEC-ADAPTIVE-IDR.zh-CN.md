@@ -1,5 +1,7 @@
 # N1 强制 IDR 自适应保护与限次重试
 
+[强制 IDR 五档 QP 与 P1 过渡实测](HCODEC-QP-SWEEP.zh-CN.md) · 固定故障样本最低通过档为 QP 40，附逐帧复核和浏览器画质。
+
 [English](HCODEC-ADAPTIVE-IDR.md) · [上轮故障定位](HCODEC-EIO.zh-CN.md) · [内核补丁](hcodec-adaptive-idr/retry.patch) · [引擎补丁](hcodec-adaptive-idr/engine.patch) · [复核方法](hcodec-adaptive-idr/README.md) · [数字结果](hcodec-adaptive-idr/summary.json)
 
 **建议继续作为实验选项，默认关闭。** 固定故障样本在 QP 32 下第 9 帧失败，提前保护让 29 次强制刷新全部一次完成。第一轮实拍中 10 次超时全部在同一帧重试成功，但每次耗时 153–164 ms。最终版普通画面维持 QP 32，浏览器呈现 59.68 fps。该轮没有触发保护，无法据此断言复杂画面已恢复到 60 fps。P1 是强制 IDR 后的第一张预测帧，仍然超时。
