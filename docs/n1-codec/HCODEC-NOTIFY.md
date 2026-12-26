@@ -1,5 +1,7 @@
 # N1 all-P timing · kernel wakeups, scheduling slices and poll return
 
+[CPU contention, IRQ time and adaptive refresh under pressure](HCODEC-PRESSURE.md)
+
 [中文](HCODEC-NOTIFY.zh-CN.md) · [Kernel patch](hcodec-notify/kernel.patch) · [Engine patch](hcodec-notify/engine.patch) · [Trace patch](hcodec-notify/lab.patch) · [Early wakes](hcodec-notify/wide.patch) · [Offline verification and CSV](hcodec-notify/README.md) · [Summary](hcodec-notify/summary.json)
 
 **The combination still misses the all-frame 16.67 ms and steady 60 fps targets.** J missed 35/3,834 P calls including 3/38 first pictures. The repeated baseline missed 36/3,770 and 1/37. Both presented 59.69 fps with average H.264 rates of 2.758 and 2.734 Mbps respectively. J retained 85.226% text contrast offline and 84.498% in sparse live samples. Experimental flags only. No deployment.

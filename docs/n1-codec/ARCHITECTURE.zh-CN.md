@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[CPU 竞争、中断占用与自适应刷新压力测试](HCODEC-PRESSURE.zh-CN.md)
+
 [全 P 帧跟踪与内核唤醒、epoll、调度时间片实测](HCODEC-NOTIFY.zh-CN.md)
 
 [D 档 CMA 回收与全 P 帧超时实测](HCODEC-CMA.zh-CN.md)

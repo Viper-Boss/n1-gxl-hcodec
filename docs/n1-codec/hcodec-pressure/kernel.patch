@@ -1,0 +1,283 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -1287,6 +1287,239 @@
+ 	return 0;
+ }
+ 
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* Diagnostic only, single outstanding planar encoder. No task names or pointers
++ * are retained. Attribute the runqueue wait on the selected CPU, excluding
++ * migrations and ring overflows. Generic IRQ handlers exclude IPIs/entry cost.
++ */
++#include <linux/tracepoint.h>
++#include <trace/events/irq.h>
++#include <trace/events/sched.h>
++
++static bool pressure_trace;
++module_param(pressure_trace, bool, 0444);
++MODULE_PARM_DESC(pressure_trace, "Measure encoder runnable intervals in an isolated session");
++
++enum busy_class { HARD, NET, SOFT, WORK, KTHREAD, OWN, USER_TASK, IDLE_TASK, NCLASS };
++struct busy_step {
++	u64 end;
++	u8 kind;
++};
++struct busy_ring {
++	struct busy_step events[128];
++	unsigned int head, hard, soft;
++};
++static DEFINE_PER_CPU(struct busy_ring, busy_cpus);
++static int busy_pid, busy_group, busy_cpu;
++static u64 busy_start;
++static struct {
++	u64 sum[NCLASS], elapsed;
++	u32 state;
++} busy_result;
++
++static u8 busy_kind(struct busy_ring *r, struct task_struct *t)
++{
++	if (r->hard)
++		return HARD;
++	if (r->soft)
++		return r->soft == NET_RX_SOFTIRQ + 1 || r->soft == NET_TX_SOFTIRQ + 1 ? NET : SOFT;
++	if (!t->pid)
++		return IDLE_TASK;
++	if (t->flags & PF_WQ_WORKER)
++		return WORK;
++	if (t->flags & PF_KTHREAD)
++		return KTHREAD;
++	return t->tgid == READ_ONCE(busy_group) ? OWN : USER_TASK;
++}
++
++/* Each entry describes the interval that just ended. IRQ context has
++ * precedence over softirq context. Never allocate or print in a callback.
++ */
++static void busy_step(struct busy_ring *r, struct task_struct *t)
++{
++	struct busy_step *s = &r->events[r->head++ & 127];
++
++	s->end = ktime_get_ns();
++	s->kind = busy_kind(r, t);
++}
++
++static void busy_irq(bool hard, bool enter, unsigned int vec)
++{
++	struct busy_ring *r;
++	unsigned long flags;
++
++	local_irq_save(flags);
++	r = this_cpu_ptr(&busy_cpus);
++	busy_step(r, current);
++	if (hard) {
++		if (enter)
++			r->hard++;
++		else if (r->hard)
++			r->hard--;
++	} else {
++		r->soft = enter ? vec + 1 : 0;
++	}
++	local_irq_restore(flags);
++}
++
++static void busy_in(void *data, int irq, struct irqaction *a)
++{
++	busy_irq(true, true, 0);
++}
++static void busy_out(void *data, int irq, struct irqaction *a, int ret)
++{
++	busy_irq(true, false, 0);
++}
++static void busy_soft_in(void *data, unsigned int vec)
++{
++	busy_irq(false, true, vec);
++}
++static void busy_soft_out(void *data, unsigned int vec)
++{
++	busy_irq(false, false, vec);
++}
++
++static void busy_wake(void *data, struct task_struct *p)
++{
++	if (!p->pid || p->pid != READ_ONCE(busy_pid))
++		return;
++	WRITE_ONCE(busy_cpu, task_cpu(p));
++	smp_store_release(&busy_start, ktime_get_ns());
++}
++
++/* sched_switch runs with the rq locked and interrupts disabled. */
++static void busy_switch(void *data, bool preempt, struct task_struct *prev,
++			struct task_struct *next, unsigned int prev_state)
++{
++	struct busy_ring *r = this_cpu_ptr(&busy_cpus);
++	u64 start, last, lo;
++	unsigned int i;
++
++	/* A task switch cannot be inside a hard handler. Never carry a stale
++	 * interrupt nesting level through a scheduling boundary. Invalidate
++	 * the previous interval rather than charging it to the next task.
++	 */
++	if (unlikely(r->hard || (r->soft && !in_serving_softirq()))) {
++		r->hard = 0;
++		r->soft = 0;
++		r->events[(r->head - 1) & 127].end = 0;
++	}
++	busy_step(r, prev);
++	if (!next->pid || next->pid != READ_ONCE(busy_pid) || busy_result.state)
++		return;
++	start = smp_load_acquire(&busy_start);
++	if (!start)
++		return;
++	last = r->events[(r->head - 1) & 127].end;
++	if (READ_ONCE(busy_cpu) != raw_smp_processor_id() || last < start) {
++		busy_result.state = 2;
++		return;
++	}
++	busy_result.elapsed = last - start;
++	for (i = 0; i < 127; i++) {
++		struct busy_step *s = &r->events[(r->head - 1 - i) & 127];
++
++		lo = r->events[(r->head - 2 - i) & 127].end;
++		if (!lo || lo > s->end)
++			break;
++		busy_result.sum[s->kind] += s->end - max(lo, start);
++		if (lo <= start) {
++			busy_result.state = 1 | (raw_smp_processor_id() << 8);
++			return;
++		}
++	}
++	busy_result.state = 3;
++}
++
++static struct {
++	const char *name;
++	void *func;
++	struct tracepoint *tp;
++} busy_probes[] = {
++	/* Register exits before entries. Reverse order on teardown. */
++	{ "irq_handler_exit", busy_out }, { "irq_handler_entry", busy_in },
++	{ "softirq_exit", busy_soft_out }, { "softirq_entry", busy_soft_in },
++	{ "sched_wakeup", busy_wake }, { "sched_switch", busy_switch },
++};
++static unsigned int busy_count;
++
++static void busy_find(struct tracepoint *tp, void *data)
++{
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(busy_probes); i++)
++		if (!strcmp(tp->name, busy_probes[i].name))
++			busy_probes[i].tp = tp;
++}
++
++static void busy_stop(void)
++{
++	if (!busy_count)
++		return;
++	while (busy_count) {
++		unsigned int i = --busy_count;
++
++		tracepoint_probe_unregister(busy_probes[i].tp, busy_probes[i].func, NULL);
++	}
++	tracepoint_synchronize_unregister();
++}
++
++static int busy_init(void)
++{
++	int ret;
++	unsigned int i;
++
++	if (!pressure_trace)
++		return 0;
++	check_trace_callback_type_irq_handler_entry(busy_in);
++	check_trace_callback_type_irq_handler_exit(busy_out);
++	check_trace_callback_type_softirq_entry(busy_soft_in);
++	check_trace_callback_type_softirq_exit(busy_soft_out);
++	check_trace_callback_type_sched_switch(busy_switch);
++	check_trace_callback_type_sched_wakeup(busy_wake);
++	for_each_kernel_tracepoint(busy_find, NULL);
++	for (i = 0; i < ARRAY_SIZE(busy_probes); i++) {
++		ret = -ENOENT;
++		if (busy_probes[i].tp)
++			ret = tracepoint_probe_register(busy_probes[i].tp, busy_probes[i].func, NULL);
++		if (ret) {
++			busy_stop();
++			return ret;
++		}
++		busy_count++;
++	}
++	return 0;
++}
++
++#define BUSY_ARGS u32 seq, u64 a, u64 b, u64 c, u64 d, u64 e
++#define BUSY_MARKER(fn) \
++	void fn(BUSY_ARGS); \
++	noinline void fn(BUSY_ARGS) { \
++		asm volatile("" : : "r"(seq), "r"(a), "r"(b), "r"(c), "r"(d), "r"(e) : "memory"); \
++	}
++BUSY_MARKER(gxl_busy_point)
++BUSY_MARKER(gxl_load_point)
++#undef BUSY_MARKER
++#undef BUSY_ARGS
++
++static void busy_arm(void)
++{
++	WRITE_ONCE(busy_pid, 0);
++	memset(&busy_result, 0, sizeof(busy_result));
++	WRITE_ONCE(busy_group, current->tgid);
++	WRITE_ONCE(busy_start, 0);
++	WRITE_ONCE(busy_pid, current->pid);
++}
++
++static void busy_emit(u32 seq)
++{
++	u64 *s = busy_result.sum;
++
++	WRITE_ONCE(busy_pid, 0);
++	gxl_busy_point(seq, busy_result.state, busy_result.elapsed, s[HARD], s[NET], s[SOFT]);
++	gxl_load_point(seq, s[WORK], s[KTHREAD], s[OWN], s[USER_TASK], s[IDLE_TASK]);
++}
++
+ void gxl_poll_point(u32 seq, u64 ready);
+ noinline void gxl_poll_point(u32 seq, u64 ready)
+ {
+@@ -1301,8 +1534,13 @@
+ 		struct venc_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
+ 		u32 n = READ_ONCE(ctx->cap_seq);
+ 
+-		if (n)
++		if (n) {
+ 			gxl_poll_point(n - 1, ktime_get_ns());
++			if (pressure_trace)
++				busy_emit(n - 1);
++		}
++	} else if (pressure_trace && !mask && wait) {
++		busy_arm();
+ 	}
+ 	return mask;
+ }
+@@ -1343,6 +1581,9 @@
+ 	vfd->v4l2_dev = &venc->v4l2;
+ 	vfd->vfl_dir = VFL_DIR_M2M;
+ 	vfd->device_caps = V4L2_CAP_VIDEO_M2M_MPLANE | V4L2_CAP_STREAMING;
++	ret = busy_init();
++	if (ret)
++		goto err_m2m;
+ 	ret = video_register_device(vfd, VFL_TYPE_VIDEO, -1);
+ 	if (ret)
+ 		goto err_m2m;
+@@ -1350,6 +1591,7 @@
+ 	return 0;
+ 
+ err_m2m:
++	busy_stop();
+ 	v4l2_m2m_release(venc->m2m);
+ err_v4l2:
+ 	v4l2_device_unregister(&venc->v4l2);
+@@ -1363,6 +1605,7 @@
+ {
+ 	if (!venc)
+ 		return;
++	busy_stop();
+ 	video_unregister_device(&venc->vfd);
+ 	v4l2_m2m_release(venc->m2m);
+ 	v4l2_device_unregister(&venc->v4l2);

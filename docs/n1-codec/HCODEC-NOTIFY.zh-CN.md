@@ -1,5 +1,7 @@
 # N1 全 P 帧实测 · 内核唤醒、调度时间片与 poll 返回
 
+[CPU 竞争、中断占用与自适应刷新压力测试](HCODEC-PRESSURE.zh-CN.md)
+
 [English](HCODEC-NOTIFY.md) · [内核补丁](hcodec-notify/kernel.patch) · [引擎补丁](hcodec-notify/engine.patch) · [跟踪补丁](hcodec-notify/lab.patch) · [早期唤醒修正](hcodec-notify/wide.patch) · [离线复核与 CSV](hcodec-notify/README.md) · [完整结果](hcodec-notify/summary.json)
 
 **三项联用仍未通过全帧 16.67 ms 与浏览器稳定 60 fps 验收。** 联合档 35/3,834 张 P 超时，P1 为 3/38。末轮基线为 36/3,770 和 1/37。呈现均为 59.69 fps，平均码率 2.758 与 2.734 Mbps。联合档离线文字保留率 85.226%，实时抽样 84.498%。保留实验开关，不替换日常驱动。

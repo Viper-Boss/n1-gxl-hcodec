@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[CPU contention, IRQ time and adaptive refresh under pressure](docs/n1-codec/HCODEC-PRESSURE.md)
+
 [All-P traces, completion wakeups, epoll and scheduler slices](docs/n1-codec/HCODEC-NOTIFY.md)
 
 [CMA lifetime and P-frame deadlines under dual priority](docs/n1-codec/HCODEC-CMA.md)

@@ -1,0 +1,71 @@
+"""Compile the actual ring and switch logic under deterministic scheduler stubs."""
+import subprocess,sys,tempfile
+from pathlib import Path
+src=(Path(sys.argv[1])/'venc-h264/venc_v4l2.c').read_text()
+s=src[src.index("enum busy_class"):src.index("static struct {\n\tconst char *name;",src.index("enum busy_class"))]
+assert src.index('{ "irq_handler_exit", busy_out }')<src.index('{ "irq_handler_entry", busy_in }')
+assert src.index('{ "softirq_exit", busy_soft_out }')<src.index('{ "softirq_entry", busy_soft_in }')
+stub=r"""
+#include <stdbool.h>
+#include <stdint.h>
+#include <assert.h>
+#include <string.h>
+typedef uint8_t u8;
+typedef uint64_t u64;
+typedef uint32_t u32;
+static u64 now;
+struct task_struct { int pid, tgid, flags; };
+struct irqaction {int x;};
+static struct task_struct k = {10,10,1}, enc = {20,20,0}, *current=&k;
+#define ktime_get_ns() now
+#define DEFINE_PER_CPU(t,x) t x
+#define this_cpu_ptr(p) (p)
+#define READ_ONCE(v) (v)
+#define WRITE_ONCE(k,v) ((k)=(v))
+#define smp_store_release(p,v) (*(p)=(v))
+#define smp_load_acquire(p) (*(p))
+#define raw_smp_processor_id() 1
+#define task_cpu(p) 1
+#define unlikely(x) (x)
+#define in_serving_softirq() 0
+#define max(a,b) ((a)>(b)?(a):(b))
+#define NET_RX_SOFTIRQ 3
+#define NET_TX_SOFTIRQ 2
+#define PF_WQ_WORKER 1
+#define PF_KTHREAD 2
+#define local_irq_save(v) ((v)=0)
+#define local_irq_restore(v) ((void)(v))
+"""
+test=r"""
+int main(void) {
+    busy_pid=20; busy_group=20;
+    now=1; busy_step(&busy_cpus,current);
+    now=10; busy_wake(0,&enc);
+    now=20; busy_soft_in(0,3);
+    now=25; busy_in(0,1,0);
+    now=30; busy_out(0,1,0,0);
+    now=40; busy_soft_out(0,3);
+    now=50; busy_switch(0,0,&k,&enc,0);
+    assert(busy_result.state==257 && busy_result.elapsed==40);
+    assert(busy_result.sum[HARD]==5 && busy_result.sum[NET]==15 && busy_result.sum[WORK]==20);
+    memset(&busy_result,0,sizeof busy_result);
+    now=60; busy_wake(0,&enc);
+    now=62; busy_in(0,1,0);
+    now=70; busy_switch(0,0,&k,&enc,0);
+    assert(busy_result.state==3 && !busy_cpus.hard);
+    memset(&busy_result,0,sizeof busy_result);
+    now=80; busy_wake(0,&enc);
+    now=90; busy_switch(0,0,&k,&enc,0);
+    assert(busy_result.state==257 && busy_result.sum[WORK]==10 && !busy_result.sum[HARD]);
+    memset(&busy_result,0,sizeof busy_result);
+    now=100; busy_wake(0,&enc);
+    for (int i=0;i<160;i++) { now++; busy_step(&busy_cpus,current); }
+    now++; busy_switch(0,0,&k,&enc,0);
+    assert(busy_result.state==3);
+    return 0;
+}
+"""
+with tempfile.TemporaryDirectory() as d:
+    subprocess.run(['cc','-fsanitize=undefined','-fno-sanitize-recover=all','-x','c','-','-o','ring'],input=stub+s+test,text=True,cwd=d,check=True)
+    subprocess.run(['./ring'],cwd=d,check=True)
+print('PASS nested IRQ time, gap, recovery, overflow and hook order')

@@ -1,0 +1,107 @@
+--- a/engine/src/refresh.rs
++++ b/engine/src/refresh.rs
+@@ -17,6 +17,32 @@
+ pub(crate) struct Gate {
+     last: Option<Instant>,
+     count: u64,
++    // Q8 exponentially smoothed bytes per encoded P and per actual IDR.
++    p_q8: u64,
++    key_q8: u64,
++    adaptive: bool,
++}
++
++impl Gate {
++    pub fn enable_budget(&mut self, on: bool) { self.adaptive = on; }
++
++    pub fn observe(&mut self, key: bool, size: usize) {
++        let avg = if key { &mut self.key_q8 } else { &mut self.p_q8 };
++        let n = (size.min(1 << 20) as u64) << 8;
++        let weight = if key { 4 } else { 60 };
++        *avg = if *avg == 0 { n } else { (*avg * (weight-1) + n) / weight };
++    }
++
++    // Fixed 60 fps / 3 Mbps experiment. Reserve 10% headroom for variability.
++    // An IDR replaces a P. Coalesce optional refreshes for at most 1.5 s.
++    pub fn cooldown(&self) -> u64 {
++        if self.count == 1 { return 120; }
++        if !self.adaptive || self.count < 2 || self.key_q8 == 0 { return 500; }
++        let residual = (337500u64 * 256).saturating_sub(self.p_q8 * 60);
++        if residual == 0 { return 1500; }
++        let extra = self.key_q8.saturating_sub(self.p_q8);
++        (extra * 1000).div_ceil(residual).clamp(500, 1500)
++    }
+ }
+ 
+ impl Refresh {
+@@ -36,7 +62,7 @@
+ 
+     // A single encoder owns last. Preserve one pending request during cooldown.
+     pub fn take(&self, gate: &mut Gate, now: Instant) -> bool {
+-        let minimum = if gate.count == 1 { 120 } else { 500 };
++        let minimum = gate.cooldown();
+         if gate
+             .last
+             .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(minimum))
+@@ -71,3 +97,29 @@
+     assert!(!r.take(&mut last, t + Duration::from_secs(2)));
+     assert_eq!(r.forced.load(Relaxed), 3);
+ }
++
++#[test]
++fn adaptive_refresh_is_bounded_and_pending_survives() {
++    let mut g = Gate::default();
++    let r = Refresh::new(4);
++    g.enable_budget(true);
++    g.observe(true, 90000);
++    g.observe(false, 4500);
++    let t = Instant::now();
++    r.request();
++    assert!(r.take(&mut g, t));
++    assert_eq!(g.cooldown(),120);
++    r.request();
++    assert!(r.take(&mut g, t+Duration::from_millis(120)));
++    assert_eq!(g.cooldown(),1267);
++    for _ in 0..20 { r.request(); }
++    assert!(!r.take(&mut g, t+Duration::from_millis(1386)));
++    assert!(r.take(&mut g, t+Duration::from_millis(1387)));
++    for _ in 0..120 { g.observe(false, 9000); }
++    assert_eq!(g.cooldown(),1500);
++    for _ in 0..500 { g.observe(false, 1000); }
++    assert_eq!(g.cooldown(),500);
++    g.enable_budget(false);
++    g.observe(false,usize::MAX);
++    assert_eq!(g.cooldown(),500);
++}
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -307,11 +307,19 @@
+                 let adaptive = std::env::var("N1_LAB_ADAPTIVE").ok().map(|v| v == "1");
+                 let mut want_key = true;
+                 let mut gate = crate::refresh::Gate::default();
++                let synthetic = std::env::var("N1_SYNTHETIC_TAP").as_deref() == Ok("42e49239");
++                let flood = synthetic && std::env::var("N1_REFRESH_BURST").as_deref() == Ok("1");
++                let guard = synthetic && std::env::var("N1_REFRESH_BUDGET").as_deref() == Ok("1");
++                gate.enable_budget(guard);
+                 // Lab only. Count completed encodes, never camera arrivals.
+                 let mut index: u64 = 0;
+                 let mut failures = 0;
+                 while let Ok(frame) = pending.recv() {
+                     let scheduled = (720..=3600).contains(&index) && index % 90 == 0;
++                    let pressure = flood && (2160..3600).contains(&index) && index % 12 == 0;
++                    if pressure {
++                        if let Some(g) = metrics.refresh.as_ref() { g.request(); }
++                    }
+                     if scheduled {
+                         if let Some(g) = metrics.refresh.as_ref() {
+                             g.request();
+@@ -339,6 +347,10 @@
+                         Ok(Some(ref packet)) => {
+                             let elapsed = started.elapsed();
+                             metrics.encode.record(elapsed);
++                            if pressure || refresh || scheduled {
++                                eprintln!("GUARD {} {} {} {}", index, pressure as u8, guard as u8, gate.cooldown());
++                            }
++                            gate.observe(packet.key != 0, packet.data.len());
+                             let origin = match &frame.storage {
+                                 FrameStorage::Hardware { .. } => "V",
+                                 FrameStorage::Software(_) => "C",

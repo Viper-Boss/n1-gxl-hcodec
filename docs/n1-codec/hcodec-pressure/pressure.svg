@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 670" role="img">
+<title>N1 GXL | 1080p60 runnable delay and refresh pressure</title>
+<rect width="1100" height="670" rx="24" fill="#0b1524"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#f3f9ff">
+<text x="36" y="45" font-size="16" fill="#62e4ba" font-weight="700">N1   /   GXL     •     1080p60     /     D + Q</text>
+<text x="35" y="91" font-size="33" fill="#f3f9ff" font-weight="700">Runqueue competition and refresh pressure</text>
+<text x="36" y="125" font-size="18" fill="#adbfda" font-weight="400">Hybrid MJPEG  →  H.264      /      Same synthetic scene      /      Dual priority, 1 ms slice, no pin</text>
+<text x="36" y="179" font-size="17" fill="#adbfda" font-weight="700">Experiment</text>
+<text x="256" y="179" font-size="17" fill="#adbfda" font-weight="700">Queue · p95 µs</text>
+<text x="475" y="179" font-size="17" fill="#adbfda" font-weight="700">Burst · Mbps</text>
+<text x="690" y="179" font-size="17" fill="#adbfda" font-weight="700">Late P / total</text>
+<text x="896" y="179" font-size="17" fill="#adbfda" font-weight="700">Chrome · fps</text>
+<text x="36" y="227" font-size="19" fill="#f3f9ff" font-weight="700">B    Normal</text>
+<text x="256" y="227" font-size="19" fill="#f3f9ff" font-weight="400">77.00</text>
+<rect x="256" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="237" width="149.1" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="227" font-size="19" fill="#f3f9ff" font-weight="400">2.74</text>
+<rect x="475" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="237" width="90.9" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="227" font-size="19" fill="#ffd387" font-weight="400">37 / 3715</text>
+<text x="896" y="227" font-size="19" fill="#f3f9ff" font-weight="400">59.72</text>
+<rect x="20" y="260" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="290" font-size="19" fill="#f3f9ff" font-weight="700">T    Stress</text>
+<text x="256" y="290" font-size="19" fill="#f3f9ff" font-weight="400">74.00</text>
+<rect x="256" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="300" width="143.3" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="290" font-size="19" fill="#f3f9ff" font-weight="400">4.48</text>
+<rect x="475" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="300" width="148.7" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="290" font-size="19" fill="#ffd387" font-weight="400">40 / 3747</text>
+<text x="896" y="290" font-size="19" fill="#f3f9ff" font-weight="400">59.72</text>
+<text x="36" y="353" font-size="19" fill="#f3f9ff" font-weight="700">C    Browser</text>
+<text x="256" y="353" font-size="19" fill="#f3f9ff" font-weight="400">76.00</text>
+<rect x="256" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="363" width="147.2" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="353" font-size="19" fill="#f3f9ff" font-weight="400">4.48</text>
+<rect x="475" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="363" width="148.5" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="353" font-size="19" fill="#ffd387" font-weight="400">31 / 3744</text>
+<text x="896" y="353" font-size="19" fill="#f3f9ff" font-weight="400">59.60</text>
+<rect x="20" y="386" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="416" font-size="19" fill="#f3f9ff" font-weight="700">R    Rate guard</text>
+<text x="256" y="416" font-size="19" fill="#f3f9ff" font-weight="400">73.00</text>
+<rect x="256" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="426" width="141.3" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="416" font-size="19" fill="#f3f9ff" font-weight="400">2.83</text>
+<rect x="475" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="426" width="93.9" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="416" font-size="19" fill="#ffd387" font-weight="400">28 / 3779</text>
+<text x="896" y="416" font-size="19" fill="#f3f9ff" font-weight="400">59.79</text>
+<text x="36" y="479" font-size="19" fill="#f3f9ff" font-weight="700">J     Combined</text>
+<text x="256" y="479" font-size="19" fill="#f3f9ff" font-weight="400">75.00</text>
+<rect x="256" y="489" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="489" width="145.2" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="479" font-size="19" fill="#f3f9ff" font-weight="400">2.82</text>
+<rect x="475" y="489" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="489" width="93.5" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="479" font-size="19" fill="#ffd387" font-weight="400">32 / 3769</text>
+<text x="896" y="479" font-size="19" fill="#f3f9ff" font-weight="400">59.60</text>
+<rect x="20" y="512" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="542" font-size="19" fill="#f3f9ff" font-weight="700">T2  Stress</text>
+<text x="256" y="542" font-size="19" fill="#f3f9ff" font-weight="400">77.00</text>
+<rect x="256" y="552" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="552" width="149.1" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="542" font-size="19" fill="#f3f9ff" font-weight="400">4.50</text>
+<rect x="475" y="552" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="552" width="149.1" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="542" font-size="19" fill="#ffd387" font-weight="400">36 / 3747</text>
+<text x="896" y="542" font-size="19" fill="#f3f9ff" font-weight="400">59.60</text>
+<text x="36" y="610" font-size="16" fill="#adbfda" font-weight="400">Queue: wake to first switch-in. Burst: frames 2160 to 3599. Late: full call over 16.67 ms.</text>
+<text x="36" y="639" font-size="16" fill="#adbfda" font-weight="400">Fixed dual priority and compact CMA. Chrome counts presented frames. Each bar column uses its own scale.</text>
+</g></svg>
