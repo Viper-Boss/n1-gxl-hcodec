@@ -1,5 +1,7 @@
 # N1 · Capping QP on forced IDRs
 
+[Forced IDR cap 34 → 32](HCODEC-FORCE32.md) · P1 peaked at 26.53 ms and missed all 33 deadlines. IDR luma PSNR gained 1.68 dB with zero CMA allocation failures.
+
 [中文](HCODEC-FORCED.zh-CN.md) · [Candidate patch](hcodec-forced/forced-idr.patch) · [Offline reproduction](hcodec-forced/README.md) · [Summary](hcodec-forced/summary.json) · [Frame data](hcodec-forced/live.jsonl.gz) · 2026-12-26
 
 **The first P after a forced IDR (P1) improved at all 33 scheduled positions. All 33 still exceeded 16.67 ms.** Mean P1 fell from 35.43 to 24.55 ms, a 30.7% reduction. Peak P1 fell from 39.05 to 28.64 ms. Forced IDRs were clearer and the browser presented more frames, but receive bitrate and overall latency increased. Keep this experiment opt-in.

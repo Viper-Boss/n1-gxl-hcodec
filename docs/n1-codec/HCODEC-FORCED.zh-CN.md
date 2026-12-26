@@ -1,5 +1,7 @@
 # N1 · 给强制 IDR 设置 QP 上限
 
+[强制 IDR 上限 34 → 32](HCODEC-FORCE32.zh-CN.md) · P1 峰值降到 26.53 ms，33 次仍全部超时。关键帧亮度 PSNR 提升 1.68 dB，CMA 分配失败 0 次。
+
 [English](HCODEC-FORCED.md) · [候选补丁](hcodec-forced/forced-idr.patch) · [离线复算](hcodec-forced/README.md) · [摘要](hcodec-forced/summary.json) · [逐帧记录](hcodec-forced/live.jsonl.gz) · 2026-12-26
 
 **33 次定点刷新后，首张 P 帧（P1）全部更快，仍全部超过 16.67 ms。** P1 平均从 35.43 降到 24.55 ms，缩短 30.7%。峰值从 39.05 降到 28.64 ms。强制 IDR 更清晰，浏览器呈现帧率上升，但接收码率和整体延迟也上升。建议保留为可选实验，默认关闭。

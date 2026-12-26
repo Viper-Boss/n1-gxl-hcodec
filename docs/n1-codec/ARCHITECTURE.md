@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[Forced IDR cap 34 → 32](HCODEC-FORCE32.md) · P1 peaked at 26.53 ms and missed all 33 deadlines. IDR luma PSNR gained 1.68 dB with zero CMA allocation failures.
+
 [Forced IDR cap trial](HCODEC-FORCED.md) · P1 took 30.7% less time on average but missed all 33 deadlines. IDRs improved and overall latency increased.
 
 [IDR quality and on-demand refresh](HCODEC-IDR.md) · The standalone engine presented 59.61 fps at 28.7% lower receive bitrate. P1 still exceeded budget. Opt-in only.

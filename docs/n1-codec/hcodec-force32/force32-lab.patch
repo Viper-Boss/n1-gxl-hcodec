@@ -1,0 +1,137 @@
+diff --git a/docs/n1-codec/hcodec-forced/trial.py b/docs/n1-codec/hcodec-forced/trial.py
+--- a/docs/n1-codec/hcodec-forced/trial.py
++++ b/docs/n1-codec/hcodec-forced/trial.py
+@@ -19,7 +19,7 @@
+ CAP = Path("/sys/module/amvenc_avc/parameters/periodic_idr_cap")
+ STARTUP = CAP.with_name("protect_start")
+ FORCED = CAP.with_name("forced_idr_cap")
+-CAPS = (0,34)
++CAPS = (34,32)
+ INTERVALS = (4,4)
+ SECONDS = 55
+ # Only core entry, return, command and IRQ. Leave global tracing untouched.
+@@ -93,8 +93,11 @@
+     require("1920/1080" in original and "MJPG" in original and "30.000 (30/1)" in original,
+             "unexpected UVC baseline")
+     prior = warnings()
++    initial = soak.cma()
++
+     def guard(state=None,age=None):
+         temp()
++        soak.check_cma(initial)
+         require(not (warnings()-prior),"new kernel warning")
+         if state is not None:
+             require(not state.get("errors",0),"encode failure")
+@@ -117,6 +120,7 @@
+         for i,cap in enumerate(CAPS):
+             require(health()==before, "service changed")
+             guard()
++            pre=soak.check_cma(initial)
+             b.command("insmod",MOD,"mjpeg_test_422=1",f"mjpeg_pscale_filter={mode}")
+             b.command("udevadm","settle","--timeout=2")
+             require(PARAM.read_text().strip()==str(mode) and b.name(0)=="meson-video-decoder"
+@@ -127,7 +131,7 @@
+                 "v4l2-ctl","-d",b.E,"--list-formats-out"), "HCODEC")
+             require(CAP.read_text().strip()=="34" and FORCED.read_text().strip()==str(cap) and STARTUP.read_text().strip()=="Y", "wrong QP mode")
+             soak.INTERVAL=INTERVALS[i]
+-            emit(kind="phase",mode=mode,level=level,protect=1,cap=34,forced_cap=cap,interval=soak.INTERVAL,temp=temp())
++            emit(kind="phase",mode=mode,level=level,protect=1,cap=34,forced_cap=cap,cma=pre,interval=soak.INTERVAL,temp=temp())
+             frames=[]
+             with hc.capture() as trace:
+                 soak.soak(b,level,SECONDS,tickets[i],frames,guard)
+@@ -136,7 +140,7 @@
+             b.unload("amvenc_avc")
+             b.unload("meson_vdec")
+             guard()
+-            emit(kind="complete", mode=mode, protect=1,cap=34,forced_cap=cap, elapsed=round(time.monotonic()-start,3))
++            emit(kind="complete", mode=mode, protect=1,cap=34,forced_cap=cap,cma=soak.check_cma(initial), elapsed=round(time.monotonic()-start,3))
+     finally:
+         signal.alarm(0)
+         for sig in (signal.SIGTERM,signal.SIGINT):
+@@ -156,7 +160,7 @@
+         require(health()==before, "service state changed")
+         emit(kind="restored",stock=True,uvc30=True,onekvm_unchanged=True,
+              elapsed=round(time.monotonic()-start,3), warnings=len(warnings()-prior),
+-             accepted=0)
++             accepted=0,cma=soak.cma())
+ 
+ 
+ if __name__=="__main__":
+diff --git a/docs/n1-codec/hcodec-forced/soak.py b/docs/n1-codec/hcodec-forced/soak.py
+--- a/docs/n1-codec/hcodec-forced/soak.py
++++ b/docs/n1-codec/hcodec-forced/soak.py
+@@ -153,6 +153,19 @@
+             start=time.monotonic()
+     emit('codec',hc=profile(hc),local=profile(path),cpu=profile(cpu),y=profile(y),**meta,**rtp)
+ 
++def cma():
++    vm = dict(line.split() for line in Path('/proc/vmstat').read_text().splitlines()
++              if line.startswith(('nr_free_cma ', 'cma_alloc_success ', 'cma_alloc_fail ')))
++    total = next(int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines()
++                 if line.startswith('CmaTotal:'))
++    return dict(free_kib=int(vm['nr_free_cma'])*os.sysconf('SC_PAGE_SIZE')//1024,
++                total_kib=total,ok=int(vm['cma_alloc_success']),failed=int(vm['cma_alloc_fail']))
++
++def check_cma(initial):
++    value=cma()
++    if value['failed']!=initial['failed']:raise RuntimeError("CMA failure counter changed")
++    return value
++
+ def proc(pid):
+     ts=Path(f'/proc/{pid}/stat').read_text().split()
+     return int(ts[13])+int(ts[14]),int(ts[23])*os.sysconf('SC_PAGE_SIZE')//1024
+@@ -182,6 +195,7 @@
+                 try:child.wait(timeout=2)
+                 except subprocess.TimeoutExpired:child.kill();child.wait(timeout=2)
+         stack.callback(end)
++        initial=cma()
+         start=time.monotonic()
+         cam=subprocess.Popen([str(BASE/'uvc-pipe'),str(uvc),'--soak'],stdin=subprocess.DEVNULL,
+             stdout=subprocess.PIPE,pass_fds=(uvc,),**options)
+@@ -219,7 +233,11 @@
+                 raise RuntimeError('viewer unavailable')
+             if now-start>seconds+46:raise RuntimeError('time limit')
+             tick+=1
+-            time.sleep(1)
++            # Both arms sample at 4 Hz. A low free count alone does not
++            # imply an allocation failure. Reject any failure increment.
++            for _ in range(4):
++                emit('cma',t=time.monotonic()-start,**check_cma(initial))
++                time.sleep(.25)
+         cam.send_signal(signal.SIGUSR1)
+         cam.wait(timeout=4)
+         engine.wait(timeout=5)
+diff --git a/docs/n1-codec/hcodec-forced/test_trial.py b/docs/n1-codec/hcodec-forced/test_trial.py
+--- a/docs/n1-codec/hcodec-forced/test_trial.py
++++ b/docs/n1-codec/hcodec-forced/test_trial.py
+@@ -4,6 +4,11 @@
+ from contextlib import nullcontext
+ 
+ class Recovery(unittest.TestCase):
++    def test_cma_failure(self):
++        with patch.object(trial.soak,"cma",return_value={"failed":2}):
++            with self.assertRaisesRegex(RuntimeError,"CMA"):
++                trial.soak.check_cma({"failed":1})
++
+     def test_restore(self):
+         for fail in (None,"A","B"):
+             with self.subTest(fail=fail):
+@@ -25,7 +30,8 @@
+                 b.PARAMS.read_text.return_value="a=2"
+                 b.name.side_effect=lambda i:"meson-video-decoder" if i==0 else "meson-venc-h264"
+                 b.unload.side_effect=lambda name:calls.append(("unload",name))
+-                with patch.object(trial,"health",return_value=True),patch.object(trial,"warnings",return_value=set()), \
++                with patch.object(trial.soak,"cma",return_value={"failed":0}), \
++                     patch.object(trial,"health",return_value=True),patch.object(trial,"warnings",return_value=set()), \
+                      patch.object(trial,"idle_camera"),patch.object(trial,"temp",return_value=40000), \
+                      patch.object(trial,"camera_state",side_effect=lambda:f"1920/1080 MJPG {rate}.000 ({rate}/1)"), \
+                      patch.object(trial,"PARAM") as param,patch.object(trial,"signal"),patch.object(trial,"emit"), \
+@@ -47,7 +53,7 @@
+                             trial.run(b,["A","B"])
+                     else:trial.run(b,["A","B"])
+                     caps=[a[-1] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
+-                    self.assertEqual(caps,["forced_idr_cap=0"]+([] if fail=="A" else ["forced_idr_cap=34"]))
++                    self.assertEqual(caps,["forced_idr_cap=34"]+([] if fail=="A" else ["forced_idr_cap=32"]))
+                     self.assertEqual(rate,30)
+                     self.assertEqual(b.preflight.call_count,2)
+                     self.assertEqual(calls[-5:-2],[("unload","amvenc_avc"),("unload","meson_vdec"),("insmod","original")])
