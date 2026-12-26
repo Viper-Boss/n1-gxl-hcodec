@@ -1,5 +1,7 @@
 # Inside HCODEC · P1 timing and one-variable tests
 
+[P1 motion estimation sweep](HCODEC-ME-SWEEP.md) · At 160, camera P1 averaged 15.48 ms from command to IRQ and 18.28 ms per call, still over the 60 fps budget.
+
 [中文](HCODEC-INSIDE.zh-CN.md) · [Why QP 40](HCODEC-QP-SWEEP.md) · [Instrumentation and candidate](hcodec-inside/progress.patch) · [Offline verification](hcodec-inside/README.md) · [Summary](hcodec-inside/summary.json)
 
 **Raising the P1 step-2 motion estimation SAD threshold from 17 to 64 produced the largest saving.** With sampling enabled, mean command-to-IRQ time fell by 7.07 ms and the full call by 6.98 ms on camera input. P1 still exceeded 16.67 ms. Keep this candidate opt-in.

@@ -1,5 +1,7 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
+[P1 运动估计阈值扫描](docs/n1-codec/HCODEC-ME-SWEEP.zh-CN.md) · 阈值 160 实拍硬件段平均 15.48 ms，整帧 18.28 ms，仍超出 60 fps 预算。
+
 [HCODEC 宏块进度与运动估计实测](docs/n1-codec/HCODEC-INSIDE.zh-CN.md) · 采样对照中 P1 命令至中断缩短 7.07 ms，仍超出 60 fps 预算。
 
 [强制 IDR 五档 QP 与 P1 过渡实测](docs/n1-codec/HCODEC-QP-SWEEP.zh-CN.md) · 固定故障样本最低通过档为 QP 40，附逐帧复核和浏览器画质。

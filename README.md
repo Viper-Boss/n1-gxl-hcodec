@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[P1 motion estimation sweep](docs/n1-codec/HCODEC-ME-SWEEP.md) · At 160, camera P1 averaged 15.48 ms from command to IRQ and 18.28 ms per call, still over the 60 fps budget.
+
 [HCODEC macroblock progress and ME tests](docs/n1-codec/HCODEC-INSIDE.md) · P1 command to IRQ fell by 7.07 ms in the sampled pair and remained above the 60 fps budget.
 
 [Five forced IDR QPs and a P1 transition](docs/n1-codec/HCODEC-QP-SWEEP.md) · QP 40 was the lowest passing setting on the fixed fixture. Includes QP replay and browser quality.

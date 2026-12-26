@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 578" role="img" aria-labelledby="title">
+<title id="title">N1 HCODEC · P1 · ME step 2 / 阈值扫描</title>
+<rect width="1120" height="578" rx="18" fill="#0f1925"/>
+<g font-family="Segoe UI, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<text x="34" y="48" fill="#f3f7fa" font-size="25" font-weight="700" text-anchor="start">N1   /   HCODEC     •     ME step 2   /   运动估计第 2 步</text>
+<text x="34" y="84" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">P1   ·   1080p   /   Mean time in ms   /   平均耗时（毫秒）</text>
+<rect x="625" y="70" width="19.00" height="13" rx="4" fill="#5ce2c1"/>
+<text x="654" y="82" fill="#f3f7fa" font-size="15" font-weight="400" text-anchor="start">Command → IRQ  硬件段</text>
+<rect x="881" y="70" width="19.00" height="13" rx="4" fill="#779adf"/>
+<text x="910" y="82" fill="#f3f7fa" font-size="15" font-weight="400" text-anchor="start">Remainder  其余时间</text>
+<text x="34" y="142" fill="#f3f7fa" font-size="20" font-weight="600" text-anchor="start">Q55   /   固定样本   ·   n = 29</text>
+<text x="78" y="192" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">64</text>
+<rect x="96" y="174" width="338.75" height="24" rx="4" fill="#779adf"/>
+<rect x="96" y="174" width="314.05" height="24" rx="4" fill="#5ce2c1"/>
+<text x="110" y="192" fill="#103043" font-size="16" font-weight="600" text-anchor="start">20.94</text>
+<text x="445.7522" y="192" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">22.58</text>
+<text x="78" y="244" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">80</text>
+<rect x="96" y="226" width="332.54" height="24" rx="4" fill="#779adf"/>
+<rect x="96" y="226" width="309.98" height="24" rx="4" fill="#5ce2c1"/>
+<text x="110" y="244" fill="#103043" font-size="16" font-weight="600" text-anchor="start">20.67</text>
+<text x="439.54475" y="244" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">22.17</text>
+<text x="78" y="296" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">96</text>
+<rect x="96" y="278" width="330.32" height="24" rx="4" fill="#779adf"/>
+<rect x="96" y="278" width="306.62" height="24" rx="4" fill="#5ce2c1"/>
+<text x="110" y="296" fill="#103043" font-size="16" font-weight="600" text-anchor="start">20.44</text>
+<text x="437.3207" y="296" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">22.02</text>
+<text x="78" y="348" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">128</text>
+<rect x="96" y="330" width="317.83" height="24" rx="4" fill="#779adf"/>
+<rect x="96" y="330" width="297.54" height="24" rx="4" fill="#5ce2c1"/>
+<text x="110" y="348" fill="#103043" font-size="16" font-weight="600" text-anchor="start">19.84</text>
+<text x="424.83259999999996" y="348" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">21.19</text>
+<text x="78" y="400" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">160</text>
+<rect x="96" y="382" width="309.53" height="24" rx="4" fill="#779adf"/>
+<rect x="96" y="382" width="288.54" height="24" rx="4" fill="#5ce2c1"/>
+<text x="110" y="400" fill="#103043" font-size="16" font-weight="600" text-anchor="start">19.24</text>
+<text x="416.5295" y="400" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">20.64</text>
+<path d="M346.0 161 V475" stroke="#ffbb75" stroke-width="2.5" stroke-dasharray="5 4"/>
+<text x="346.0" y="499" fill="#ffbb75" font-size="16" font-weight="600" text-anchor="middle">16.67 ms</text>
+<text x="579" y="142" fill="#f3f7fa" font-size="20" font-weight="600" text-anchor="start">UVC   /   采集卡   ·   n = 33</text>
+<text x="623" y="192" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">64</text>
+<rect x="641" y="174" width="301.20" height="24" rx="4" fill="#779adf"/>
+<rect x="641" y="174" width="258.07" height="24" rx="4" fill="#5ce2c1"/>
+<text x="655" y="192" fill="#103043" font-size="16" font-weight="600" text-anchor="start">17.20</text>
+<text x="953.19805" y="192" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">20.08</text>
+<text x="623" y="244" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">80</text>
+<rect x="641" y="226" width="294.14" height="24" rx="4" fill="#779adf"/>
+<rect x="641" y="226" width="253.58" height="24" rx="4" fill="#5ce2c1"/>
+<text x="655" y="244" fill="#103043" font-size="16" font-weight="600" text-anchor="start">16.91</text>
+<text x="946.1368" y="244" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">19.61</text>
+<text x="623" y="296" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">96</text>
+<rect x="641" y="278" width="291.23" height="24" rx="4" fill="#779adf"/>
+<rect x="641" y="278" width="248.81" height="24" rx="4" fill="#5ce2c1"/>
+<text x="655" y="296" fill="#103043" font-size="16" font-weight="600" text-anchor="start">16.59</text>
+<text x="943.231" y="296" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">19.42</text>
+<text x="623" y="348" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">128</text>
+<rect x="641" y="330" width="282.52" height="24" rx="4" fill="#779adf"/>
+<rect x="641" y="330" width="239.02" height="24" rx="4" fill="#5ce2c1"/>
+<text x="655" y="348" fill="#103043" font-size="16" font-weight="600" text-anchor="start">15.93</text>
+<text x="934.51855" y="348" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">18.83</text>
+<text x="623" y="400" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">160</text>
+<rect x="641" y="382" width="274.17" height="24" rx="4" fill="#779adf"/>
+<rect x="641" y="382" width="232.24" height="24" rx="4" fill="#5ce2c1"/>
+<text x="655" y="400" fill="#103043" font-size="16" font-weight="600" text-anchor="start">15.48</text>
+<text x="926.1733" y="400" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">18.28</text>
+<text x="623" y="452" fill="#f3f7fa" font-size="16" font-weight="400" text-anchor="end">64*</text>
+<rect x="641" y="434" width="303.49" height="24" rx="4" fill="#779adf"/>
+<rect x="641" y="434" width="258.75" height="24" rx="4" fill="#5ce2c1"/>
+<text x="655" y="452" fill="#103043" font-size="16" font-weight="600" text-anchor="start">17.25</text>
+<text x="955.4875" y="452" fill="#f3f7fa" font-size="16" font-weight="600" text-anchor="start">20.23</text>
+<path d="M891.0 161 V475" stroke="#ffbb75" stroke-width="2.5" stroke-dasharray="5 4"/>
+<text x="891.0" y="499" fill="#ffbb75" font-size="16" font-weight="600" text-anchor="middle">16.67 ms</text>
+<text x="34" y="548" fill="#abc0d0" font-size="16" font-weight="400" text-anchor="start">*   64 repeated last  /  末尾复测 64      ·      Full call = both segments  /  两段合计为整帧编码调用</text>
+</g></svg>

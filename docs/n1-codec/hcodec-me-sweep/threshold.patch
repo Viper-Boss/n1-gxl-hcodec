@@ -1,0 +1,49 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -1974,12 +1974,13 @@
+  * No addresses or image data. No allocations or trace calls in the timer.
+  * Join it before the worker can reset or power down the encoder.
+  */
+-static bool mb_profile, p1_step2_64, p1_step1_16;
++static bool mb_profile, p1_step1_16;
++static unsigned int p1_step2_sad;
+ module_param(mb_profile, bool, 0444);
+-module_param(p1_step2_64, bool, 0444);
++module_param(p1_step2_sad, uint, 0444);
+ module_param(p1_step1_16, bool, 0444);
+ MODULE_PARM_DESC(mb_profile, "Sample IDR/P1/P2/P30 positions every 400 us");
+-MODULE_PARM_DESC(p1_step2_64, "Planar P1 ME step 2 enough 17 to 64");
++MODULE_PARM_DESC(p1_step2_sad, "Planar P1 ME step 2 enough (64/80/96/128/160, otherwise unchanged)");
+ MODULE_PARM_DESC(p1_step1_16, "Planar P1 ME step 1 enough 4 to 16");
+ 
+ static u32 gxl_step1(u32 word, bool on)
+@@ -1989,7 +1990,19 @@
+ 
+ static u32 gxl_step2(u32 word, bool on)
+ {
+-	return on ? (word & ~0xfffU) | 64U : word;
++	if (!on)
++		return word;
++
++	switch (p1_step2_sad) {
++	case 64:
++	case 80:
++	case 96:
++	case 128:
++	case 160:
++		return (word & ~0xfffU) | p1_step2_sad;
++	default:
++		return word;
++	}
+ }
+ 
+ /* Stable scalar probe arguments. Timestamp samples explicitly since the
+@@ -2715,7 +2728,7 @@
+ 		   gxl_step1(me_sad_enough_01, p1 && p1_step1_16));
+ 	WRITE_HREG(HCODEC_ME_SAD_ENOUGH_23,
+ 		   gxl_step2(p1_enough(me_sad_enough_23, p1 && p1_me),
+-			     p1 && p1_step2_64));
++			     p1));
+ 	WRITE_HREG(HCODEC_ME_F_SKIP_SAD, me_f_skip_sad);
+ 	WRITE_HREG(HCODEC_ME_F_SKIP_WEIGHT, me_f_skip_weight);
+ 	WRITE_HREG(HCODEC_ME_MV_WEIGHT_01, me_mv_weight_01);

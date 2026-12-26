@@ -1,5 +1,7 @@
 # HCODEC 内部计时与 P1 单变量对照
 
+[P1 运动估计阈值扫描](HCODEC-ME-SWEEP.zh-CN.md) · 阈值 160 实拍硬件段平均 15.48 ms，整帧 18.28 ms，仍超出 60 fps 预算。
+
 [English](HCODEC-INSIDE.md) · [QP 40 的来源](HCODEC-QP-SWEEP.zh-CN.md) · [计时及实验补丁](hcodec-inside/progress.patch) · [离线复核](hcodec-inside/README.md) · [数据汇总](hcodec-inside/summary.json)
 
 **最有效的单项改动是把 P1 运动估计第 2 步 SAD 提前结束阈值从 17 提到 64。** 开启采样的实拍对照中，命令至中断平均节省 7.07 ms，整次调用节省 6.98 ms。仍未达到 16.67 ms。候选仅供实验，默认关闭。
