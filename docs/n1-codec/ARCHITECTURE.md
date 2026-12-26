@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[ME 320 under load](HCODEC-TAIL320.md) · Dequeue, worker and RTP timing with separate P1 and ordinary P results.
+
 [P1 threshold and scheduling tests](HCODEC-ME-SCHED.md) · ME 160–320, affinity and nice with vmalloc and an eight-frame RTP queue.
 
 [ME 160 copy and RTP stall study](HCODEC-EGRESS.md) · With vmalloc CAPTURE, mean P1 user copy fell from 2.90 to 0.25 ms.

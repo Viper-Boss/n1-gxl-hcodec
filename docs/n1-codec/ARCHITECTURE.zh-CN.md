@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[ME 320 复杂画面实测](HCODEC-TAIL320.zh-CN.md) · 分解 DQBUF、工作线程等待和 RTP 写包，比较 P1 与普通 P 帧。
+
 [P1 高阈值与线程调度实测](HCODEC-ME-SCHED.zh-CN.md) · 固定 vmalloc 和 8 帧队列，比较 ME 160–320、绑核与普通优先级。
 
 [ME 160 码流复制与 RTP 冻结实测](HCODEC-EGRESS.zh-CN.md) · CAPTURE 改用 vmalloc 后，P1 用户态复制均值从 2.90 降至 0.25 ms。

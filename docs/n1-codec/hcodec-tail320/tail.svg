@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1140" height="590" viewBox="0 0 1140 590">
+<title>N1 | GXL | HCODEC | Heavy replay</title>
+<rect width="1140" height="590" rx="18" fill="#101e2f"/>
+<g font-family="Segoe UI, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<text x="35" y="48" font-size="26" fill="#f1f6fa" font-weight="700">N1   /   HCODEC     ·     1080p60   /   复杂场景回放   Heavy replay</text>
+<text x="35" y="83" font-size="17" fill="#a2bbcf" font-weight="400">P1 ME 320     ·     vmalloc CAPTURE     ·     RTP Q8     ·     16 scheduled P1 per arm</text>
+<text x="35" y="130" font-size="16" fill="#a2bbcf" font-weight="400">Arm  组别</text>
+<text x="204" y="130" font-size="16" fill="#a2bbcf" font-weight="400">Mean  均值   /   ms</text>
+<text x="601" y="130" font-size="16" fill="#a2bbcf" font-weight="400">P1 hit  达标</text>
+<text x="759" y="130" font-size="16" fill="#a2bbcf" font-weight="400">IDR write  写包</text>
+<text x="957" y="130" font-size="16" fill="#a2bbcf" font-weight="400">Chrome  呈现</text>
+<text x="35" y="172" font-size="17" fill="#a2bbcf" font-weight="600">1A   Base</text>
+<rect x="204" y="154" width="159.06" height="12" rx="4" fill="#60dfd0"/>
+<text x="371.0636" y="165" font-size="14" fill="#60dfd0" font-weight="400">15.91</text>
+<rect x="204" y="170" width="271.25" height="12" rx="4" fill="#ffbf80"/>
+<text x="483.2479" y="181" font-size="14" fill="#ffbf80" font-weight="400">27.12</text>
+<text x="612" y="172" font-size="17" fill="#f1f6fa" font-weight="400">15/16</text>
+<text x="763" y="172" font-size="17" fill="#f1f6fa" font-weight="400">18.96 ms</text>
+<text x="966" y="172" font-size="17" fill="#f1f6fa" font-weight="400">37.29 fps</text>
+<text x="35" y="216" font-size="17" fill="#f1f6fa" font-weight="600">1B   DQ</text>
+<rect x="204" y="198" width="162.56" height="12" rx="4" fill="#60dfd0"/>
+<text x="374.5609" y="209" font-size="14" fill="#60dfd0" font-weight="400">16.26</text>
+<rect x="204" y="214" width="271.65" height="12" rx="4" fill="#ffbf80"/>
+<text x="483.6502" y="225" font-size="14" fill="#ffbf80" font-weight="400">27.17</text>
+<text x="612" y="216" font-size="17" fill="#f1f6fa" font-weight="400">13/16</text>
+<text x="763" y="216" font-size="17" fill="#f1f6fa" font-weight="400">22.35 ms</text>
+<text x="966" y="216" font-size="17" fill="#f1f6fa" font-weight="400">37.18 fps</text>
+<text x="35" y="260" font-size="17" fill="#f1f6fa" font-weight="600">2A   WQ</text>
+<rect x="204" y="242" width="160.33" height="12" rx="4" fill="#60dfd0"/>
+<text x="372.3284" y="253" font-size="14" fill="#60dfd0" font-weight="400">16.03</text>
+<rect x="204" y="258" width="271.43" height="12" rx="4" fill="#ffbf80"/>
+<text x="483.42510000000004" y="269" font-size="14" fill="#ffbf80" font-weight="400">27.14</text>
+<text x="612" y="260" font-size="17" fill="#f1f6fa" font-weight="400">15/16</text>
+<text x="763" y="260" font-size="17" fill="#f1f6fa" font-weight="400">19.39 ms</text>
+<text x="966" y="260" font-size="17" fill="#f1f6fa" font-weight="400">37.36 fps</text>
+<text x="35" y="304" font-size="17" fill="#a2bbcf" font-weight="600">2B   Base</text>
+<rect x="204" y="286" width="161.06" height="12" rx="4" fill="#60dfd0"/>
+<text x="373.06089999999995" y="297" font-size="14" fill="#60dfd0" font-weight="400">16.11</text>
+<rect x="204" y="302" width="270.56" height="12" rx="4" fill="#ffbf80"/>
+<text x="482.5599" y="313" font-size="14" fill="#ffbf80" font-weight="400">27.06</text>
+<text x="612" y="304" font-size="17" fill="#f1f6fa" font-weight="400">15/16</text>
+<text x="763" y="304" font-size="17" fill="#f1f6fa" font-weight="400">22.28 ms</text>
+<text x="966" y="304" font-size="17" fill="#f1f6fa" font-weight="400">37.34 fps</text>
+<text x="35" y="348" font-size="17" fill="#a2bbcf" font-weight="600">3A   Base</text>
+<rect x="204" y="330" width="160.64" height="12" rx="4" fill="#60dfd0"/>
+<text x="372.64340000000004" y="341" font-size="14" fill="#60dfd0" font-weight="400">16.06</text>
+<rect x="204" y="346" width="269.91" height="12" rx="4" fill="#ffbf80"/>
+<text x="481.9131" y="357" font-size="14" fill="#ffbf80" font-weight="400">26.99</text>
+<text x="612" y="348" font-size="17" fill="#f1f6fa" font-weight="400">15/16</text>
+<text x="763" y="348" font-size="17" fill="#f1f6fa" font-weight="400">21.14 ms</text>
+<text x="966" y="348" font-size="17" fill="#f1f6fa" font-weight="400">37.40 fps</text>
+<text x="35" y="392" font-size="17" fill="#f1f6fa" font-weight="600">3B   RTP</text>
+<rect x="204" y="374" width="159.15" height="12" rx="4" fill="#60dfd0"/>
+<text x="371.1517" y="385" font-size="14" fill="#60dfd0" font-weight="400">15.92</text>
+<rect x="204" y="390" width="271.20" height="12" rx="4" fill="#ffbf80"/>
+<text x="483.19759999999997" y="401" font-size="14" fill="#ffbf80" font-weight="400">27.12</text>
+<text x="612" y="392" font-size="17" fill="#f1f6fa" font-weight="400">15/16</text>
+<text x="763" y="392" font-size="17" fill="#f1f6fa" font-weight="400">15.24 ms</text>
+<text x="966" y="392" font-size="17" fill="#f1f6fa" font-weight="400">37.52 fps</text>
+<text x="35" y="436" font-size="17" fill="#f1f6fa" font-weight="600">4A   All</text>
+<rect x="204" y="418" width="159.36" height="12" rx="4" fill="#60dfd0"/>
+<text x="371.36080000000004" y="429" font-size="14" fill="#60dfd0" font-weight="400">15.94</text>
+<rect x="204" y="434" width="270.86" height="12" rx="4" fill="#ffbf80"/>
+<text x="482.8603" y="445" font-size="14" fill="#ffbf80" font-weight="400">27.09</text>
+<text x="612" y="436" font-size="17" fill="#f1f6fa" font-weight="400">15/16</text>
+<text x="763" y="436" font-size="17" fill="#f1f6fa" font-weight="400">16.67 ms</text>
+<text x="966" y="436" font-size="17" fill="#f1f6fa" font-weight="400">37.33 fps</text>
+<text x="35" y="480" font-size="17" fill="#a2bbcf" font-weight="600">4B   Base</text>
+<rect x="204" y="462" width="162.39" height="12" rx="4" fill="#60dfd0"/>
+<text x="374.38779999999997" y="473" font-size="14" fill="#60dfd0" font-weight="400">16.24</text>
+<rect x="204" y="478" width="272.47" height="12" rx="4" fill="#ffbf80"/>
+<text x="484.4681" y="489" font-size="14" fill="#ffbf80" font-weight="400">27.25</text>
+<text x="612" y="480" font-size="17" fill="#f1f6fa" font-weight="400">14/16</text>
+<text x="763" y="480" font-size="17" fill="#f1f6fa" font-weight="400">24.22 ms</text>
+<text x="966" y="480" font-size="17" fill="#f1f6fa" font-weight="400">37.07 fps</text>
+<path d="M370.67 145 V498" stroke="#ffffff" stroke-dasharray="3 3" opacity=".9"/>
+<text x="346" y="520" font-size="14" fill="#a2bbcf" font-weight="400">16.67 ms</text>
+<text x="35" y="558" font-size="18" fill="#60dfd0" font-weight="600">●   P1</text>
+<text x="163" y="558" font-size="18" fill="#ffbf80" font-weight="600">●   Other P  普通 P</text>
+<text x="547" y="558" font-size="17" fill="#a2bbcf" font-weight="400">Full encode call   /   整帧编码耗时含提交和出队</text>
+</g></svg>

@@ -1,0 +1,93 @@
+--- a/engine/src/mjpeg_v4l2.rs
++++ b/engine/src/mjpeg_v4l2.rs
+@@ -349,11 +349,15 @@
+ ) -> Result<V4l2Buffer> {
+     use crate::vdec_segments::monotonic_ns as ns;
+     loop {
+-        marks[2] = ns()?;
+-        match ioctl::dqbuf::<V4l2Buffer>(device, queue, MemoryType::Mmap) {
+-            Ok(buffer) => { marks[3] = ns()?; return Ok(buffer); },
+-            Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
+-            Err(error) => return Err(video_error(error)),
++        // In this single-outstanding encode path the first speculative
++        // dequeue normally returns EAGAIN. Keep the same bounded poll loop.
++        if marks[9] != 0 || std::env::var("N1_TAIL_POLL").as_deref() != Ok("1") {
++            marks[2] = ns()?;
++            match ioctl::dqbuf::<V4l2Buffer>(device, queue, MemoryType::Mmap) {
++                Ok(buffer) => { marks[3] = ns()?; return Ok(buffer); },
++                Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
++                Err(error) => return Err(video_error(error)),
++            }
+         }
+         let time_left = deadline.saturating_duration_since(Instant::now());
+         if time_left.is_zero() {
+--- a/engine/src/webrtc_output.rs
++++ b/engine/src/webrtc_output.rs
+@@ -35,6 +35,14 @@
+ 
+ fn clock_us() -> u64 {
+     crate::vdec_segments::monotonic_ns().unwrap_or_default() / 1000
++}
++
++fn thread_us() -> u64 {
++    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
++    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut t) } != 0 {
++        return 0;
++    }
++    t.tv_sec as u64 * 1_000_000 + t.tv_nsec as u64 / 1000
+ }
+ 
+ fn lab_depth() -> usize {
+@@ -322,6 +330,7 @@
+ }
+ 
+ struct Packetizer {
++    payload_limit: usize,
+     payloader: H264Payloader,
+     sequence: u16,
+     origin: u32,
+@@ -330,6 +339,7 @@
+ impl Packetizer {
+     fn new() -> Self {
+         Self {
++            payload_limit: if std::env::var("N1_TAIL_LAN").as_deref() == Ok("1") { 1350 } else { RTP_PAYLOAD },
+             payloader: H264Payloader::default(),
+             sequence: rand::random(),
+             origin: rand::random(),
+@@ -341,7 +351,7 @@
+         let pts = if crate::quality_probe::active() {frame.pts/1_000_000} else {frame.pts};
+         let timestamp = self.origin.wrapping_add((pts as u32).wrapping_mul(90));
+         crate::quality_probe::sent(frame.pts,timestamp);
+-        let payload = self.payloader.payload(RTP_PAYLOAD, &frame.data)?;
++        let payload = self.payloader.payload(self.payload_limit, &frame.data)?;
+         let count = payload.len();
+         Ok(payload
+             .into_iter()
+@@ -621,6 +631,8 @@
+                 let mut slow = 0;
+                 let count = packets.len();
+                 let mut success = 0;
++                let mut bins = [0u64; 4];
++                let cpu = thread_us();
+                 for packet in packets {
+                     let sent = current.track.write_rtp(&packet).await;
+                     if !matches!(sent, Ok(n) if n > 0) {
+@@ -629,13 +641,17 @@
+                         break;
+                     }
+                     let now = clock_us();
+-                    slow = slow.max(now.saturating_sub(last_us));
++                    let elapsed = now.saturating_sub(last_us);
++                    bins[match elapsed { 0..=249 => 0, 250..=999 => 1, 1000..=3999 => 2, _ => 3 }] += 1;
++                    slow = slow.max(elapsed);
+                     last_us = now;
+                     success += 1;
+                     counters.packets += 1;
+                     counters.bytes += (12 + packet.payload.len()) as u64;
+                     counters.completed += u64::from(packet.header.marker);
+                 }
++                let used = thread_us().saturating_sub(cpu);
++                eprintln!("BINS {} {used} {} {} {} {} {}", frame.pts, bins[0], bins[1], bins[2], bins[3], packetizer.payload_limit);
+                 eprintln!("TX {} {pop_us} {pack_us} {write_us} {last_us} {slow} {count} {success} {}", frame.pts, hold as u8);
+             }
+             _ = report.tick() => {

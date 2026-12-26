@@ -1,5 +1,7 @@
 # N1 实测 · ME 第 2 步高阈值与编码线程调度
 
+[ME 320 复杂画面实测](HCODEC-TAIL320.zh-CN.md) · 分解 DQBUF、工作线程等待和 RTP 写包，比较 P1 与普通 P 帧。
+
 [English](HCODEC-ME-SCHED.md) · [上轮的输出复制与发送队列](HCODEC-EGRESS.zh-CN.md) · [补丁与复核](hcodec-me-sched/README.md) · [数字汇总](hcodec-me-sched/summary.json)
 
 **ME 256 默认调度和 320 联测档在各自的 33 张 P1 中全部达标，尚未证明长期每帧都能赶上 60 Hz。** ME 256 默认调度峰值 16.54 ms，ME 320 绑 CPU 1 加 nice −5 峰值 16.37 ms。优先保留 320 默认调度作为后续基线。三次合并 98/99 达标，均值 14.83 ms，P95 16.09 ms，峰值 16.94 ms。仅在实验分支提供补丁。

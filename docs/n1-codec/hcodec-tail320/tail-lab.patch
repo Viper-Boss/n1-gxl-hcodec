@@ -1,0 +1,299 @@
+--- a/trial.py
++++ b/trial.py
+@@ -21,8 +21,8 @@
+ FORCED = CAP.with_name("forced_idr_cap")
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+-LEVELS=(160,192,224,256,320)
+-ARMS={600+10*mode+j:(me,mode&1,mode>>1) for mode in range(4) for j,me in enumerate(LEVELS)}
++LEVELS=(320,)
++ARMS={700+j:j for j in (0,1,2,4,7)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -36,13 +36,13 @@
+ def setup_count(frames):
+     expected=sum(a[1] and not b[1] for a,b in zip(frames,frames[1:]))
+     count=int(CAP.with_name("p1_writes").read_text())
+-    require(count==expected and count>=33,"unexpected P1 setup count")
++    require(count==expected and count>=16,"unexpected P1 setup count")
+     emit(kind="setup",count=count)
+ 
+ INTERVALS = (4,4)
+ SECONDS = 55
+ # Only core entry, return, command and IRQ. Leave global tracing untouched.
+-assert [p[1] for p in hc.PROBES] == ["core","done","cmd","irq","edge"]
++assert [p[1] for p in hc.PROBES] == ["core","done","cmd","irq","edge","tail"]
+ 
+ 
+ def idle_camera():
+@@ -65,8 +65,9 @@
+     source = CURRENT / "hardware.py"
+     verify(source, "121364a02da4887fa1508a5b217017af903417c04f79af5925def7cc3ef89437")
+     verify(MOD, "8ebfdfb2999dac78663e61924a8df92177615c897a6d86107910e8c5c7e1009c")
+-    verify(ENGINE, "6d3de9c816019082ffb678c38908f847e41364db06829ffc44579d3dcab95973")
+-    verify(ROOT/"uvc-pipe", "e4ae167731e690698d439de69f16f054a82728d147268bd397f463d341febdcb")
++    verify(ENGINE, "0bb55b9352f8c440de29230b29e390154c48f3d3e3d9644d32bfc029092af9c6")
++    verify(ROOT/"scene.bin","42e492391a598e6be069c64f0cc13ef2202dcf238866f896bd18bbcd9274811a")
++    verify(ROOT/"replay.py","b8dc8e1b57929bfc7a0df4acd7353af3f9de69beadfbdf25c6cc90273591fc42")
+     spec = importlib.util.spec_from_file_location("hardware", source)
+     mod = importlib.util.module_from_spec(spec)
+     spec.loader.exec_module(mod)
+@@ -74,7 +75,7 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "dcd560148a32b6c5ee0651bf2a86f49a804c124fd1bbd285c0b4beece0dc3fb2")
++    verify(ENCODER, "ccdbdf3ba5fa89efb26219af185f51f2bd5565f58c93582f30961737b95c8355")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")
+@@ -95,7 +96,10 @@
+     marks={v[0]:v[1:] for v in stamps["edge"]}
+     require(len(marks)==len(stamps["edge"]),"duplicate seq")
+     require(len(soak.MARKS)==len(frames),"timing count")
++    timings={(v[0],v[1]):v[2:] for v in stamps["tail"]}
++    require(len(timings)==len(stamps["tail"]),"duplicate tail")
+     net=[]
++    bins=[]
+     for i,f in enumerate(frames):
+         meta=soak.NET.get(f[8],{})
+         if b'ENQ' not in meta:continue
+@@ -104,17 +108,26 @@
+         tx=[]
+         if send:
+             pop,pack,write,last,slow,count,success,hold=send
++            bins.append([i,*meta[b'BINS']])
+             tx=[pop-at,pack-pop,write-pack,last-write,slow,count,success,hold]
+         net.append([i,at-zero//1000,depth,status,*tx])
++    for n in range(0,len(bins),100):
++        emit(kind="bins",batch=bins[n:n+100])
+     for n in range(0,len(net),100):
+         emit(kind="sender",batch=net[n:n+100])
+-    for i in range(721,3602,90):
++    for i in range(721,2072,90):
+         if i>=len(frames) or i not in marks:continue
+         q=frames[i][3]
+         k=marks[i]
+         m=soak.MARKS[i]
+         wakes=hc.interval(stamps["sched_wakeup"],k[2]-1000,m[1]+1000)
+         switches=hc.interval(stamps["sched_switch"],k[2]-1000,m[1]+1000)
++        def tail(kind):
++            a,b,d,c=timings[i,kind]
++            return [a-q,b-q,d,c]
++        emit(kind="tail",index=i,work=tail(0),dq=tail(1),
++             off=[v-q for v in hc.interval(stamps["out"],m[2],m[3])],
++             on=[v-q for v in hc.interval(stamps["sched_switch"],m[2],m[3])])
+         emit(kind="edge",index=i,kernel=[v-q for v in k],user=[v-q for v in m[:9]],
+              polls=m[9],wake=[v-q for v in wakes],switch=[v-q for v in switches])
+     cpus=stamps["cpu"]
+@@ -194,7 +207,7 @@
+     codes=divmod(choice,1000)
+     if tickets:
+         require(all(code in ARMS for code in codes),"unknown experiment")
+-        require(sum(x!=y for x,y in zip(*(ARMS[n] for n in codes)))==1,"not single factor")
++        require(700 in codes and codes[0]!=codes[1],"no control")
+     retry=True
+     before = health()
+     stock = b.preflight()
+@@ -232,15 +245,15 @@
+     signal.alarm(152)
+     try:
+         idle_camera()
+-        b.command("v4l2-ctl","-d",CAMERA,"--set-parm=60")
+-        require("60.000 (60/1)" in camera_state(), "could not set capture rate")
++        # Replay uses no capture file descriptor.
+         b.command("rmmod","meson_vdec")
+         removed=True
+         mode,level=3,"0"
+         for i,cap in enumerate(CAPS):
+             require(health()==before, "service changed")
+             guard()
+-            mask,pin,boost=ARMS[codes[i]]
++            mask,pin,boost=320,0,0
++            soak.MODE=ARMS[codes[i]]
+             vm,depth,pause=1,8,0
+             floor,transition=40,0
+             policy=2
+@@ -250,19 +263,20 @@
+             b.command("udevadm","settle","--timeout=2")
+             require(PARAM.read_text().strip()==str(mode) and b.name(0)=="meson-video-decoder"
+                     and "MJPG" in b.command("v4l2-ctl","-d",b.D,"--list-formats-out"), "VDEC")
+-            b.command("insmod",ENCODER,*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
++            b.command("insmod",ENCODER,f"tail_highpri={(soak.MODE>>1)&1}",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),"measure_return=1",f"capture_vmalloc={vm}")
+             b.command("udevadm","settle","--timeout=2")
+             require(b.name(3)=="meson-venc-h264" and "YM12" in b.command(
+                 "v4l2-ctl","-d",b.E,"--list-formats-out"), "HCODEC")
+             require(CAP.read_text().strip()=="34" and FORCED.read_text().strip()==str(cap) and STARTUP.read_text().strip()=="Y", "wrong QP mode")
+             knobs(mask)
++            require(CAP.with_name("tail_highpri").read_text().strip()==("Y" if soak.MODE&2 else "N"),"queue readback")
+             require(CAP.with_name("capture_vmalloc").read_text().strip()==("Y" if vm else "N") and
+                     CAP.with_name("measure_return").read_text().strip()=="Y","timing settings")
+             require(CAP.with_name("adaptive_forced_p1").read_text().strip()==("Y" if transition else "N"),"P1 mismatch")
+             require(int(CAP.with_name("forced_idr_floor").read_text())==floor,"wrong guard")
+             require(CAP.with_name("retry_stalled_idr").read_text().strip()==("Y" if policy&2 else "N"),"retry mismatch")
+             soak.INTERVAL=INTERVALS[i]
+-            emit(kind="phase",mode=mode,level=level,protect=1,cap=34,mask=mask,pin=pin,boost=boost,vm=vm,depth=depth,pause=pause,forced_cap=cap,policy=policy,floor=floor,transition=transition,cma=pre,interval=soak.INTERVAL,temp=temp())
++            emit(kind="phase",tail=soak.MODE,mode=mode,level=level,protect=1,cap=34,mask=mask,pin=pin,boost=boost,vm=vm,depth=depth,pause=pause,forced_cap=cap,policy=policy,floor=floor,transition=transition,cma=pre,interval=soak.INTERVAL,temp=temp())
+             earlier=warnings()
+             device=usb_device_id()
+             frames=[]
+@@ -290,9 +304,6 @@
+                 b.command("insmod",b.STOCK)
+                 b.command("udevadm","settle","--timeout=2")
+         finally:
+-            if camera_state()!=original:
+-                idle_camera()
+-                b.command("v4l2-ctl","-d",CAMERA,"--set-parm=30")
+             require(camera_state()==original, "capture not restored")
+         require(b.preflight()==stock and not PARAM.exists(), "decoder not restored")
+         require(health()==before, "service state changed")
+--- a/soak.py
++++ b/soak.py
+@@ -113,6 +113,7 @@
+ NET={}
+ 
+ PIN=BOOST=False
++MODE=0
+ 
+ def reset_trace(trace,depth,pause,pin,boost):
+     global PIN,BOOST
+@@ -147,8 +148,12 @@
+         raise RuntimeError("worker missing")
+     for name,key in (("sched_wakeup","pid"),("sched_switch","next_pid")):
+         event=TRACE_DIR/"events"/"sched"/name
+-        (event/"filter").write_text(f"{key} == {tid}")
++        expr=f"{key} == {tid}"
++        if name=="sched_switch":expr+=f" || prev_pid == {tid}"
++        (event/"filter").write_text(expr)
+         (event/"enable").write_text("1")
++    import hc_trace
++    hc_trace.TARGET=tid
+ 
+ def consume(engine,state):
+     start=time.monotonic()
+@@ -164,11 +169,11 @@
+                 check_worker(engine,target,True)
+                 scheduler(engine,target)
+             if int(tid)!=target:raise RuntimeError("worker changed")
+-            if len(state["frames"])==3601:check_worker(engine,target)
++            if len(state["frames"])==2071:check_worker(engine,target)
+             state['frames'].append([origin.decode(),*map(int,(key,size,qstart,qend,sub,wait,duration))])
+         elif line.startswith(b'EDGE '):
+             MARKS[len(state["frames"])-1]=list(map(int,line.split()[1:]))
+-        elif line.startswith((b'ENQ ',b'TX ')):
++        elif line.startswith((b'ENQ ',b'TX ',b'BINS ')):
+             op,pts,*rest=line.split()
+             NET.setdefault(int(pts),{})[op]=list(map(int,rest))
+         elif line.startswith(b'INPUT '):
+@@ -180,7 +185,7 @@
+                 gop+=1
+                 last_key=index
+             # Sample IDR / P1 / P2 in rotation, plus ordinary P frames.
+-            scheduled = 720 <= last_key <= 3600 and last_key % 90 == 0
++            scheduled = 720 <= last_key <= 2070 and last_key % 90 == 0
+             if scheduled and index-last_key in (((last_key-720)//90)%3,30):
+                 with state["wake"]:
+                     state["target_ns"]=ns
+@@ -236,7 +241,7 @@
+             fd=os.open(name,flags if name==broker.H else flags|os.O_NONBLOCK)
+             stack.callback(os.close,fd)
+             return fd
+-        uvc,dec,enc,heap=map(device,(CAMERA,broker.D,broker.E,broker.H))
++        dec,enc,heap=map(device,(broker.D,broker.E,broker.H))
+         args=[str(BASE/'n1-codec-engine-arm64'),f'fd:{dec}',f'fd:{enc}','1920','1080','60','3000',
+               '--mode=hybrid','--cpu-workers=2','--jpeg-bt601-full-range','--reuse-dma-imports',
+               f'--dma-heap=fd:{heap}',f'--webrtc-socket={folder}/rtc']
+@@ -252,11 +257,11 @@
+         stack.callback(end)
+         initial=cma()
+         start=time.monotonic()
+-        cam=subprocess.Popen([str(BASE/'uvc-pipe'),str(uvc),'--soak'],stdin=subprocess.DEVNULL,
+-            stdout=subprocess.PIPE,pass_fds=(uvc,),**options)
++        cam=subprocess.Popen(['/usr/bin/python3','-IB',str(BASE/'replay.py')],stdin=subprocess.DEVNULL,
++            stdout=subprocess.PIPE,**options)
+         children.append(cam)
+         engine=subprocess.Popen(args,stdin=cam.stdout,stdout=subprocess.DEVNULL,pass_fds=(dec,enc,heap),
+-            env={'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
++            env={'N1_TAIL_POLL':str(MODE&1),'N1_TAIL_LAN':str((MODE>>2)&1),'N1_LAB_DEPTH':str(DEPTH),'N1_LAB_PAUSE':str(PAUSE),'N1_LAB_ADAPTIVE':str(ADAPTIVE),'N1_BENCH_RESERVE':'0','N1_TEST_PROBE':str(folder/'probe'),'N1_MATCH_VDEC_Y':level, 'N1_TEST_GOP_SECONDS':str(INTERVAL)},**options)
+         children.append(engine)
+         cam.stdout.close()
+         thread=threading.Thread(target=consume,args=(engine,state),daemon=True)
+--- a/test_trial.py
++++ b/test_trial.py
+@@ -6,7 +6,7 @@
+ class Recovery(unittest.TestCase):
+     def test_thresholds(self):
+         for threshold in range(601):
+-            if threshold in (160,192,224,256,320):
++            if threshold in (320,):
+                 self.assertEqual(trial.settings(400+threshold),threshold)
+                 self.assertEqual(trial.flags(threshold),["p1_me=0","p1_mb=0","p1_skip=0",
+                     f"p1_step2_sad={threshold}","p1_step1_16=0","mb_profile=0"])
+@@ -73,7 +73,7 @@
+                     pc=patch.object(trial,"CAP")
+                     cap=pc.start()
+                     cap.read_text.return_value="34"
+-                    cap.with_name.return_value.read_text.side_effect=["Y","Y","N","40","Y","Y","Y","N","40","Y"]
++                    cap.with_name.return_value.read_text.side_effect=["N","Y","Y","N","40","Y","Y","Y","Y","N","40","Y"]
+                     self.addCleanup(pc.stop)
+                     sm=patch.object(trial,"FORCED")
+                     sm.start().read_text.side_effect=list(map(str,trial.CAPS))
+@@ -85,11 +85,11 @@
+                     param.exists.return_value=False
+                     if fail:
+                         with self.assertRaisesRegex(RuntimeError,"shutdown"):
+-                            trial.run(b,["A","B"],600601)
+-                    else:trial.run(b,["A","B"],600601)
++                            trial.run(b,["A","B"],700702)
++                    else:trial.run(b,["A","B"],700702)
+                     caps=[a[-12:-2] for a in calls if a[0]=="insmod" and a[1]==trial.ENCODER]
+-                    self.assertEqual(caps,[("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(160))]+([] if fail=="A" else [("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(192))]))
++                    self.assertEqual(caps,[("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]+([] if fail=="A" else [("forced_idr_cap=32","forced_idr_floor=40","retry_stalled_idr=1","adaptive_forced_p1=0",*trial.flags(320))]))
+                     self.assertEqual(rate,30)
+                     self.assertEqual(b.preflight.call_count,2)
+-                    self.assertEqual(calls[-5:-2],[("unload","amvenc_avc"),("unload","meson_vdec"),("insmod","original")])
++                    self.assertEqual(calls[-4:-1],[("unload","amvenc_avc"),("unload","meson_vdec"),("insmod","original")])
+ if __name__=="__main__":unittest.main()
+--- a/hc_trace.py
++++ b/hc_trace.py
+@@ -18,6 +18,9 @@
+ ]
+ PROBES.append(("p","edge","amvenc_avc:gxl_return_point",
+                "".join(f" r{j}=$arg{j}:u64" for j in range(1,7))))
++PROBES.append(("p","tail","amvenc_avc:gxl_tail_point",
++               "".join(f" r{j}=$arg{j}:u64" for j in range(1,7))))
++TARGET=None
+ EVENT = re.compile(r"-(\d+)\s+\[\d+\].*?\s(\d+\.\d+):\s+(?:hcsrc_[0-9a-f]+:)?(\w+):")
+ RING = re.compile(r"entries-in-buffer/entries-written:\s*(\d+)/(\d+)")
+ 
+@@ -43,7 +46,7 @@
+         state = instance / "tracing_on"
+         state.write_text("0\n", encoding="ascii")
+         (instance / "trace_clock").write_text("mono\n", encoding="ascii")
+-        (instance / "buffer_size_kb").write_text("4096\n", encoding="ascii")
++        (instance / "buffer_size_kb").write_text("6144\n", encoding="ascii")
+         for kind, label, function, arg in PROBES:
+             name = f"{group}/{label}"
+             append(definitions, f"{kind}:{name} {function}{arg}")
+@@ -83,15 +86,18 @@
+         tid, ts, label = match.groups()
+         ns = int(Decimal(ts) * 1_000_000_000)
+         if label in ("sched_wakeup","sched_switch"):
++            if label=="sched_switch" and re.search(r"prev_pid="+str(TARGET)+r"\b",line):
++                stamps["out"].append(ns)
++                continue
+             stamps[label].append(ns)
+             if label=="sched_switch":
+                 cpu=int(re.search(r"\[(\d+)\]",line)[1])
+                 stamps["cpu"].append(cpu)
+             continue
+-        if label == "edge":
++        if label in ("edge","tail"):
+             data=[int(v,0) for v in re.findall(r"r[1-6]=(0x[0-9a-f]+|[0-9]+)",line)]
+             if len(data)!=6:raise ValueError("invalid return marker")
+-            stamps["edge"].append(data)
++            stamps[label].append(data)
+             continue
+         if label == "mb":
+             point=[int(v,0) for v in re.findall(r"r[1-8]=(0x[0-9a-f]+|[0-9]+)",line)]

@@ -1,5 +1,7 @@
 # N1 · Higher ME step-2 thresholds and encoder scheduling
 
+[ME 320 under load](HCODEC-TAIL320.md) · Dequeue, worker and RTP timing with separate P1 and ordinary P results.
+
 [中文](HCODEC-ME-SCHED.zh-CN.md) · [Previous copy and queue study](HCODEC-EGRESS.md) · [Patches and verification](hcodec-me-sched/README.md) · [Summary](hcodec-me-sched/summary.json)
 
 **Both 256 at default scheduling and 320 with CPU 1 and nice −5 met the deadline on 33/33 P1 calls in their respective arms.** Peaks were 16.54 and 16.37 ms. These short runs cannot establish a sustained hard deadline. We would keep 320 at default scheduling as the next baseline. Across three runs it hit 98/99 with a mean of 14.83 ms, P95 of 16.09 ms and peak of 16.94 ms. Patches remain on the experimental branch.
