@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[P1 protection, adaptive deferral and OUTPUT dequeue timing](docs/n1-codec/HCODEC-PHASE.md)
+
 [Software decode scheduling, task contention and encoder latency](docs/n1-codec/HCODEC-YIELD.md)
 
 [CPU contention, IRQ time and adaptive refresh under pressure](docs/n1-codec/HCODEC-PRESSURE.md)

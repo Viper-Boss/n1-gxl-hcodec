@@ -1,5 +1,7 @@
 # N1 GXL · 软解让行、后台任务与 HCODEC 尾部延迟
 
+[P1 保护、自适应让行与 OUTPUT 出队实测](HCODEC-PHASE.zh-CN.md)
+
 [English](HCODEC-YIELD.md) · [内核计时](hcodec-yield/kernel.patch) · [软解候选](hcodec-yield/engine.patch) · [实验补丁](hcodec-yield/lab.patch) · [复核方法](hcodec-yield/README.md) · [统计](hcodec-yield/summary.json)
 
 **两次联测的总超时率都低于两次基线，但 P1 回退，最大延迟也更长。建议保留原 R 档，不默认开启让行。** 合并两次基线 71/7,416（0.957%），两次联测 54/7,562（0.714%），相对降低 25.4%。普通 P 超时从 70/7,336 降到 48/7,482，P1 却从 1/80 增到 6/80。两次联测都发生启动 P1 超时。去掉启动后仍是 1/78 对 4/78。单开 S 或 N 均未优于首轮基线。短测只反映这个场景，不能把帧当成相互独立的重复实验。

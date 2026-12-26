@@ -1,0 +1,146 @@
+--- a/engine/src/parallel.rs
++++ b/engine/src/parallel.rs
+@@ -187,7 +187,7 @@
+ }
+ 
+ // Single-encoder replay harness only. Never delay while holding a surface.
+-static LAB_CALL_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
++static LAB_PHASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+ 
+ fn near_return(start: u64, now: u64) -> bool {
+     start != 0 && (12_500_000..16_670_000).contains(&now.saturating_sub(start))
+@@ -201,6 +201,38 @@
+     assert!(near_return(100, 12_500_100));
+     assert!(near_return(100, 16_670_099));
+     assert!(!near_return(100, 16_670_100));
++}
++
++// One atomic snapshot: monotonic start (us), protected bit, P EWMA (us).
++// Keep the decision before any software surface is acquired.
++fn snapshot(ns: u64, guard: bool, estimate: u64) -> u64 {
++    ((ns / 1000) << 16) | (u64::from(guard) << 15) | estimate.clamp(12_500, 16_670)
++}
++
++fn pause_us(mask: u8, protected: bool, estimate: u64, age: u64) -> u64 {
++    if mask & 1 == 0 || (protected && mask & 4 != 0) { return 0; }
++    if mask & 8 == 0 { return 180; }
++    // Do not sleep on an overrun or far from the predicted return.
++    match estimate.saturating_sub(age) {
++        remaining @ 100..=650 => ((remaining - 60) / 2).min(120),
++        _ => 0,
++    }
++}
++
++#[test]
++fn phase_policy() {
++    let p = snapshot(123_456_000, true, 15500);
++    assert_eq!((p >> 16, p & 32767, p & 32768), (123456, 15500, 32768));
++    assert_eq!(pause_us(0, false, 15500, 15200), 0);
++    assert_eq!(pause_us(3, true, 15500, 15200), 180);
++    assert_eq!(pause_us(7, true, 15500, 15200), 0);
++    assert_eq!(pause_us(7, false, 15500, 15200), 180);
++    assert_eq!(pause_us(11, true, 15500, 15300), 70);
++    assert_eq!(pause_us(15, false, 15500, 14900), 120);
++    assert_eq!(pause_us(15, false, 15500, 15401), 0);
++    assert_eq!(pause_us(15, false, 15500, 16000), 0);
++    assert_eq!(pause_us(15, false, 15500, 14000), 0);
++    for age in 12500..16670 { assert_eq!(pause_us(15, true, 15500, age), 0); }
+ }
+ 
+ impl Worker {
+@@ -230,10 +262,11 @@
+                 let lab = !hardware && std::env::var("N1_SYNTHETIC_TAP").as_deref() == Ok("42e49239");
+                 let flags = if lab {
+                     std::env::var("N1_CPU_TRIAL").ok().and_then(|v| v.parse::<u8>().ok())
+-                        .filter(|v| *v < 4).unwrap_or(0)
++                        .filter(|v| matches!(*v, 0 | 3 | 7 | 11 | 15)).unwrap_or(0)
+                 } else { 0 };
+                 let mut jobs_seen = 0u64;
+                 let mut hits = 0u64;
++                let (mut protected_hits, mut protected_pauses, mut pauses, mut request) = (0u64,0u64,0u64,0u64);
+                 let mut slept = 0u64;
+                 let mut max_pause = 0u64;
+                 if lab {
+@@ -254,14 +287,21 @@
+                     let cpu = if hardware { 0 } else { thread_cpu_us() };
+                     if lab {
+                         jobs_seen += 1;
+-                        let start = LAB_CALL_NS.load(Ordering::Acquire);
++                        let snapshot = LAB_PHASE.load(Ordering::Acquire);
++                        let start = (snapshot >> 16) * 1000;
++                        let protected = snapshot & 32768 != 0;
+                         let now = crate::vdec_segments::monotonic_ns().unwrap_or_default();
+                         if near_return(start, now) {
+                             hits += 1;
+-                            if flags & 1 != 0 {
++                            protected_hits += u64::from(protected);
++                            let us = pause_us(flags, protected, snapshot & 32767, (now-start)/1000);
++                            if us != 0 && snapshot == LAB_PHASE.load(Ordering::Acquire) {
++                                protected_pauses += u64::from(protected);
++                                pauses += 1;
++                                request += us;
+                                 // A single bounded request. The scheduler can resume us later.
+                                 let before = Instant::now();
+-                                std::thread::sleep(std::time::Duration::from_micros(180));
++                                std::thread::sleep(std::time::Duration::from_micros(us));
+                                 let elapsed = before.elapsed().as_nanos() as u64;
+                                 slept += elapsed;
+                                 max_pause = max_pause.max(elapsed);
+@@ -312,7 +352,7 @@
+                     }
+                 }
+                 if lab {
+-                    eprintln!("CPU_STATS {id} {jobs_seen} {hits} {slept} {max_pause}");
++                    eprintln!("CPU_STATS {id} {jobs_seen} {hits} {slept} {max_pause} {protected_hits} {protected_pauses} {pauses} {request}");
+                 }
+             })
+             .map_err(|cause| error(cause.to_string()))?;
+@@ -360,6 +400,9 @@
+                 let mut risk = Default::default();
+                 let adaptive = std::env::var("N1_LAB_ADAPTIVE").ok().map(|v| v == "1");
+                 let mut want_key = true;
++                let mut last_key: Option<u64> = None;
++                let mut estimate = 15_500u64;
++                let period = metrics.refresh.as_ref().map_or(240, |g| u64::from(g.seconds) * 60);
+                 let mut gate = crate::refresh::Gate::default();
+                 let synthetic = std::env::var("N1_SYNTHETIC_TAP").as_deref() == Ok("42e49239");
+                 let flood = synthetic && std::env::var("N1_REFRESH_BURST").as_deref() == Ok("1");
+@@ -385,7 +428,13 @@
+                     timing.marks[8] = begin_ns;
+                     let refresh = !want_key && metrics.refresh.as_ref()
+                         .is_some_and(|g| g.take(&mut gate, started));
+-                    if synthetic { LAB_CALL_NS.store(begin_ns, Ordering::Release); }
++                    if synthetic {
++                        let guard_window = want_key || refresh || last_key.is_some_and(|k| {
++                            let age = index.saturating_sub(k);
++                            age == 1 || age >= period
++                        });
++                        LAB_PHASE.store(snapshot(begin_ns, guard_window, estimate), Ordering::Release);
++                    }
+                     let mut result = encoder.refresh_planes(
+                         frame.planes(),
+                         frame.bytes,
+@@ -395,7 +444,7 @@
+                         &mut timing,
+                         &mut risk, adaptive.filter(|_| refresh).map(|on| (on, frame.jpeg_bytes)),
+                     );
+-                    if synthetic { LAB_CALL_NS.store(0, Ordering::Release); }
++                    if synthetic { LAB_PHASE.store(0, Ordering::Release); }
+                     if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
+                         result = Err(error("HCODEC ignored requested keyframe"));
+                     }
+@@ -405,6 +454,14 @@
+                             metrics.encode.record(elapsed);
+                             if pressure || refresh || scheduled {
+                                 eprintln!("GUARD {} {} {} {}", index, pressure as u8, guard as u8, gate.cooldown());
++                            }
++                            if synthetic {
++                                if packet.key != 0 {
++                                    last_key = Some(index);
++                                } else {
++                                    let us = (elapsed.as_micros() as u64).clamp(12_500, 16_670);
++                                    estimate = (7 * estimate + us + 4) / 8;
++                                }
+                             }
+                             gate.observe(packet.key != 0, packet.data.len());
+                             let origin = match &frame.storage {

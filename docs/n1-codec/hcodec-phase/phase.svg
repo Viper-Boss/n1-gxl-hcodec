@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 670" role="img">
+<title>N1 GXL | 1080p60 P1 guard and adaptive deferral</title>
+<rect width="1100" height="670" rx="24" fill="#0b1524"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#f3f9ff">
+<text x="36" y="45" font-size="16" fill="#62e4ba" font-weight="700">N1   /   GXL     •     1080p60     /     D + Q + R</text>
+<text x="35" y="91" font-size="33" fill="#f3f9ff" font-weight="700">P1 protection and adaptive deferral</text>
+<text x="36" y="125" font-size="18" fill="#adbfda" font-weight="400">Hybrid MJPEG  →  H.264      /      Same synthetic scene      /      Dual priority, 1 ms slice, no pin</text>
+<text x="36" y="179" font-size="17" fill="#adbfda" font-weight="700">Experiment</text>
+<text x="256" y="179" font-size="17" fill="#adbfda" font-weight="700">P1 peak · ms</text>
+<text x="475" y="179" font-size="17" fill="#adbfda" font-weight="700">OUTPUT · ms</text>
+<text x="690" y="179" font-size="17" fill="#adbfda" font-weight="700">Late P / total</text>
+<text x="896" y="179" font-size="17" fill="#adbfda" font-weight="700">Chrome · fps</text>
+<text x="36" y="227" font-size="19" fill="#f3f9ff" font-weight="700">R      Base</text>
+<text x="256" y="227" font-size="19" fill="#f3f9ff" font-weight="400">17.29</text>
+<rect x="256" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="237" width="149.1" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="227" font-size="19" fill="#f3f9ff" font-weight="400">0.56</text>
+<rect x="475" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="237" width="48.5" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="227" font-size="19" fill="#ffd387" font-weight="400">35 / 3781</text>
+<text x="896" y="227" font-size="19" fill="#f3f9ff" font-weight="400">59.56</text>
+<rect x="20" y="260" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="290" font-size="19" fill="#f3f9ff" font-weight="700">SN    Fixed</text>
+<text x="256" y="290" font-size="19" fill="#f3f9ff" font-weight="400">16.60</text>
+<rect x="256" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="300" width="143.2" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="290" font-size="19" fill="#f3f9ff" font-weight="400">0.53</text>
+<rect x="475" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="300" width="45.2" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="290" font-size="19" fill="#ffd387" font-weight="400">34 / 3783</text>
+<text x="896" y="290" font-size="19" fill="#f3f9ff" font-weight="400">59.58</text>
+<text x="36" y="353" font-size="19" fill="#f3f9ff" font-weight="700">P      P1 guard</text>
+<text x="256" y="353" font-size="19" fill="#f3f9ff" font-weight="400">17.13</text>
+<rect x="256" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="363" width="147.7" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="353" font-size="19" fill="#f3f9ff" font-weight="400">1.73</text>
+<rect x="475" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="363" width="149.1" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="353" font-size="19" fill="#ffd387" font-weight="400">21 / 3783</text>
+<text x="896" y="353" font-size="19" fill="#f3f9ff" font-weight="400">59.80</text>
+<rect x="20" y="386" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="416" font-size="19" fill="#f3f9ff" font-weight="700">A      Adaptive</text>
+<text x="256" y="416" font-size="19" fill="#f3f9ff" font-weight="400">16.73</text>
+<rect x="256" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="426" width="144.2" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="416" font-size="19" fill="#f3f9ff" font-weight="400">0.23</text>
+<rect x="475" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="426" width="20.0" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="416" font-size="19" fill="#ffd387" font-weight="400">35 / 3586</text>
+<text x="896" y="416" font-size="19" fill="#f3f9ff" font-weight="400">59.63</text>
+<text x="36" y="479" font-size="19" fill="#f3f9ff" font-weight="700">PA    Both</text>
+<text x="256" y="479" font-size="19" fill="#f3f9ff" font-weight="400">16.77</text>
+<rect x="256" y="489" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="489" width="144.6" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="479" font-size="19" fill="#f3f9ff" font-weight="400">0.49</text>
+<rect x="475" y="489" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="489" width="41.8" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="479" font-size="19" fill="#ffd387" font-weight="400">41 / 3781</text>
+<text x="896" y="479" font-size="19" fill="#f3f9ff" font-weight="400">59.64</text>
+<rect x="20" y="512" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="542" font-size="19" fill="#f3f9ff" font-weight="700">SN2  Fixed</text>
+<text x="256" y="542" font-size="19" fill="#f3f9ff" font-weight="400">16.85</text>
+<rect x="256" y="552" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="552" width="145.3" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="542" font-size="19" fill="#f3f9ff" font-weight="400">0.73</text>
+<rect x="475" y="552" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="552" width="62.5" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="542" font-size="19" fill="#ffd387" font-weight="400">27 / 3786</text>
+<text x="896" y="542" font-size="19" fill="#f3f9ff" font-weight="400">59.86</text>
+<text x="36" y="610" font-size="16" fill="#adbfda" font-weight="400">P1 follows any IDR. OUTPUT: peak input buffer dequeue. Late: full call over 16.67 ms.</text>
+<text x="36" y="639" font-size="16" fill="#adbfda" font-weight="400">Fixed dual priority and compact CMA. Chrome counts presented frames. Each bar column uses its own scale.</text>
+</g></svg>

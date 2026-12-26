@@ -1,5 +1,7 @@
 # N1 GXL · software scheduling, competing tasks and encoder latency
 
+[P1 protection, adaptive deferral and OUTPUT dequeue timing](HCODEC-PHASE.md)
+
 [中文](HCODEC-YIELD.zh-CN.md) · [Kernel timing](hcodec-yield/kernel.patch) · [Software candidates](hcodec-yield/engine.patch) · [Harness](hcodec-yield/lab.patch) · [Verification](hcodec-yield/README.md) · [Summary](hcodec-yield/summary.json)
 
 **Both combinations missed fewer deadlines than both controls, but P1 regressed and the worst call got slower. Retain R by default.** The two controls missed 71/7,416 (0.957%) versus 54/7,562 (0.714%) combined, a 25.4% relative reduction. Ordinary misses fell from 70/7,336 to 48/7,482. P1 misses increased from 1/80 to 6/80. Both combinations missed the startup P1. Excluding startup still gives 1/78 versus 4/78. Neither S nor N alone beat the initial control. These short runs describe one scene. Successive pictures are not independent trials.

@@ -1,0 +1,88 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -459,6 +459,7 @@
+ MODULE_PARM_DESC(measure_all_p, "Extend measure_return to every planar P frame");
+ 
+ static bool measure_return;
++static bool pressure_trace;
+ module_param(measure_return, bool, 0444);
+ MODULE_PARM_DESC(measure_return, "Mark completed planar P1 buffer return times");
+ 
+@@ -496,14 +497,15 @@
+ 	u64 start, delay, switches;
+ 	int ret;
+ 
+-	if (!measure_return || V4L2_TYPE_IS_OUTPUT(buf->type))
++	if (!measure_return || (!pressure_trace && V4L2_TYPE_IS_OUTPUT(buf->type)))
+ 		return v4l2_m2m_ioctl_dqbuf(file, priv, buf);
+ 	start = ktime_get_ns();
+ 	delay = tail_delay();
+ 	switches = current->nvcsw + current->nivcsw;
+ 	ret = v4l2_m2m_ioctl_dqbuf(file, priv, buf);
+ 	if (!ret && READ_ONCE(ctx->tail_seq) == buf->sequence + 1)
+-		gxl_tail_point(buf->sequence, 1, start, ktime_get_ns(),
++		gxl_tail_point(buf->sequence, V4L2_TYPE_IS_OUTPUT(buf->type) ? 2 : 1,
++			       start, ktime_get_ns(),
+ 			       tail_delay() - delay,
+ 			       current->nvcsw + current->nivcsw - switches);
+ 	return ret;
+@@ -1296,7 +1298,6 @@
+ #include <trace/events/irq.h>
+ #include <trace/events/sched.h>
+ 
+-static bool pressure_trace;
+ module_param(pressure_trace, bool, 0444);
+ MODULE_PARM_DESC(pressure_trace, "Measure encoder runnable intervals in an isolated session");
+ 
+@@ -1304,7 +1305,7 @@
+ module_param(bench_tgid, int, 0400);
+ MODULE_PARM_DESC(bench_tgid, "Test controller group for aggregate wait attribution");
+ enum busy_class { HARD, NET, SOFT, WORK, KTHREAD, OWN, USER_TASK, IDLE_TASK,
+-                  JPEG_CPU, VDEC_TASK, CONTROLLER, PYTHON_TASK, SSH_TASK, NCLASS };
++                  JPEG_CPU, VDEC_TASK, CONTROLLER, PYTHON_TASK, SSH_TASK, RUNTIME, SERVICES, HEALTH, NETWORK, STORAGE, NCLASS };
+ 
+ /* Best effort on a concurrent rename. Never retain a command or a task ID
+  * in the per-CPU ring, and never acquire task_lock from a scheduling hook.
+@@ -1359,6 +1360,23 @@
+ 		return PYTHON_TASK;
+ 	if (busy_prefix(t, "sshd"))
+ 		return SSH_TASK;
++	if (busy_prefix(t, "containerd") || busy_prefix(t, "dockerd") ||
++	    busy_prefix(t, "docker-proxy") || busy_prefix(t, "runc"))
++		return RUNTIME;
++	if (busy_prefix(t, "systemd") || busy_prefix(t, "rsyslog") ||
++	    busy_prefix(t, "dbus-") || busy_prefix(t, "cron"))
++		return SERVICES;
++	if (busy_prefix(t, "top") || busy_prefix(t, "htop") ||
++	    busy_prefix(t, "node_exporter") || busy_prefix(t, "netdata") ||
++	    busy_prefix(t, "telegraf") || busy_prefix(t, "collectd"))
++		return HEALTH;
++	if (busy_prefix(t, "NetworkManager") || busy_prefix(t, "tailscale") ||
++	    busy_prefix(t, "dnsmasq") || busy_prefix(t, "wpa_supplicant") ||
++	    busy_prefix(t, "dhclient"))
++		return NETWORK;
++	if (busy_prefix(t, "smbd") || busy_prefix(t, "smartd") ||
++	    busy_prefix(t, "udisks") || busy_prefix(t, "rsync"))
++		return STORAGE;
+ 	return USER_TASK;
+ }
+ 
+@@ -1530,6 +1548,7 @@
+ BUSY_MARKER(gxl_busy_point)
+ BUSY_MARKER(gxl_load_point)
+ BUSY_MARKER(gxl_roles_point)
++BUSY_MARKER(gxl_groups_point)
+ #undef BUSY_MARKER
+ #undef BUSY_ARGS
+ 
+@@ -1549,8 +1568,10 @@
+ 	WRITE_ONCE(busy_pid, 0);
+ 	gxl_busy_point(seq, busy_result.state, busy_result.elapsed, s[HARD], s[NET], s[SOFT]);
+ 	gxl_load_point(seq, s[WORK], s[KTHREAD], s[OWN] + s[JPEG_CPU] + s[VDEC_TASK],
++		       s[RUNTIME] + s[SERVICES] + s[HEALTH] + s[NETWORK] + s[STORAGE] +
+ 		       s[USER_TASK] + s[CONTROLLER] + s[PYTHON_TASK] + s[SSH_TASK], s[IDLE_TASK]);
+ 	gxl_roles_point(seq, s[JPEG_CPU], s[VDEC_TASK], s[CONTROLLER], s[PYTHON_TASK], s[SSH_TASK]);
++	gxl_groups_point(seq, s[RUNTIME], s[SERVICES], s[HEALTH], s[NETWORK], s[STORAGE]);
+ }
+ 
+ void gxl_poll_point(u32 seq, u64 ready);
