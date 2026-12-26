@@ -8,7 +8,9 @@
 
 Stock OneKVM 0.2.9 supplies MJPEG to the independent service. GXL VDEC decodes the JPEGs and passes I420 buffers through DMA-BUF to HCODEC. The service sends H.264 over WebRTC.
 
-**[Direct camera switch and UI preview](docs/n1-codec/UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The console candidate passed local checks and awaits N1 deployment.
+**[Direct camera switch and UI preview](docs/n1-codec/UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The `ea3fae1` bundle passed idle checks on one N1. Live streaming on that build remains unverified.
+
+[Hybrid sharpness experiment and encoder wait analysis](docs/n1-codec/VDEC-PSCALE-SHARP.md) · PSCALE override off by default, offline checks only.
 
 [Direct capture bundle, HCODEC import reuse and test results](docs/n1-codec/UVC-IMPORTS.md)
 

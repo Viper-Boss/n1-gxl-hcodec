@@ -1,0 +1,4 @@
+vdec-pscale-sharp-luma.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
+vdec-pscale-tests/*.py text eol=lf
+vdec-pscale-tests/*.sh text eol=lf
+vdec-pscale-tests/*.json text eol=lf

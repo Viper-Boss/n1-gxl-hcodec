@@ -11,7 +11,7 @@ with -Wall -Wextra -Werror against the extracted driver code.
 from __future__ import annotations
 
 import json
-import os
+import argparse
 import re
 import shutil
 import subprocess
@@ -110,7 +110,7 @@ def run_cmd(args: list[str], cwd: Path | None = None) -> subprocess.CompletedPro
     return proc
 
 
-def build_harness_source(patched_src: str) -> str:
+def build_harness_source(patched_src: str, base_codec: str) -> str:
     param_block = extract_slice(
         patched_src,
         "#define MJPEG_PSCALE_FILTER_STOCK",
@@ -128,6 +128,11 @@ def build_harness_source(patched_src: str) -> str:
         include_end=False,
     )
 
+    reference = extract_slice(
+        base_codec, "/* Four-point triangle filter used by the MJPEG firmware. */",
+        "static int codec_mjpeg_stop(", include_end=False,
+    ).replace("filt_coef", "stock_coef").replace("codec_mjpeg_", "stock_")
+
     return f"""
 #include <assert.h>
 #include <errno.h>
@@ -142,7 +147,26 @@ typedef uint32_t u32;
 
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
 #define BIT(n) (1U << (n))
-#define module_param_named(name, value, type, perm)
+#include <stdlib.h>
+struct kernel_param {{ void *arg; }};
+struct kernel_param_ops {{
+    int (*set)(const char *, const struct kernel_param *);
+    int (*get)(char *, const struct kernel_param *);
+}};
+#define param_get_uint NULL
+#define module_param_cb(name, ops, value, perm) \\
+    static const struct kernel_param kp = {{ .arg = value }}
+/* Stub the numeric conversion only. The range check is the actual driver. */
+static int kstrtouint(const char *val, unsigned int base, unsigned int *result)
+{{
+    char *end;
+    errno = 0;
+    unsigned long n = strtoul(val, &end, base);
+    if (val[0] == '-' || end == val || *end) return -EINVAL;
+    if (errno || n > UINT_MAX) return -ERANGE;
+    *result = (unsigned int)n;
+    return 0;
+}}
 
 #define PSCALE_CTRL         0x3f00U
 #define PSCALE_BMEM_ADDR    0x3f04U
@@ -186,10 +210,11 @@ static void amvdec_write_dos(struct amvdec_core *core, u32 reg, u32 val)
     g_write_count++;
 }}
 
+static unsigned ready = 4;
 static int v4l2_m2m_num_dst_bufs_ready(void *ctx)
 {{
     (void)ctx;
-    return 4;
+    return ready;
 }}
 
 static int amvdec_set_canvases(struct amvdec_session *sess, u32 *regs, u32 *num)
@@ -201,6 +226,7 @@ static int amvdec_set_canvases(struct amvdec_session *sess, u32 *regs, u32 *num)
 }}
 
 /* --- Extracted from patched codec_mjpeg.c --- */
+{reference}
 {param_block}
 {logic_block}
 /* --- End extracted code --- */
@@ -237,7 +263,15 @@ static void verify_scaler_writes(unsigned int mode, size_t *out_coef_count)
     size_t pscale_ctrl_idx = SIZE_MAX;
 
     reset_log();
-    amvdec_mjpeg_pscale_filter = mode;
+    assert(stock_start(&sess) == 0);
+    size_t stock_count = g_write_count;
+    struct reg_write stock[ARRAY_SIZE(g_writes)];
+    memcpy(stock, g_writes, sizeof(stock));
+    reset_log();
+    sess.keyframe_found = false;
+    char arg[] = {{ (char)('0' + mode), 0 }};
+    assert(mjpeg_pscale_ops.set(arg, &kp) == 0);
+    assert(amvdec_mjpeg_pscale_filter == mode);
     assert(codec_mjpeg_start(&sess) == 0);
     assert(sess.keyframe_found == true);
 
@@ -261,6 +295,17 @@ static void verify_scaler_writes(unsigned int mode, size_t *out_coef_count)
         pos += 2;
     }}
     assert(n_coef == 33);
+    assert(g_write_count == stock_count);
+    size_t changed = 0;
+    for (i = 0; i < stock_count; ++i) {{
+        assert(g_writes[i].reg == stock[i].reg);
+        if (g_writes[i].val == stock[i].val) continue;
+        size_t first = pscale_ctrl_idx + 3;
+        assert(i >= first && i < pos && (i - first) % 2 == 0);
+        assert(mode == 2 || i == first || i == first + 2);
+        changed++;
+    }}
+    assert(changed == (mode == 0 ? 0 : mode == 2 ? 33 : 2));
 
     /* Verify init_addresses {{74, 82, 78, 86}} */
     static const u8 init_addrs[4] = {{ 74, 82, 78, 86 }};
@@ -335,6 +380,19 @@ int main(void)
         verify_scaler_writes(mode, &counts[mode]);
     }}
 
+    const char *bad[] = {{ "4", "5", "4294967295", "0x4", "-1", "4294967296", "", "3x" }};
+    reset_log();
+    for (i = 0; i < ARRAY_SIZE(bad); ++i) {{
+        assert(mjpeg_pscale_ops.set(bad[i], &kp) < 0);
+        assert(amvdec_mjpeg_pscale_filter == 3U);
+    }}
+    assert(mjpeg_pscale_ops.set("0", &kp) == 0);
+    for (ready = 0; ready <= 5; ++ready) {{
+        if (ready == 4) continue;
+        assert(codec_mjpeg_start(&sess) == -EINVAL);
+        assert(g_write_count == 0 && !sess.keyframe_found);
+    }}
+    ready = 4;
     for (i = 0; i < ARRAY_SIZE(invalid_modes); i++) {{
         reset_log();
         amvdec_mjpeg_pscale_filter = invalid_modes[i];
@@ -346,7 +404,7 @@ int main(void)
     printf("{{\\"default_mode\\": 0, \\"modes_verified\\": [0, 1, 2, 3], "
            "\\"coef_count\\": %zu, \\"invalid_modes_rejected\\": 3, "
            "\\"dc_sum_all_128\\": true, \\"mode3_signed8_safe\\": true, "
-           "\\"hw_untouched_on_invalid\\": true}}\\n",
+           "\\"start_writes_zero_on_invalid\\": true}}\\n",
            counts[0]);
     return 0;
 }}
@@ -354,6 +412,9 @@ int main(void)
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--arm64", action="store_true", help="Use aarch64-linux-gnu-gcc and QEMU")
+    args = parser.parse_args()
     docs_dir = find_docs_dir()
     base_patch = docs_dir / "n1-gxl-mjpeg-decoder-experimental.patch"
     cand_patch = docs_dir / "vdec-pscale-sharp-luma.patch"
@@ -368,7 +429,9 @@ def main() -> int:
 
     # 2. Extract baseline codec_mjpeg.c and apply candidate patch cleanly
     base_codec = extract_new_file_from_patch(base_patch, CODEC_REL)
-    cc = find_c_compiler()
+    cc = "aarch64-linux-gnu-gcc" if args.arm64 else find_c_compiler()
+    if cand_files != {CODEC_REL}:
+        raise AssertionError("Unexpected candidate paths")
 
     with tempfile.TemporaryDirectory(prefix="vdec-pscale-verify-") as tmp:
         tmp_path = Path(tmp)
@@ -377,6 +440,10 @@ def main() -> int:
         with codec_path.open("w", encoding="utf-8", newline="\n") as fh:
             fh.write(base_codec)
 
+        # Read as text to normalize Windows checkouts for Linux git apply.
+        normalized = tmp_path / "candidate.patch"
+        normalized.write_bytes(cand_patch.read_text(encoding="utf-8").encode("utf-8"))
+        cand_patch = normalized
         run_cmd(["git", "init", "-q"], cwd=tmp_path)
         run_cmd(
             ["git", "apply", "--check", "--whitespace=error-all", str(cand_patch)],
@@ -392,24 +459,28 @@ def main() -> int:
 
         # Confirm module_param default is 0 and perm is 0400
         if not re.search(
-            r"module_param_named\(\s*mjpeg_pscale_filter\s*,\s*amvdec_mjpeg_pscale_filter\s*,\s*uint\s*,\s*0400\s*\)\s*;",
+            r"module_param_cb\(\s*mjpeg_pscale_filter\s*,\s*&mjpeg_pscale_ops\s*,\s*&amvdec_mjpeg_pscale_filter\s*,\s*0400\s*\)\s*;",
             patched_src,
         ):
-            raise AssertionError("Expected read-only 0400 uint module_param_named(mjpeg_pscale_filter, ...)")
+            raise AssertionError("Expected read-only 0400 module_param_cb(mjpeg_pscale_filter, ...)")
 
         # 3. Compile and execute C11 harness against extracted driver logic
         harness_c = tmp_path / "harness.c"
         harness_bin = tmp_path / "harness"
         with harness_c.open("w", encoding="utf-8", newline="\n") as fh:
-            fh.write(build_harness_source(patched_src))
+            fh.write(build_harness_source(patched_src, base_codec))
 
         run_cmd(
-            [cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", str(harness_c), "-o", str(harness_bin)],
+            [cc, *(["-static"] if args.arm64 else []), "-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", str(harness_c), "-o", str(harness_bin)],
             cwd=tmp_path,
         )
-        result = run_cmd([str(harness_bin)], cwd=tmp_path)
+        result = run_cmd([*(["qemu-aarch64"] if args.arm64 else []), str(harness_bin)], cwd=tmp_path)
         summary = json.loads(result.stdout.strip())
-        summary["compiler"] = cc
+        run_cmd(["git", "apply", "-R", str(cand_patch)], cwd=tmp_path)
+        if codec_path.read_bytes() != base_codec.encode("utf-8"):
+            raise AssertionError("Reverse patch did not restore original source")
+        summary.update(compiler=cc, bad_arguments=8, invalid_canvas_counts=5,
+                       trace_differences=[0, 2, 33, 2], scope="mocked DOS writes")
         summary["candidate_files"] = sorted(cand_files)
         summary["recycle_wake_overlap"] = sorted(overlap)
         summary["apply_and_reverse_ok"] = True

@@ -2,7 +2,9 @@
 
 [English](ARCHITECTURE.md) · [独立服务源码包](n1-codec-source.tar.gz)
 
-**[3390 采集卡直连开关与界面预览](UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。控制台候选已通过本地测试，尚未部署到 N1。
+**[3390 采集卡直连开关与界面预览](UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。合并版 `ea3fae1` 已在一台 N1 上通过空闲检查，实机取流仍待验证。
+
+[混合解码锐度实验与编码等待分析](VDEC-PSCALE-SHARP.zh-CN.md) · PSCALE 默认关闭，仅离线验证。
 
 [HCODEC 紧凑工作区候选与离线测试（20 → 17 MiB，默认关闭）](HCODEC-WORKSPACE.zh-CN.md)
 

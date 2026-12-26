@@ -1,0 +1,60 @@
+{
+  "scope": "historical only, no PSCALE override",
+  "sha256": {
+    "hcodec-luma.jsonl.gz": "39cf25ffd55e3a9779ca8778c8bea5ba3ca113cb4090cf203fff570a51b67cde",
+    "hcodec-adaptive-30min.jsonl.gz": "1232e6c7ebe6b573a69e9680c765ddb7dbbfd4ee96ea3c2bba1e6cda7a973c2f"
+  },
+  "q55": {
+    "points": 135324,
+    "identity": {
+      "rmse": 14.41187,
+      "offset_to_add": 0.47532,
+      "rmse_after_offset": 14.40403
+    },
+    "horizontal": {
+      "rmse": 0.65229,
+      "offset_to_add": 0.44508,
+      "rmse_after_offset": 0.47686
+    },
+    "vertical": {
+      "rmse": 13.41174,
+      "offset_to_add": 0.80123,
+      "rmse_after_offset": 13.38779
+    }
+  },
+  "edge4": {
+    "below45": {
+      "windows": 46,
+      "seconds": 230.096,
+      "fps": 40.661,
+      "jpeg_bytes": 285820,
+      "h264_bytes": 15310,
+      "ready_drops": 4404,
+      "total_ms": 24.43553,
+      "submit_ms": 0.21275,
+      "wait_ms": 24.02871
+    },
+    "45to55": {
+      "windows": 3,
+      "seconds": 15.07,
+      "fps": 51.228,
+      "jpeg_bytes": 237519,
+      "h264_bytes": 8878,
+      "ready_drops": 133,
+      "total_ms": 18.80808,
+      "submit_ms": 0.18578,
+      "wait_ms": 18.49319
+    },
+    "atLeast55": {
+      "windows": 311,
+      "seconds": 1558.35,
+      "fps": 59.742,
+      "jpeg_bytes": 204933,
+      "h264_bytes": 7221,
+      "ready_drops": 364,
+      "total_ms": 13.02101,
+      "submit_ms": 0.1623,
+      "wait_ms": 12.74978
+    }
+  }
+}

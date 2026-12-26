@@ -1,8 +1,8 @@
 diff --git a/drivers/staging/media/meson/vdec/codec_mjpeg.c b/drivers/staging/media/meson/vdec/codec_mjpeg.c
-index 3f9cffd..f31ef59 100644
+index 3f9cffd..ebce614 100644
 --- a/drivers/staging/media/meson/vdec/codec_mjpeg.c
 +++ b/drivers/staging/media/meson/vdec/codec_mjpeg.c
-@@ -22,6 +22,27 @@ bool amvdec_mjpeg_test_422;
+@@ -22,6 +22,47 @@ bool amvdec_mjpeg_test_422;
  module_param_named(mjpeg_test_422, amvdec_mjpeg_test_422, bool, 0400);
  MODULE_PARM_DESC(mjpeg_test_422, "Enable experimental 4:2:2 JPEG input");
  
@@ -17,20 +17,40 @@ index 3f9cffd..f31ef59 100644
 +
 +/*
 + * Experimental PSCALE filter override (default 0 = stock 4-point triangle).
-+ * 0: stock filt_coef[] (phase 0 = 0x20402000 -> [0.25, 0.50, 0.25, 0.00])
-+ * 1: phase-0 pair [0..1] = 0x00800000 ([0, 128, 0, 0] / 128), rest stock
++ * 0: stock filt_coef[] (first word = 0x20402000 -> [0.25, 0.50, 0.25, 0.00])
++ * 1: first pair [0..1] = 0x00800000 ([0, 128, 0, 0] / 128), rest stock
 + * 2: all 33 entries = 0x00800000 (diagnostic if 1:1 indexes non-zero phase)
-+ * 3: phase-0 pair [0..1] = 0x017e0100 ([1, 126, 1, 0] / 128, signed-8-bit safe)
++ * 3: first pair [0..1] = 0x017e0100 ([1, 126, 1, 0] / 128, signed-8-bit safe)
 + */
 +static unsigned int amvdec_mjpeg_pscale_filter;
-+module_param_named(mjpeg_pscale_filter, amvdec_mjpeg_pscale_filter, uint, 0400);
++
++/* Reject bad arguments before module init, not after VDEC power-up. */
++static int mjpeg_pscale_set(const char *val, const struct kernel_param *kp)
++{
++	unsigned int mode;
++	int ret = kstrtouint(val, 0, &mode);
++
++	if (ret)
++		return ret;
++	if (mode > MJPEG_PSCALE_FILTER_MAX)
++		return -EINVAL;
++	*(unsigned int *)kp->arg = mode;
++	return 0;
++}
++
++static const struct kernel_param_ops mjpeg_pscale_ops = {
++	.set = mjpeg_pscale_set,
++	.get = param_get_uint,
++};
++module_param_cb(mjpeg_pscale_filter, &mjpeg_pscale_ops,
++		&amvdec_mjpeg_pscale_filter, 0400);
 +MODULE_PARM_DESC(mjpeg_pscale_filter,
-+		 "Experimental PSCALE filter mode (0=stock, 1=phase0-unity, 2=all-unity, 3=phase0-signed-safe)");
++		 "Experimental PSCALE filter mode (0=stock, 1=pair, 2=all, 3=pair-126)");
 +
  int codec_mjpeg_prepare(struct amvdec_session *sess, struct vb2_buffer *vb)
  {
  	const u8 *data = vb2_plane_vaddr(vb, 0);
-@@ -87,6 +108,21 @@ static const u32 filt_coef[] = {
+@@ -87,6 +128,21 @@ static const u32 filt_coef[] = {
  	0x10303010,
  };
  
@@ -52,7 +72,7 @@ index 3f9cffd..f31ef59 100644
  static void codec_mjpeg_init_scaler(struct amvdec_core *core)
  {
  	static const u8 init_addresses[] = { 74, 82, 78, 86 };
-@@ -97,7 +133,8 @@ static void codec_mjpeg_init_scaler(struct amvdec_core *core)
+@@ -97,7 +153,8 @@ static void codec_mjpeg_init_scaler(struct amvdec_core *core)
  	amvdec_write_dos(core, PSCALE_BMEM_ADDR, 0);
  	for (i = 0; i < ARRAY_SIZE(filt_coef); i++) {
  		amvdec_write_dos(core, PSCALE_BMEM_DAT, 0);
@@ -62,7 +82,7 @@ index 3f9cffd..f31ef59 100644
  	}
  	for (i = 0; i < ARRAY_SIZE(init_addresses); i++) {
  		amvdec_write_dos(core, PSCALE_BMEM_ADDR, init_addresses[i]);
-@@ -120,6 +157,9 @@ static int codec_mjpeg_start(struct amvdec_session *sess)
+@@ -120,6 +177,9 @@ static int codec_mjpeg_start(struct amvdec_session *sess)
  	struct amvdec_core *core = sess->core;
  	int ret;
  
