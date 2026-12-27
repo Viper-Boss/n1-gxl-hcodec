@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 670" role="img">
+<title>N1 GXL | Completion to poll return</title>
+<rect width="1100" height="670" rx="24" fill="#0b1524"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#f3f9ff">
+<text x="36" y="45" font-size="16" fill="#62e4ba" font-weight="700">N1   /   GXL     •     1080p60     /     D + Q + R</text>
+<text x="35" y="91" font-size="33" fill="#f3f9ff" font-weight="700">Buffer completion and encoder wake latency</text>
+<text x="36" y="125" font-size="18" fill="#adbfda" font-weight="400">Hybrid MJPEG  →  H.264      /      Same synthetic scene      /      Dual priority, 1 ms slice, no pin</text>
+<text x="36" y="179" font-size="17" fill="#adbfda" font-weight="700">Experiment</text>
+<text x="256" y="179" font-size="17" fill="#adbfda" font-weight="700">Poll peak · ms</text>
+<text x="475" y="179" font-size="17" fill="#adbfda" font-weight="700">Run wait peak (ms)</text>
+<text x="690" y="179" font-size="17" fill="#adbfda" font-weight="700">Late P / total</text>
+<text x="896" y="179" font-size="17" fill="#adbfda" font-weight="700">Chrome · fps</text>
+<text x="36" y="227" font-size="19" fill="#f3f9ff" font-weight="700">R      Base</text>
+<text x="256" y="227" font-size="19" fill="#f3f9ff" font-weight="400">3.25</text>
+<rect x="256" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="237" width="66.6" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="227" font-size="19" fill="#f3f9ff" font-weight="400">3.17</text>
+<rect x="475" y="237" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="237" width="65.6" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="227" font-size="19" fill="#ffd387" font-weight="400">56 / 3785</text>
+<text x="896" y="227" font-size="19" fill="#f3f9ff" font-weight="400">59.76</text>
+<rect x="20" y="260" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="290" font-size="19" fill="#f3f9ff" font-weight="700">N      Nice +3</text>
+<text x="256" y="290" font-size="19" fill="#f3f9ff" font-weight="400">1.65</text>
+<rect x="256" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="300" width="33.8" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="290" font-size="19" fill="#f3f9ff" font-weight="400">1.55</text>
+<rect x="475" y="300" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="300" width="32.2" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="290" font-size="19" fill="#ffd387" font-weight="400">33 / 3722</text>
+<text x="896" y="290" font-size="19" fill="#f3f9ff" font-weight="400">59.66</text>
+<text x="36" y="353" font-size="19" fill="#f3f9ff" font-weight="700">SN    Fixed +3</text>
+<text x="256" y="353" font-size="19" fill="#f3f9ff" font-weight="400">3.25</text>
+<rect x="256" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="363" width="66.5" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="353" font-size="19" fill="#f3f9ff" font-weight="400">3.16</text>
+<rect x="475" y="363" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="363" width="65.5" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="353" font-size="19" fill="#ffd387" font-weight="400">39 / 3785</text>
+<text x="896" y="353" font-size="19" fill="#f3f9ff" font-weight="400">59.75</text>
+<rect x="20" y="386" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="416" font-size="19" fill="#f3f9ff" font-weight="700">NE    Futex +3</text>
+<text x="256" y="416" font-size="19" fill="#f3f9ff" font-weight="400">4.12</text>
+<rect x="256" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="426" width="84.3" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="416" font-size="19" fill="#f3f9ff" font-weight="400">3.00</text>
+<rect x="475" y="426" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="426" width="62.1" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="416" font-size="19" fill="#ffd387" font-weight="400">55 / 3793</text>
+<text x="896" y="416" font-size="19" fill="#f3f9ff" font-weight="400">59.61</text>
+<text x="36" y="479" font-size="19" fill="#f3f9ff" font-weight="700">V      Capture</text>
+<text x="256" y="479" font-size="19" fill="#f3f9ff" font-weight="400">7.28</text>
+<rect x="256" y="489" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="489" width="149.1" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="479" font-size="19" fill="#f3f9ff" font-weight="400">7.20</text>
+<rect x="475" y="489" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="489" width="149.1" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="479" font-size="19" fill="#ffd387" font-weight="400">46 / 3787</text>
+<text x="896" y="479" font-size="19" fill="#f3f9ff" font-weight="400">59.67</text>
+<rect x="20" y="512" width="1060.0" height="58" rx="4" fill="#122438"/>
+<text x="36" y="542" font-size="19" fill="#f3f9ff" font-weight="700">VN    Capture +3</text>
+<text x="256" y="542" font-size="19" fill="#f3f9ff" font-weight="400">3.38</text>
+<rect x="256" y="552" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="256" y="552" width="69.1" height="6" rx="4" fill="#62e4ba"/>
+<text x="475" y="542" font-size="19" fill="#f3f9ff" font-weight="400">3.29</text>
+<rect x="475" y="552" width="164.0" height="6" rx="4" fill="#344763"/>
+<rect x="475" y="552" width="68.2" height="6" rx="4" fill="#81bcff"/>
+<text x="690" y="542" font-size="19" fill="#ffd387" font-weight="400">43 / 3789</text>
+<text x="896" y="542" font-size="19" fill="#f3f9ff" font-weight="400">59.69</text>
+<text x="36" y="610" font-size="16" fill="#adbfda" font-weight="400">Poll spans CAPTURE completion entry to userspace. Run wait uses ordered wakes. Late P exceeds 16.67 ms.</text>
+<text x="36" y="639" font-size="16" fill="#adbfda" font-weight="400">Fixed dual priority and compact CMA. Chrome counts presented frames. Each bar column uses its own scale.</text>
+</g></svg>

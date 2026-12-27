@@ -1,5 +1,7 @@
 # 斐讯 N1 H.264 硬件编码驱动
 
+[VB2 完成通知和软解就绪观察](docs/n1-codec/HCODEC-HANDBACK.zh-CN.md)
+
 [QBUF 分段与事件让行](docs/n1-codec/HCODEC-EVENT.zh-CN.md)
 
 [P1 保护、自适应让行与 OUTPUT 出队实测](docs/n1-codec/HCODEC-PHASE.zh-CN.md)

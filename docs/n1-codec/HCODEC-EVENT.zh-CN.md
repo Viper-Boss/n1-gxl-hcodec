@@ -1,5 +1,7 @@
 # N1 GXL · 提交路径、后台竞争与事件驱动让行
 
+[VB2 完成通知和软解就绪观察](HCODEC-HANDBACK.zh-CN.md)
+
 [English](HCODEC-EVENT.md) · [内核补丁](hcodec-event/kernel.patch) · [引擎补丁](hcodec-event/engine.patch) · [测试补丁](hcodec-event/lab.patch) · [复核步骤](hcodec-event/README.md) · [完整统计](hcodec-event/summary.json)
 
 **保留为实验候选，不建议开启事件让行。** 22,700 张 P 帧中 218 张整帧超时，单看硬件命令至中断均未超过 16.67 ms。联合组 NE 超时 38/3,776，高于两次固定策略的 29/3,781 和 28/3,780。各组平均负载都低于 3 Mbps。

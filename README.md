@@ -1,5 +1,7 @@
 # meson-gxl-codecs
 
+[VB2 completion and software decoder readiness](docs/n1-codec/HCODEC-HANDBACK.md)
+
 [QBUF timing and event deferral](docs/n1-codec/HCODEC-EVENT.md)
 
 [P1 protection, adaptive deferral and OUTPUT dequeue timing](docs/n1-codec/HCODEC-PHASE.md)

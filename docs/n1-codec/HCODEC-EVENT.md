@@ -1,5 +1,7 @@
 # N1 GXL · Submission, background contention and event-driven deferral
 
+[VB2 completion and software decoder readiness](HCODEC-HANDBACK.md)
+
 [中文](HCODEC-EVENT.zh-CN.md) · [Kernel](hcodec-event/kernel.patch) · [Engine](hcodec-event/engine.patch) · [Harness](hcodec-event/lab.patch) · [Reproduce](hcodec-event/README.md) · [Full data](hcodec-event/summary.json)
 
 **Keep event deferral experimental and disabled.** Of 22,700 P calls, 218 exceeded the full deadline. No command-to-IRQ interval exceeded 16.67 ms. NE missed 38/3,776 vs 29/3,781 and 28/3,780 in the two fixed controls. Every arm averaged under 3 Mbps.

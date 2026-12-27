@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+[VB2 completion and software decoder readiness](HCODEC-HANDBACK.md)
+
 [QBUF timing and event deferral](HCODEC-EVENT.md)
 
 [P1 protection, adaptive deferral and OUTPUT dequeue timing](HCODEC-PHASE.md)

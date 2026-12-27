@@ -1,0 +1,140 @@
+--- a/trial.py
++++ b/trial.py
+@@ -22,7 +22,7 @@
+ CAPS = (32,32)
+ KNOBS = ("p1_me","p1_mb","p1_skip","p1_step2_sad","p1_step1_16","mb_profile")
+ LEVELS=(320,)
+-ARMS={994+i:i for i in range(5)}
++ARMS={994+i:i for i in range(6)}
+ 
+ def flags(mask):
+     require(mask in LEVELS,"invalid threshold")
+@@ -45,7 +45,28 @@
+ INTERVALS = (4,4)
+ SECONDS = 55
+ # Only core entry, return, command and IRQ. Leave global tracing untouched.
+-assert [p[1] for p in hc.PROBES] == ["core","done","cmd","irq","edge","tail","tasklet","ready","busy","load","roles","groups","scope"]
++assert [p[1] for p in hc.PROBES] == ["core","done","cmd","irq","edge","tail","tasklet","ready","busy","load","roles","groups","scope","unit","handoff"]
++
++
++def unit_snapshot():
++    # Map numeric IDs only on the device before loading. No names, paths or
++    # inode values in exported rows. Descendant cgroups require exact matches.
++    base=Path("/sys/fs/cgroup/system.slice")
++    items=[]
++    if (base.parent/"cgroup.controllers").exists():
++        for unit in sorted(base.glob("*.service")):
++            try:
++                if not (unit/"cgroup.procs").read_text().strip():continue
++                ident=unit.stat().st_ino
++            except OSError:continue
++            if not 0<ident<(1<<61):continue
++            name=unit.name.lower()
++            kind=4
++            if name.startswith(("systemd","dbus","cron","rsyslog","udev","irqbalance","smart","udisks","polkit","netdata","collectd")):kind=1
++            elif name.startswith(("ssh","network","tailscale","dhcp","dns","wpa","avahi","wg","nft","smb","rpc","ntp","chrony")):kind=2
++            elif name.startswith(("n1-codec","one-kvm","onekvm","docker","containerd","podman","ffmpeg","ustreamer")):kind=3
++            items.append((ident<<3)|kind)
++    return sorted(set(items))[:128]
+ 
+ 
+ def idle_camera():
+@@ -68,7 +89,7 @@
+     source = CURRENT / "hardware.py"
+     verify(source, "121364a02da4887fa1508a5b217017af903417c04f79af5925def7cc3ef89437")
+     verify(MOD, "8ebfdfb2999dac78663e61924a8df92177615c897a6d86107910e8c5c7e1009c")
+-    verify(ENGINE, "995c22084523eec4c5edb3ee0d088332d551a4176e0295d531b6327092b6af39")
++    verify(ENGINE, "3c416db22bc8798ea05dbe1051dd99dd199333175cde4f353a65c2e7f6930971")
+     verify(ROOT/"scene.bin","42e492391a598e6be069c64f0cc13ef2202dcf238866f896bd18bbcd9274811a")
+     verify(ROOT/"replay.py","b8dc8e1b57929bfc7a0df4acd7353af3f9de69beadfbdf25c6cc90273591fc42")
+     spec = importlib.util.spec_from_file_location("hardware", source)
+@@ -78,7 +99,7 @@
+         require(mod.command("modinfo","-F",field,MOD) ==
+                 mod.command("modinfo","-F",field,mod.DEC), "module mismatch")
+     require("mjpeg_pscale_filter:" in mod.command("modinfo","-F","parm",MOD), "parameter absent")
+-    verify(ENCODER, "bbbcf1545db602bd0d6084b5703013dcd4019facc289ce0aead4365f07312e82")
++    verify(ENCODER, "27878f89690b78a517901a600b177921e948d620d760d82004fa15b580714076")
+     for field in ("name","vermagic","depends","firmware","import_ns","license"):
+         require(mod.command("modinfo","-F",field,ENCODER)==
+                 mod.command("modinfo","-F",field,mod.ENC), "HCODEC mismatch")
+@@ -133,6 +154,7 @@
+     segments=[]
+     outputs=[]
+     submissions=[]
++    handbacks=[]
+     for i in sorted(expected):
+         busy,load=stamps["busy",i],stamps["load",i]
+         if len(busy)==len(load)==1:
+@@ -173,12 +195,19 @@
+         submissions.append([i,q_enter-q,vb_enter-q_enter,vb_ready-vb_enter,
+                             queue-vb_ready,worker-queue,q_exit-vb_ready,q_end-q_exit,
+                             worker-q_end,*buckets])
++        unit=stamps["unit",i]
++        stage=stamps["handoff",i]
++        # Keep the final ready check. A first wake can be due to OUTPUT.
++        window=[(a,b,c) for a,b,c,_,_ in stage if k[3]<=b<=m[1]]
++        t=[x-k[3] for x in window[-1]] if window else [None]*3
++        handbacks.append([i,k[2]-k[3],*t,*(unit[0] if len(unit)==1 else [None]*5)])
+         names=stamps["groups",i]
+         groups=names[0] if len(names)==1 else [None]*5
+         outputs.append([i,u-m[3],v-u,m[4]-v,delay,switches,len(leave),off_total,off_inner,off_active,*groups])
+         segments.append([i,*pieces,r.get("tasklet"),*pair("monitor"),*pair("worker"),r.get("done"),
+                          a-m[2],b-a,m[3]-b,m[4]-m[3],len(off),off_ns])
+     for j in range(0,len(flow),100):
++        emit(kind="handbacks",batch=handbacks[j:j+100])
+         emit(kind="submissions",batch=submissions[j:j+100])
+         emit(kind="outputs",batch=outputs[j:j+100])
+         emit(kind="adjacent",batch=adjacent[j:j+100])
+@@ -337,7 +366,7 @@
+             soak.HANDOFF=True
+             soak.NOTIFY=4
+             soak.TREAT=5
+-            soak.CPU_TRIAL=(0,3,2,17,19)[variant]
++            soak.CPU_TRIAL=(0,2,3,19,33,35)[variant]
+             soak.PACE=False
+             soak.BUFFER=0
+             soak.MODE=2
+@@ -353,7 +382,9 @@
+             b.command("udevadm","settle","--timeout=2")
+             require(PARAM.read_text().strip()==str(mode) and b.name(0)=="meson-video-decoder"
+                     and "MJPG" in b.command("v4l2-ctl","-d",b.D,"--list-formats-out"), "VDEC")
+-            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1",*b.PARAMS.read_text().split(),"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),f"bench_tgid={os.getpid()}","pressure_trace=1","notify_sync=0","compact_v4l2_cma=1","measure_all_p=1","measure_return=1",f"capture_vmalloc={vm}")
++            units=unit_snapshot()
++            aliases=["unit_map="+",".join(map(str,units))] if units else []
++            b.command("insmod",ENCODER,f"ordinary_step2_sad={extend}",f"edge_qp50={fix}","edge_trace=0",f"tail_highpri={(soak.MODE>>1)&1}","lab_budget=0","mb_trial=25","mb_reserve=1","look_ahead=0","look_ramp=1",*b.PARAMS.read_text().split(),*aliases,"protect_start=1","periodic_idr_cap=34",f"forced_idr_cap={cap}",f"forced_idr_floor={floor}",f"retry_stalled_idr={policy>>1}",f"adaptive_forced_p1={transition}",*flags(mask),f"bench_tgid={os.getpid()}","pressure_trace=1","notify_sync=0","compact_v4l2_cma=1","measure_all_p=1","measure_return=1",f"capture_vmalloc={vm}")
+             b.command("udevadm","settle","--timeout=2")
+             require(b.name(3)=="meson-venc-h264" and "YM12" in b.command(
+                 "v4l2-ctl","-d",b.E,"--list-formats-out"), "HCODEC")
+@@ -378,7 +409,7 @@
+             require(int(CAP.with_name("forced_idr_floor").read_text())==floor,"wrong guard")
+             require(CAP.with_name("retry_stalled_idr").read_text().strip()==("Y" if policy&2 else "N"),"retry mismatch")
+             soak.INTERVAL=INTERVALS[i]
+-            emit(kind="phase",lean=1,variant=variant,fix=fix,extend=extend,tail=soak.MODE,mode=mode,level=level,protect=1,cap=34,mask=mask,pin=pin,boost=boost,vm=vm,depth=depth,pause=pause,forced_cap=cap,policy=policy,floor=floor,transition=transition,cma=pre,interval=soak.INTERVAL,temp=temp())
++            emit(kind="phase",services=len(units),lean=1,variant=variant,fix=fix,extend=extend,tail=soak.MODE,mode=mode,level=level,protect=1,cap=34,mask=mask,pin=pin,boost=boost,vm=vm,depth=depth,pause=pause,forced_cap=cap,policy=policy,floor=floor,transition=transition,cma=pre,interval=soak.INTERVAL,temp=temp())
+             earlier=warnings()
+             device=usb_device_id()
+             frames=[]
+--- a/hc_trace.py
++++ b/hc_trace.py
+@@ -22,7 +22,7 @@
+                "".join(f" r{j}=$arg{j}:u64" for j in range(1,7))))
+ PROBES.append(("p","tasklet","amvenc_avc:encode_isr_tasklet",""))
+ PROBES.append(("p","ready","amvenc_avc:gxl_poll_point"," seq=$arg1:u32 at=$arg2:u64"))
+-for name in ("busy","load","roles","groups","scope"):
++for name in ("busy","load","roles","groups","scope","unit","handoff"):
+     PROBES.append(("p",name,"amvenc_avc:gxl_"+name+"_point",
+                    "".join(f" r{j}=$arg{j}:u64" for j in range(1,7))))
+ TARGET=None
+@@ -155,10 +155,10 @@
+             if label=="tasklet":
+                 stamps[label].append(ns)
+                 continue
+-        if label in ("edge","tail","busy","load","roles","groups","scope"):
++        if label in ("edge","tail","busy","load","roles","groups","scope","unit","handoff"):
+             data=[int(v,0) for v in re.findall(r"r[1-6]=(0x[0-9a-f]+|[0-9]+)",line)]
+             if len(data)!=6:raise ValueError("invalid return marker")
+-            if label in ("busy","load","roles","groups","scope"):
++            if label in ("busy","load","roles","groups","scope","unit","handoff"):
+                 stamps[label,data[0]].append(data[1:])
+                 continue
+             stamps[label].append(data)

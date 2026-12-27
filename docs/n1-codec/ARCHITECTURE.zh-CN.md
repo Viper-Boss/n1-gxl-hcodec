@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+[VB2 完成通知和软解就绪观察](HCODEC-HANDBACK.zh-CN.md)
+
 [QBUF 分段与事件让行](HCODEC-EVENT.zh-CN.md)
 
 [P1 保护、自适应让行与 OUTPUT 出队实测](HCODEC-PHASE.zh-CN.md)

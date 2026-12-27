@@ -1,0 +1,152 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -17,6 +17,7 @@
+  * regression test. Single-plane stays. See TESTING.md.
+  */
+ #include <linux/poll.h>
++#include <linux/cgroup.h>
+ #include <linux/module.h>
+ #include <linux/platform_device.h>
+ #include <linux/version.h>
+@@ -130,6 +131,7 @@
+ 	struct work_struct work;
+ 	u64 queued_ns, vb_enter, vb_ready;
+ 	u32 tail_seq;
++	pid_t submitter;
+ 	struct mutex done_lock;		/* job completion vs CMD_STOP */
+ 
+ 	const struct venc_fmt *fmt;
+@@ -502,6 +504,7 @@
+ 
+ 	if (!measure_return || !pressure_trace || !V4L2_TYPE_IS_OUTPUT(buf->type))
+ 		return v4l2_m2m_ioctl_qbuf(file, priv, buf);
++	WRITE_ONCE(ctx->submitter, current->pid);
+ 	seq = READ_ONCE(ctx->out_seq);
+ 	start = ktime_get_ns();
+ 	ret = v4l2_m2m_ioctl_qbuf(file, priv, buf);
+@@ -1328,8 +1331,15 @@
+ static int bench_tgid;
+ module_param(bench_tgid, int, 0400);
+ MODULE_PARM_DESC(bench_tgid, "Test controller group for aggregate wait attribution");
++/* Load-time snapshot of cgroup v2 inode numbers with three low bits
++ * reserved for broad classes. Unpublished and immutable while loaded. */
++static unsigned long long unit_map[128];
++static unsigned int unit_count;
++module_param_array(unit_map, ullong, &unit_count, 0);
++
+ enum busy_class { HARD, NET, SOFT, WORK, KTHREAD, OWN, USER_TASK, IDLE_TASK,
+-                  JPEG_CPU, VDEC_TASK, CONTROLLER, PYTHON_TASK, SSH_TASK, RUNTIME, SERVICES, HEALTH, NETWORK, STORAGE, NS_MAIN, NS_THREAD, HOST_MAIN, HOST_THREAD, NCLASS };
++                  JPEG_CPU, VDEC_TASK, CONTROLLER, PYTHON_TASK, SSH_TASK, RUNTIME, SERVICES, HEALTH, NETWORK, STORAGE, NS_MAIN, NS_THREAD, HOST_MAIN, MAIN_OS, MAIN_NET, MAIN_MEDIA, MAIN_OTHER,
++                  HOST_THREAD, THREAD_OS, THREAD_NET, THREAD_MEDIA, THREAD_OTHER, NCLASS };
+ 
+ /* Best effort on a concurrent rename. Never retain a command or a task ID
+  * in the per-CPU ring, and never acquire task_lock from a scheduling hook.
+@@ -1362,6 +1372,33 @@
+ /* Only classify tasks already in a sched/IRQ hook. No name, namespace
+  * identifier, cgroup path or PID leaves the hook. Nested PID namespace
+  * is a proxy only. Host-PID containers are intentionally not inferred. */
++static u8 unit_class(struct task_struct *t)
++{
++	u64 id;
++	unsigned int lo = 0, hi = unit_count;
++
++	if (!hi)
++		return 0;
++	rcu_read_lock();
++	id = cgroup_id(task_dfl_cgroup(t));
++	rcu_read_unlock();
++	while (lo < hi) {
++		unsigned int mid = lo + (hi - lo) / 2;
++		u64 key = unit_map[mid] >> 3;
++
++		if (key == id) {
++			u8 tag = unit_map[mid] & 7;
++
++			return tag <= 4 ? tag : 0;
++		}
++		if (key < id)
++			lo = mid + 1;
++		else
++			hi = mid;
++	}
++	return 0;
++}
++
+ static u8 busy_scope(struct task_struct *t)
+ {
+ 	struct pid *p = task_pid(t);
+@@ -1371,7 +1408,7 @@
+ 		return USER_TASK;
+ 	if (p->level)
+ 		return main ? NS_MAIN : NS_THREAD;
+-	return main ? HOST_MAIN : HOST_THREAD;
++	return (main ? HOST_MAIN : HOST_THREAD) + unit_class(t);
+ }
+ 
+ static u8 busy_kind(struct busy_ring *r, struct task_struct *t)
+@@ -1589,6 +1626,8 @@
+ BUSY_MARKER(gxl_roles_point)
+ BUSY_MARKER(gxl_groups_point)
+ BUSY_MARKER(gxl_scope_point)
++BUSY_MARKER(gxl_unit_point)
++BUSY_MARKER(gxl_handoff_point)
+ #undef BUSY_MARKER
+ #undef BUSY_ARGS
+ 
+@@ -1604,16 +1643,26 @@
+ static void busy_emit(u32 seq)
+ {
+ 	u64 *s = busy_result.sum;
++	u64 leaders = 0, threads = 0;
++	int i;
++
++	for (i = 0; i <= 4; i++) {
++		leaders += s[HOST_MAIN + i];
++		threads += s[HOST_THREAD + i];
++	}
+ 
+ 	WRITE_ONCE(busy_pid, 0);
+ 	gxl_busy_point(seq, busy_result.state, busy_result.elapsed, s[HARD], s[NET], s[SOFT]);
+ 	gxl_load_point(seq, s[WORK], s[KTHREAD], s[OWN] + s[JPEG_CPU] + s[VDEC_TASK],
+ 		       s[RUNTIME] + s[SERVICES] + s[HEALTH] + s[NETWORK] + s[STORAGE] +
+-		       s[NS_MAIN] + s[NS_THREAD] + s[HOST_MAIN] + s[HOST_THREAD] +
++		       s[NS_MAIN] + s[NS_THREAD] + leaders + threads +
+ 		       s[USER_TASK] + s[CONTROLLER] + s[PYTHON_TASK] + s[SSH_TASK], s[IDLE_TASK]);
+ 	gxl_roles_point(seq, s[JPEG_CPU], s[VDEC_TASK], s[CONTROLLER], s[PYTHON_TASK], s[SSH_TASK]);
+ 	gxl_groups_point(seq, s[RUNTIME], s[SERVICES], s[HEALTH], s[NETWORK], s[STORAGE]);
+-	gxl_scope_point(seq, s[NS_MAIN], s[NS_THREAD], s[HOST_MAIN], s[HOST_THREAD], s[USER_TASK]);
++	gxl_scope_point(seq, s[NS_MAIN], s[NS_THREAD], leaders, threads, s[USER_TASK]);
++	gxl_unit_point(seq, s[MAIN_OS] + s[THREAD_OS], s[MAIN_NET] + s[THREAD_NET],
++		       s[MAIN_MEDIA] + s[THREAD_MEDIA], s[MAIN_OTHER] + s[THREAD_OTHER],
++		       s[HOST_MAIN] + s[HOST_THREAD]);
+ }
+ 
+ void gxl_poll_point(u32 seq, u64 ready);
+@@ -1624,16 +1673,24 @@
+ 
+ static __poll_t venc_poll(struct file *file, struct poll_table_struct *wait)
+ {
++	struct venc_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
++	u64 enter = pressure_trace ? ktime_get_ns() : 0;
+ 	__poll_t mask = v4l2_m2m_fop_poll(file, wait);
+ 
++	/* The two optional readiness observers never own encoder traces. */
++	if (pressure_trace && current->pid != READ_ONCE(ctx->submitter))
++		return mask;
+ 	if (measure_return && measure_all_p && (mask & EPOLLIN)) {
+-		struct venc_ctx *ctx = fh_to_ctx(file_to_v4l2_fh(file));
+ 		u32 n = READ_ONCE(ctx->cap_seq);
+ 
+ 		if (n) {
+-			gxl_poll_point(n - 1, ktime_get_ns());
+-			if (pressure_trace)
++			u64 ready = ktime_get_ns();
++
++			gxl_poll_point(n - 1, ready);
++			if (pressure_trace) {
+ 				busy_emit(n - 1);
++				gxl_handoff_point(n - 1, enter, ready, ktime_get_ns(), 0, 0);
++			}
+ 		}
+ 	} else if (pressure_trace && !mask && wait) {
+ 		busy_arm();
