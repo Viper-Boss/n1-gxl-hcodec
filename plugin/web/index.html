@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10171c">
+  <title>N1 视频控制台</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell brandbar">
+      <a href="/" class="brand"><span class="logo" aria-hidden="true">N1</span> 视频控制台</a>
+      <span id="connection" role="status" class="connection">正在连接</span>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="hero" aria-labelledby="title">
+      <div>
+        <h1 id="title">视频转码</h1>
+        <p class="details" id="source-summary">OneKVM 采集 <span class="sep">→</span> MJPEG 解码 <span class="sep">→</span> H.264 硬编码</p>
+      </div>
+      <div class="capture"><span id="capture-label">转码预设</span><strong id="capture">—</strong></div>
+    </section>
+    <section class="panel source" aria-label="输入与串流状态">
+      <div><span>OneKVM 保存设置</span><strong id="configured">—</strong></div>
+      <div><span>采集卡参数回读</span><strong id="reported">—</strong></div>
+      <div><span>实测 MJPEG 到达</span><strong id="arrivals">—</strong></div>
+      <p id="source-note">正在读取采集信息</p>
+    </section>
+    <section aria-labelledby="modes-title" class="panel modes">
+      <div class="section-heading">
+        <h2 id="modes-title">解码模式</h2>
+        <span id="run-state" class="state">等待状态</span>
+      </div>
+      <form id="controls">
+        <div class="options" role="group" aria-labelledby="modes-title">
+          <label>
+            <input name="mode" type="radio" value="software">
+            <span class="choice"><strong>CPU 软解</strong><small>由 CPU 处理 JPEG 解码，解码结果交给 H.264 硬编码器。</small></span>
+          </label>
+          <label>
+            <input name="mode" type="radio" value="hardware" checked>
+            <span class="choice"><strong>硬件解码</strong><small>VDEC 直连 H.264 硬编码器。当前档位支持 1080p 最高 30 fps。</small></span>
+          </label>
+          <label>
+            <input name="mode" type="radio" value="hybrid">
+            <span class="choice"><strong>硬解优先 ＋ CPU 补帧</strong><small>硬件优先，空闲 CPU 线程并行解码其他原始帧。实际帧率以下方数据为准。</small></span>
+          </label>
+        </div>
+        <label class="direct" id="direct-row" hidden>
+          <input type="checkbox" id="direct" autocomplete="off">
+          <span><strong>采集卡直连</strong><small>仅限硬件解码 · 1080p30 MJPEG。请先关闭 OneKVM 画面预览。直连期间独占采集卡，停止后释放。</small></span>
+          <span class="route" id="route">经 OneKVM</span>
+        </label>
+        <label class="direct" id="shared-row" hidden>
+          <input type="checkbox" id="shared" autocomplete="off">
+          <span><strong>共享 MJPEG 缓冲 · 限时试验</strong><small>采集卡与 VDEC 共用 DMA-BUF，减少压缩帧复制。导入失败会停止，启动后最多运行 <b id="shared-duration"></b> 秒。</small></span>
+          <span class="route">DMA-BUF</span>
+        </label>
+        <p id="fixed-trial" hidden></p>
+        <div id="jpeg-input" hidden></div>
+        <div class="actions">
+          <button id="start" disabled type="submit">启动转码</button>
+          <button id="stop" disabled type="button">停止</button>
+          <span id="message" role="status"></span>
+        </div>
+      </form>
+    </section>
+    <section class="panel player" aria-labelledby="player-title">
+      <div class="section-heading">
+        <div><h2 id="player-title">H.264 播放</h2><p id="playback-state" role="status">等待独立转码</p></div>
+        <button id="play" disabled type="button">连接播放</button>
+      </div>
+      <video id="video" muted playsinline autoplay hidden aria-label="独立 WebRTC 视频"></video>
+      <div class="playback-stats">
+        <div><span>浏览器解码</span><strong id="received-fps">—</strong></div>
+        <div><span>画面呈现</span><strong id="presented-fps">—</strong></div>
+        <div><span>浏览器接收码率</span><strong id="received-bitrate">—</strong></div>
+        <div><span>单帧解码</span><strong id="client-decode">—</strong></div>
+        <div><span>抖动缓冲</span><strong id="client-buffer">—</strong></div>
+        <div><span>网络往返</span><strong id="client-rtt">—</strong></div>
+        <div><span>累计丢帧 / 卡顿</span><strong id="client-drops">—</strong></div>
+      </div>
+      <p id="playback-detail">播放后显示接收端统计。各环节耗时不能直接相加为端到端延迟。</p>
+    </section>
+    <section class="monitor" aria-labelledby="monitor-title">
+      <div class="section-heading">
+        <h2 id="monitor-title"><span class="pulse" aria-hidden="true"></span> 性能监控</h2>
+      </div>
+      <div class="metrics">
+        <article class="panel meter">
+          <h3>CPU</h3><div class="reading" id="cpu">—</div>
+          <canvas id="cpu-trend" aria-hidden="true"></canvas>
+          <p>整机使用率</p>
+        </article>
+        <article class="panel meter">
+          <h3>内存</h3><div class="reading" id="memory">—</div>
+          <canvas id="memory-trend" aria-hidden="true"></canvas>
+          <p id="memory-total">整机已用内存</p>
+        </article>
+        <article class="panel meter">
+          <h3>H.264 编码</h3><div class="reading" id="encoded">—</div>
+          <canvas id="encoded-trend" aria-hidden="true"></canvas>
+          <p id="encoded-bitrate">滑动窗口数据</p>
+        </article>
+      </div>
+      <section class="panel pipeline" aria-labelledby="pipeline-title">
+        <div class="process" aria-label="引擎资源">
+          <span>引擎 CPU · 单核基准 <strong id="process-cpu">—</strong></span>
+          <span>引擎内存 PSS <strong id="process-pss">—</strong></span>
+          <span>输入输出码率降幅 <strong id="reduction">—</strong></span>
+        </div>
+        <h3 id="pipeline-title">处理链路</h3>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">阶段</th><th scope="col">帧率</th><th scope="col">平均耗时</th><th scope="col">参与资源</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">MJPEG 输入</th><td id="source-rate">—</td><td>—</td><td id="source-bitrate">—</td></tr>
+              <tr><th scope="row">MJPEG 硬解</th><td id="hardware-rate">—</td><td id="hardware-delay">—</td><td>GXL VDEC</td></tr>
+              <tr><th scope="row">MJPEG 软解</th><td id="software-rate">—</td><td id="software-delay">—</td><td id="software-workers">—</td></tr>
+              <tr><th scope="row">送入 H.264</th><td id="encoder-input">—</td><td>—</td><td>DMA-BUF</td></tr>
+              <tr><th scope="row">H.264 输出</th><td id="encoder-output">—</td><td id="encoder-delay">—</td><td>GXL HCODEC</td></tr>
+              <tr><th scope="row">RTP 封包</th><td id="packed-rate">—</td><td id="packet-delay">—</td><td id="packet-rate">—</td></tr>
+              <tr><th scope="row">WebRTC 发送</th><td id="sent-rate">—</td><td>—</td><td id="sent-bitrate">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p id="drops">丢帧速率 —</p>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

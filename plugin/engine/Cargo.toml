@@ -1,0 +1,27 @@
+[package]
+name = "n1-codec-engine"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[features]
+static-yuv = []
+rtp-stream = ["webrtc-output", "dep:memchr"]
+webrtc-output = ["dep:rand", "dep:rtp", "dep:serde", "dep:serde_json", "dep:tokio", "dep:webrtc"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bytes = "1"
+memchr = { version = "2", optional = true }
+libc = "0.2"
+libloading = "0.8"
+nix = { version = "0.31", features = ["poll"] }
+rand = { version = "0.9", optional = true }
+rtp = { version = "0.17", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"], optional = true }
+v4l2r = { path = "vendor/v4l2r" }
+webrtc = { version = "0.17", default-features = false, optional = true }
+
+[patch.crates-io]
+dtls = { path = "vendor/dtls" }

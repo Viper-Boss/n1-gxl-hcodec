@@ -1,0 +1,109 @@
+"""Render the local UI against a mock API in a disposable Chrome profile."""
+from pathlib import Path
+import sys, subprocess, tempfile, shutil
+
+stub = """
+const fixture = {state:'idle', enabled:true, direct_enabled:true, direct_active:false,
+  engine:{},host:{},process:{},transport:{},capture:{width:1920,height:1080,fps:60}};
+const requests = [];
+window.fetch = async (url,opts) => {
+  if(url==='/api/start') requests.push(JSON.parse(opts.body));
+  const value = url==='/api/status' ? fixture :
+    url==='/api/source' ? {configured:{format:'MJPEG',width:1920,height:1080,fps:30},input:{},stream_mode:'mjpeg'} : {message:'本地演示 · 仅验证界面，未连接采集卡'};
+  return {ok:true,json:async()=>value};
+};
+"""
+checks = """
+window.addEventListener('load', () => {
+  const check = (ok) => { if(!ok) throw Error("fixture check failed") };
+  const card = byId('direct');
+  const share = byId("shared");
+  const modes = byId('controls').elements.mode;
+  check(!card.disabled && !card.checked && !byId("direct-row").hidden);
+  card.click();
+  check(card.checked && byId("capture").textContent.endsWith("30 fps"));
+  check(byId("shared-row").hidden && share.disabled);
+  check(byId("fixed-trial").hidden);
+  fixture.fixed_import_seconds = 45;
+  fixture.shared_trial_seconds = 30;
+  render(fixture);
+  check(!byId("shared-row").hidden && !share.disabled && !share.checked);
+  share.click();
+  check(share.checked);
+  check(byId("fixed-trial").textContent.includes("30 秒"));
+  modes[2].click();
+  check(byId("fixed-trial").hidden);
+  check(!share.checked && share.disabled && byId("shared-row").hidden);
+  check(!card.checked && card.disabled);
+  modes[1].click();
+  check(!card.disabled && !card.checked);
+  card.click();
+  check(byId("fixed-trial").textContent.includes("45 秒"));
+  share.click();
+  byId('start').click();
+  check(requests.length===1 && requests[0].shared===true && requests[0].direct===true && requests[0].mode==='hardware');
+  const running = {...fixture,state:'running',mode:'hardware',direct_active:true,shared_active:true,
+    hcodec_imports:{hcodec_indices:4,binds:4,changes:0,reuses:26,qbuf_ns:6000000},
+    jpeg_input:{jpeg_shared:true,jpeg_copied:0,jpeg_submitted:1048576,jpeg_returns:30,jpeg_gaps:0},
+    active_capture:{width:1920,height:1080,fps:30},process:{cpu_percent:12.5,pss_bytes:15728640},
+    engine:{source_mbps:50,h264_mbps:2.5}};
+  render(running);
+  check(share.disabled && share.checked && !byId("jpeg-input").hidden);
+  check(byId("jpeg-input").textContent.includes("0.00 MiB"));
+  check(byId("jpeg-input").textContent.includes("0.200 ms"));
+  check(byId("jpeg-input").children.length===8);
+  check(byId("jpeg-input").children[6].querySelector("strong").textContent==="26");
+  check(card.disabled && card.checked && byId("stop").disabled===false);
+  check(byId("process-cpu").textContent.includes('12.5') && byId("process-pss").textContent.includes('15.00'));
+  check(byId("reduction").textContent.includes('95.0'));
+  const gated = {...running, viewer_trial_seconds:20,
+    viewer_stats:{viewer_connected:false, idle_omitted:25, idle_bytes:1048576}};
+  render(gated);
+  check(byId("fixed-trial").textContent.includes("20 秒"));
+  const detail = byId("fixed-trial");
+  check(detail.textContent.includes("25 帧") && detail.textContent.includes("1.00 MiB"));
+  check(byId("reduction").textContent==="—");
+  gated.viewer_stats.viewer_connected = true;
+  render(gated);
+  check(message.textContent.includes("全速转码"));
+  render(fixture);
+  check(!card.checked && !card.disabled);
+  check(!share.checked && byId("shared-row").hidden && byId("jpeg-input").hidden);
+  render({...fixture,direct_enabled:false});
+  check(byId('direct-row').hidden);
+  render(fixture);
+  card.click();
+  share.click();
+  gated.viewer_stats.viewer_connected = false;
+  Object.assign(fixture, gated);
+  render(fixture);
+  byId("connection").textContent="模拟数据 · 未连接设备";
+  check(document.documentElement.scrollWidth<=window.innerWidth);
+  document.body.dataset.passed = "yes";
+  if (window!==parent && innerWidth===390) parent.postMessage("ok","*");
+});
+"""
+if __name__ == "__main__":
+    chrome = sys.argv[1] if len(sys.argv)>1 else 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+    with tempfile.TemporaryDirectory(prefix="n1-direct-ui-") as tmp:
+        d = Path(tmp)
+        for name in ["style.css", "app.js"]:
+            shutil.copyfile(Path("web")/name, d/name)
+        html = Path("web/index.html").read_text("utf8").replace('"/style.css"', '"style.css"')
+        html = html.replace('<script defer src="/app.js"></script>',
+             '<script>'+stub+'</script><script defer src="app.js"></script><script>'+checks+'</script>')
+        (d/"index.html").write_text(html,encoding='utf8')
+        # Chromium enforces a minimum top-level window size. Use an actual 390px viewport.
+        (d/"mobile.html").write_text("""<!doctype html><style>body{margin:0}iframe{border:0}</style>
+        <script>addEventListener("message",e=>{if(e.data==="ok")document.body.dataset.passed="yes"})</script>
+        <iframe src="index.html" width="390" height="1700"></iframe>""", encoding="utf8")
+        for width,height in [(1400,1080),(390,1700)]:
+            cmd=[chrome,'--headless=new','--user-data-dir='+str(d/'profile'),'--no-first-run',
+                 '--disable-extensions','--disable-sync','--disable-background-networking',
+                 '--no-default-browser-check',f'--window-size={width},{height}','--force-device-scale-factor=1',
+                 '--hide-scrollbars','--virtual-time-budget=500','--dump-dom','--screenshot='+str(Path(f"ui-{width}.png").resolve()),
+                 (d/('index.html' if width>390 else 'mobile.html')).as_uri()]
+            r=subprocess.run(cmd,capture_output=True,timeout=25,check=True)
+            if b'data-passed="yes"' not in r.stdout:
+                raise RuntimeError(f"UI assertions failed at {width}")
+            print("UI checks passed",width,height)

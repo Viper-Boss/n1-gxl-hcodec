@@ -1,0 +1,21 @@
+[Unit]
+Description=N1 local hardware lease
+Before=n1-codec.service
+
+[Service]
+Type=exec
+StandardInput=socket
+StandardOutput=journal
+StandardError=journal
+ExecStart=/usr/bin/python3 -IB /opt/n1-codec-service/current/hardware.py
+Environment=PATH=/usr/sbin:/usr/bin:/sbin:/bin
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+CapabilityBoundingSet=CAP_SYS_MODULE CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+TimeoutStopSec=15s
+KillMode=mixed
+UMask=0077

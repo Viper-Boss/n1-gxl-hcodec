@@ -1,0 +1,831 @@
+use std::fs::File;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{
+    channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError, TrySendError,
+};
+use std::sync::Arc;
+use std::thread::{Builder, JoinHandle};
+use std::time::Instant;
+
+use v4l2r::memory::DmaBufHandle;
+
+use crate::latest::Latest;
+use crate::mailbox::Mailbox;
+use crate::mjpeg_h264_dmabuf::{
+    decoder_plane_sizes, DmaH264Encoder, DmaPlanes, MAX_CONSECUTIVE_FRAME_ERRORS,
+};
+use crate::mjpeg_v4l2::{queue_buffer, V4l2MjpegDecoder, CAPTURE};
+use crate::protocol::Jpeg;
+use crate::software::{open_heap, SoftwareBuffer, YuvDecoder};
+use crate::{AppError, EncodedFrame, Metrics, Options, Result};
+
+const BUFFERS_PER_CPU_WORKER: usize = 2;
+
+struct CaptureLease {
+    notify: Option<Arc<Mailbox>>,
+    device: Arc<File>,
+    index: u32,
+}
+
+impl Drop for CaptureLease {
+    fn drop(&mut self) {
+        if let Err(err) = queue_buffer(&self.device, CAPTURE, self.index, &[0, 0, 0]) {
+            if let Some(mailbox) = &self.notify {
+                mailbox.finish(Some(std::io::Error::other(format!(
+                    "VDEC return failed for slot {}: {}",
+                    self.index, err
+                ))));
+            }
+        }
+    }
+}
+
+struct SoftwareLease {
+    storage: Option<SoftwareBuffer>,
+    pool: SyncSender<SoftwareBuffer>,
+}
+
+impl Drop for SoftwareLease {
+    fn drop(&mut self) {
+        if let Some(buffer) = self.storage.take() {
+            let _ = self.pool.try_send(buffer);
+        }
+    }
+}
+
+enum FrameStorage {
+    Hardware {
+        planes: DmaPlanes,
+        _lease: CaptureLease,
+    },
+    Software(SoftwareLease),
+}
+
+struct Decoded {
+    storage: FrameStorage,
+    bytes: [usize; 3],
+    pts: i64,
+}
+
+impl Decoded {
+    fn planes(&self) -> &[DmaBufHandle<File>] {
+        match &self.storage {
+            FrameStorage::Hardware { planes, .. } => planes,
+            FrameStorage::Software(lease) => &lease.storage.as_ref().unwrap().planes,
+        }
+    }
+}
+
+enum Decoder {
+    Hardware {
+        codec: V4l2MjpegDecoder,
+        device: Arc<File>,
+        planes: Vec<DmaPlanes>,
+    },
+    Software {
+        yuv: Arc<YuvDecoder>,
+        pool: SyncSender<SoftwareBuffer>,
+        available: Receiver<SoftwareBuffer>,
+        sizes: [usize; 3],
+    },
+}
+
+impl Decoder {
+    fn capture(
+        &mut self,
+        camera: &mut crate::direct::Camera,
+        metrics: &Metrics,
+    ) -> Result<Option<Decoded>> {
+        let Self::Hardware {
+            codec,
+            device,
+            planes,
+        } = self
+        else {
+            return Err(error("direct input requires VDEC"));
+        };
+        // The decoder owns one Arc. Each outstanding YUV lease owns one more.
+        // Only this worker can create new leases during the following call.
+        let held = Arc::strong_count(device).saturating_sub(1);
+        let Some((pts, decoded)) = camera.decode(codec, metrics, held)? else {
+            return Ok(None);
+        };
+        Self::wrap(device, planes, pts, decoded)
+    }
+
+    fn wrap(
+        device: &Arc<File>,
+        planes: &[DmaPlanes],
+        pts: i64,
+        decoded: v4l2r::ioctl::V4l2Buffer,
+    ) -> Result<Option<Decoded>> {
+        let index = decoded.index();
+        let lease = CaptureLease {
+            notify: None,
+            device: device.clone(),
+            index,
+        };
+        let dma = planes
+            .get(index as usize)
+            .cloned()
+            .ok_or_else(|| error("invalid VDEC buffer index"))?;
+        let bytes = decoder_plane_sizes(&decoded)?;
+        Ok(Some(Decoded {
+            storage: FrameStorage::Hardware {
+                planes: dma,
+                _lease: lease,
+            },
+            bytes,
+            pts,
+        }))
+    }
+
+    fn decode(&mut self, frame: Jpeg) -> Result<Option<Decoded>> {
+        let pts = frame.pts_ms;
+        match self {
+            Self::Hardware {
+                codec,
+                device,
+                planes,
+            } => {
+                let Some(decoded) = codec.decode_frame(&frame.data)? else {
+                    return Ok(None);
+                };
+                Self::wrap(device, planes, pts, decoded)
+            }
+            Self::Software {
+                yuv,
+                pool,
+                available,
+                sizes,
+            } => {
+                let Ok(buffer) = available.try_recv() else {
+                    return Ok(None);
+                };
+                let mut lease = SoftwareLease {
+                    storage: Some(buffer),
+                    pool: pool.clone(),
+                };
+                if !lease.storage.as_mut().unwrap().decode(yuv, &frame.data)? {
+                    return Ok(None);
+                }
+                Ok(Some(Decoded {
+                    storage: FrameStorage::Software(lease),
+                    bytes: *sizes,
+                    pts,
+                }))
+            }
+        }
+    }
+}
+
+struct Worker {
+    jobs: Option<SyncSender<Jpeg>>,
+    busy: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Worker {
+    fn capture(
+        mut camera: crate::direct::Camera,
+        latest: Option<Arc<Latest<Decoded>>>,
+        mut decoder: Decoder,
+        output: Sender<Result<Option<Decoded>>>,
+        mailbox: Arc<Mailbox>,
+        metrics: Arc<Metrics>,
+    ) -> Result<Self> {
+        // No JPEG jobs in this mode. Closing the channel requests shutdown.
+        let (jobs, stop) = sync_channel(1);
+        let thread = Builder::new()
+            .name("uvc-vdec".into())
+            .spawn(move || {
+                camera.cleanup_notice = Some(mailbox.clone());
+                let mut rejected = 0;
+                while !camera.finished() && matches!(stop.try_recv(), Err(TryRecvError::Empty)) {
+                    match camera.stop_requested() {
+                        Ok(true) => break,
+                        Ok(false) => {}
+                        Err(err) => {
+                            mailbox.finish_after_drain(err);
+                            break;
+                        }
+                    }
+                    let mut result = decoder.capture(&mut camera, &metrics);
+                    if camera.stop_on_eof {
+                        if let Ok(Some(frame)) = &mut result {
+                            if let FrameStorage::Hardware { _lease, .. } = &mut frame.storage {
+                                _lease.notify = Some(mailbox.clone());
+                            }
+                        }
+                    }
+                    if matches!(result, Ok(None)) {
+                        rejected += 1;
+                        if rejected >= MAX_CONSECUTIVE_FRAME_ERRORS {
+                            result = Err(error("three consecutive invalid direct frames"));
+                        }
+                    } else {
+                        rejected = 0;
+                    }
+                    if let Some(slot) = &latest {
+                        match result {
+                            Ok(Some(mut frame)) => {
+                                if let FrameStorage::Hardware { _lease, .. } = &mut frame.storage {
+                                    _lease.notify = Some(mailbox.clone());
+                                }
+                                match slot.offer(frame) {
+                                    Ok(Some(old)) => {
+                                        drop(old);
+                                        metrics.ready_drops.fetch_add(1, Ordering::Relaxed);
+                                    }
+                                    Ok(None) => {}
+                                    Err(_) => break,
+                                }
+                                continue;
+                            }
+                            Ok(None) => {
+                                metrics.decode_drops.fetch_add(1, Ordering::Relaxed);
+                                continue;
+                            }
+                            Err(_) => {
+                                // Notify the main loop before closing the input. Otherwise
+                                // encoder EOF can beat the decoder error to the mailbox.
+                                let _ = output.send(result);
+                                mailbox.output_ready();
+                                slot.abort();
+                                break;
+                            }
+                        }
+                    }
+                    let fatal = result.is_err();
+                    if output.send(result).is_err() {
+                        return;
+                    }
+                    mailbox.output_ready();
+                    if fatal {
+                        break;
+                    }
+                }
+                drop(camera);
+                // With direct handoff the encoder owns EOF and drains the last slot.
+                if let Some(slot) = latest {
+                    slot.finish();
+                } else {
+                    mailbox.finish(None);
+                }
+                // VDEC must outlive every encoder lease, including the last one.
+                let _ = stop.recv();
+            })
+            .map_err(|cause| error(cause.to_string()))?;
+        Ok(Self {
+            jobs: Some(jobs),
+            busy: Arc::new(AtomicBool::new(false)),
+            thread: Some(thread),
+        })
+    }
+
+    fn start(
+        mut decoder: Decoder,
+        id: usize,
+        output: Sender<Result<Option<Decoded>>>,
+        mailbox: Arc<Mailbox>,
+        metrics: Arc<Metrics>,
+    ) -> Result<Self> {
+        let (jobs, pending) = sync_channel(1);
+        let busy = Arc::new(AtomicBool::new(false));
+        let worker_busy = busy.clone();
+        let hardware = matches!(decoder, Decoder::Hardware { .. });
+        let thread = Builder::new()
+            .name(if hardware {
+                "gxl-vdec".into()
+            } else {
+                format!("mjpeg-cpu-{id}")
+            })
+            .spawn(move || {
+                let mut rejected = 0;
+                while let Ok(frame) = pending.recv() {
+                    let wall = Instant::now();
+                    let cpu = if hardware { 0 } else { thread_cpu_us() };
+                    let mut result = decoder.decode(frame);
+                    if hardware && matches!(result, Ok(None)) {
+                        rejected += 1;
+                        if rejected >= MAX_CONSECUTIVE_FRAME_ERRORS {
+                            result = Err(error("VDEC rejected three JPEG frames"));
+                        }
+                    } else {
+                        rejected = 0;
+                    }
+                    if matches!(result, Ok(Some(_))) {
+                        if hardware {
+                            metrics.decode.record(wall.elapsed());
+                        } else {
+                            metrics.record_cpu_decode(
+                                id,
+                                wall.elapsed(),
+                                thread_cpu_us().saturating_sub(cpu),
+                            );
+                        }
+                    }
+                    let failed = result.is_err();
+                    if output.send(result).is_err() {
+                        break;
+                    }
+                    if !failed {
+                        worker_busy.store(false, Ordering::Release);
+                    }
+                    mailbox.output_ready();
+                    if failed {
+                        break;
+                    }
+                }
+            })
+            .map_err(|cause| error(cause.to_string()))?;
+        Ok(Self {
+            jobs: Some(jobs),
+            busy,
+            thread: Some(thread),
+        })
+    }
+
+    fn dispatch(&self, frame: Jpeg) -> std::result::Result<(), Jpeg> {
+        let Some(jobs) = &self.jobs else {
+            return Err(frame);
+        };
+        if self.busy.swap(true, Ordering::AcqRel) {
+            return Err(frame);
+        }
+        match jobs.try_send(frame) {
+            Ok(()) => Ok(()),
+            Err(TrySendError::Full(frame) | TrySendError::Disconnected(frame)) => {
+                self.busy.store(false, Ordering::Release);
+                Err(frame)
+            }
+        }
+    }
+}
+
+type Outcome = Result<Option<EncodedFrame>>;
+enum CompletionSender {
+    Normal(Sender<Outcome>),
+    Bounded(SyncSender<Outcome>),
+}
+impl CompletionSender {
+    fn send(
+        &self,
+        result: Outcome,
+    ) -> std::result::Result<(), std::sync::mpsc::SendError<Outcome>> {
+        match self {
+            Self::Normal(tx) => tx.send(result),
+            Self::Bounded(tx) => tx.send(result),
+        }
+    }
+}
+
+struct EncodeWorker {
+    latest: Option<Arc<Latest<Decoded>>>,
+    jobs: Option<SyncSender<Decoded>>,
+    completed: Option<Receiver<Outcome>>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl EncodeWorker {
+    fn start(
+        mut encoder: DmaH264Encoder,
+        latest: Option<Arc<Latest<Decoded>>>,
+        mailbox: Arc<Mailbox>,
+        metrics: Arc<Metrics>,
+    ) -> Result<Self> {
+        let (jobs, pending) = sync_channel::<Decoded>(1);
+        let (output, completed) = if latest.is_some() {
+            // A stalled consumer must not grow an unbounded H.264 queue.
+            let (tx, rx) = sync_channel(1);
+            (CompletionSender::Bounded(tx), rx)
+        } else {
+            let (tx, rx) = channel();
+            (CompletionSender::Normal(tx), rx)
+        };
+        let input = latest.clone();
+        let thread = Builder::new()
+            .name("v4l2-h264-encoder".into())
+            .spawn(move || {
+                let mut want_key = true;
+                let mut last_request = crate::refresh::Gate::default();
+                let mut failures = 0;
+                let recv = || match &input {
+                    None => pending.recv().ok(),
+                    Some(slot) => slot.take(),
+                };
+                while let Some(frame) = recv() {
+                    if input.is_some() {
+                        metrics.submitted.fetch_add(1, Ordering::Relaxed);
+                    }
+                    let started = Instant::now();
+                    let refresh = !want_key
+                        && metrics
+                            .refresh
+                            .as_ref()
+                            .is_some_and(|g| g.take(&mut last_request, started));
+                    let mut result = encoder.encode_planes(
+                        match &frame.storage {
+                            FrameStorage::Hardware { _lease, .. } => Some(_lease.index),
+                            FrameStorage::Software(_) => None,
+                        },
+                        frame.planes(),
+                        frame.bytes,
+                        frame.pts,
+                        want_key || refresh,
+                    );
+                    if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
+                        result = Err(error("HCODEC ignored requested keyframe"));
+                    }
+                    match result {
+                        Ok(Some(_)) => {
+                            metrics.encode.record(started.elapsed());
+                            failures = 0;
+                            want_key = false;
+                        }
+                        Ok(None) => {
+                            metrics.encode_errors.fetch_add(1, Ordering::Relaxed);
+                            failures += 1;
+                            want_key = true;
+                            if failures >= MAX_CONSECUTIVE_FRAME_ERRORS {
+                                result = Err(error("H.264 hardware rejected three frames"));
+                            } else if let Err(cause) = encoder.recover_idr() {
+                                result = Err(cause);
+                            }
+                        }
+                        Err(_) => {}
+                    }
+                    let failed = result.is_err();
+                    if failed {
+                        // Stream off before the current DMA buffer is returned to its producer.
+                        drop(encoder);
+                        drop(frame);
+                        if let Some(slot) = &input {
+                            slot.abort();
+                        }
+                        let _ = output.send(result);
+                        mailbox.output_ready();
+                        return;
+                    }
+                    drop(frame);
+                    if output.send(result).is_err() {
+                        return;
+                    }
+                    mailbox.output_ready();
+                }
+                if input.is_some() {
+                    mailbox.finish(None);
+                }
+            })
+            .map_err(|cause| error(cause.to_string()))?;
+        Ok(Self {
+            latest,
+            jobs: Some(jobs),
+            completed: Some(completed),
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for EncodeWorker {
+    fn drop(&mut self) {
+        if let Some(slot) = &self.latest {
+            slot.abort();
+        }
+        // Disconnect before joining. A bounded sender may be waiting for room.
+        self.completed.take();
+        self.jobs.take();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+pub(super) struct ParallelMjpegH264 {
+    encoder: Option<EncodeWorker>,
+    workers: Vec<Worker>,
+    results: Receiver<Result<Option<Decoded>>>,
+    has_hardware: bool,
+    next_cpu: usize,
+    direct: bool,
+    in_flight: usize,
+    encoding: usize,
+    ready: Option<Decoded>,
+    last_pts: Option<i64>,
+    metrics: Arc<Metrics>,
+}
+
+impl ParallelMjpegH264 {
+    pub(super) fn open(
+        options: &Options,
+        decoder: Option<&Path>,
+        mailbox: Arc<Mailbox>,
+        metrics: Arc<Metrics>,
+    ) -> Result<Self> {
+        let latest = options.latest.then(|| Arc::new(Latest::new()));
+        let shared = crate::shared_input::Layout::probe(options)?;
+        let hardware = decoder
+            .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size, shared))
+            .transpose()?;
+        let encoder = DmaH264Encoder::open(
+            hardware.as_ref(),
+            &options.encoder,
+            options.size,
+            options.fps,
+            options.kbps,
+            options.fps * metrics.refresh.as_ref().map_or(1, |g| g.seconds),
+            options.full_range,
+            options.fixed_imports,
+            options.stop_on_eof.then(|| mailbox.clone()),
+        )?;
+        let (send, results) = channel();
+        let has_hardware = hardware.is_some();
+        let mut pipeline = Self {
+            encoder: None,
+            workers: Vec::new(),
+            results,
+            has_hardware,
+            next_cpu: 0,
+            direct: options.camera.is_some(),
+            in_flight: 0,
+            encoding: 0,
+            ready: None,
+            last_pts: None,
+            metrics: metrics.clone(),
+        };
+        if let Some(codec) = hardware {
+            let device = Arc::new(codec.release_handle()?);
+            let camera = options
+                .camera
+                .as_deref()
+                .map(|path| crate::direct::Camera::open(path, options, &codec, shared))
+                .transpose()?;
+            let worker = Decoder::Hardware {
+                codec,
+                device,
+                planes: encoder.sources.clone(),
+            };
+            let hw = if let Some(camera) = camera {
+                Worker::capture(
+                    camera,
+                    latest.clone(),
+                    worker,
+                    send.clone(),
+                    mailbox.clone(),
+                    metrics.clone(),
+                )?
+            } else {
+                Worker::start(worker, 0, send.clone(), mailbox.clone(), metrics.clone())?
+            };
+            pipeline.workers.push(hw);
+        }
+        if options.cpu_count() != 0 {
+            let heap = open_heap(&options.heap)?;
+            let yuv = Arc::new(YuvDecoder::open()?);
+            for id in 0..options.cpu_count() {
+                let (pool, available) = sync_channel(BUFFERS_PER_CPU_WORKER);
+                for _ in 0..BUFFERS_PER_CPU_WORKER {
+                    let buffer = SoftwareBuffer::allocate(
+                        &heap,
+                        encoder.sizes,
+                        encoder.strides,
+                        options.size,
+                    )?;
+                    pool.send(buffer)
+                        .map_err(|_| error("software plane pool closed"))?;
+                }
+                let worker = Decoder::Software {
+                    yuv: yuv.clone(),
+                    pool,
+                    available,
+                    sizes: encoder.sizes,
+                };
+                pipeline.workers.push(Worker::start(
+                    worker,
+                    id,
+                    send.clone(),
+                    mailbox.clone(),
+                    metrics.clone(),
+                )?);
+            }
+        }
+        pipeline.encoder = Some(EncodeWorker::start(encoder, latest, mailbox, metrics)?);
+        Ok(pipeline)
+    }
+
+    pub(super) fn submit(&mut self, mut frame: Jpeg) {
+        let first_cpu = usize::from(self.has_hardware);
+        if self.has_hardware && self.workers.len() == 1 {
+            // Keep one compressed frame pending to absorb small UVC timing
+            // variations. Encoder completions can now drain while VDEC runs.
+            let jobs = self.workers[0].jobs.as_ref().unwrap();
+            if jobs.try_send(frame).is_ok() {
+                self.in_flight += 1;
+            } else {
+                self.metrics.scheduler_drops.fetch_add(1, Ordering::Relaxed);
+            }
+            return;
+        }
+        if self.has_hardware {
+            match self.workers[0].dispatch(frame) {
+                Ok(()) => {
+                    self.in_flight += 1;
+                    return;
+                }
+                Err(unsent) => frame = unsent,
+            }
+        }
+        let cpus = &self.workers[first_cpu..];
+        for offset in 0..cpus.len() {
+            let index = (self.next_cpu + offset) % cpus.len();
+            match cpus[index].dispatch(frame) {
+                Ok(()) => {
+                    self.next_cpu = (index + 1) % cpus.len();
+                    self.in_flight += 1;
+                    return;
+                }
+                Err(unsent) => frame = unsent,
+            }
+        }
+        self.metrics.scheduler_drops.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub(super) fn has_pending(&self) -> bool {
+        self.in_flight != 0 || self.encoding != 0 || self.ready.is_some()
+    }
+
+    pub(super) fn drain(&mut self) -> Result<Vec<EncodedFrame>> {
+        let encoder = self.encoder.as_ref().unwrap();
+        let mut encoded = Vec::new();
+        loop {
+            match encoder.completed.as_ref().unwrap().try_recv() {
+                Ok(result) => {
+                    if encoder.latest.is_none() {
+                        self.encoding -= 1;
+                    }
+                    encoded.extend(result?);
+                    // Do not move a bounded completion queue into an unbounded batch.
+                    if encoder.latest.is_some() {
+                        break;
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) if encoder.latest.is_some() => break,
+                Err(TryRecvError::Disconnected) => return Err(error("H.264 worker stopped")),
+            }
+        }
+        while let Ok(result) = self.results.try_recv() {
+            if !self.direct {
+                self.in_flight -= 1;
+            }
+            let Some(frame) = result? else {
+                self.metrics.decode_drops.fetch_add(1, Ordering::Relaxed);
+                continue;
+            };
+            let previous_pts = self.ready.as_ref().map(|value| value.pts).or(self.last_pts);
+            if previous_pts.is_some_and(|pts| frame.pts <= pts) {
+                self.metrics.ready_drops.fetch_add(1, Ordering::Relaxed);
+                continue;
+            }
+            if self.ready.replace(frame).is_some() {
+                self.metrics.ready_drops.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        if let Some(frame) = self.ready.take() {
+            let pts = frame.pts;
+            match encoder.jobs.as_ref().unwrap().try_send(frame) {
+                Ok(()) => {
+                    self.last_pts = Some(pts);
+                    self.encoding += 1;
+                    self.metrics.submitted.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(TrySendError::Full(frame)) => self.ready = Some(frame),
+                Err(TrySendError::Disconnected(_)) => return Err(error("H.264 worker stopped")),
+            }
+        }
+        Ok(encoded)
+    }
+}
+
+impl Drop for ParallelMjpegH264 {
+    fn drop(&mut self) {
+        self.encoder.take();
+        self.ready.take();
+        for worker in &mut self.workers {
+            worker.jobs.take();
+        }
+        for worker in &mut self.workers {
+            if let Some(thread) = worker.thread.take() {
+                let _ = thread.join();
+            }
+        }
+        loop {
+            match self.results.try_recv() {
+                Ok(result) => drop(result),
+                Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
+            }
+        }
+    }
+}
+
+fn thread_cpu_us() -> u64 {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) } != 0 {
+        return 0;
+    }
+    time.tv_sec as u64 * 1_000_000 + time.tv_nsec as u64 / 1_000
+}
+
+fn error(message: impl Into<String>) -> AppError {
+    AppError::VideoError(message.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hardware_only_allows_one_pending_frame_and_never_uses_cpu() {
+        let (jobs, input) = sync_channel(1);
+        let worker = Worker {
+            jobs: Some(jobs),
+            busy: Arc::new(AtomicBool::new(true)),
+            thread: None,
+        };
+        let (_send, results) = channel();
+        let mut pipeline = ParallelMjpegH264 {
+            encoder: None,
+            workers: vec![worker],
+            results,
+            has_hardware: true,
+            next_cpu: 0,
+            direct: false,
+            in_flight: 1,
+            encoding: 0,
+            ready: None,
+            last_pts: None,
+            metrics: Arc::new(Metrics::default()),
+        };
+        for pts_ms in 1..=2 {
+            pipeline.submit(Jpeg {
+                pts_ms,
+                data: vec![],
+            });
+        }
+        assert_eq!(input.try_recv().unwrap().pts_ms, 1);
+        assert_eq!(pipeline.in_flight, 2);
+        assert_eq!(pipeline.metrics.scheduler_drops.load(Ordering::Relaxed), 1);
+        assert_eq!(pipeline.workers.len() - 1, 0);
+    }
+
+    #[test]
+    fn hardware_is_preferred_and_busy_frames_spread_across_cpu_workers() {
+        let mut receivers = Vec::new();
+        let workers = (0..3)
+            .map(|_| {
+                let (jobs, input) = sync_channel(1);
+                receivers.push(input);
+                Worker {
+                    jobs: Some(jobs),
+                    busy: Arc::new(AtomicBool::new(false)),
+                    thread: None,
+                }
+            })
+            .collect();
+        let (_send, results) = channel();
+        let mut pipeline = ParallelMjpegH264 {
+            encoder: None,
+            workers,
+            results,
+            has_hardware: true,
+            next_cpu: 0,
+            direct: false,
+            in_flight: 0,
+            encoding: 0,
+            ready: None,
+            last_pts: None,
+            metrics: Arc::new(Metrics::default()),
+        };
+        for pts_ms in 1..=4 {
+            pipeline.submit(Jpeg {
+                pts_ms,
+                data: vec![],
+            });
+        }
+        for (index, input) in receivers.iter().enumerate() {
+            assert_eq!(input.try_recv().unwrap().pts_ms, index as i64 + 1);
+        }
+        assert_eq!(pipeline.in_flight, 3);
+        assert_eq!(pipeline.metrics.scheduler_drops.load(Ordering::Relaxed), 1);
+        pipeline.workers[0].busy.store(false, Ordering::Release);
+        pipeline.submit(Jpeg {
+            pts_ms: 5,
+            data: vec![],
+        });
+        assert_eq!(receivers[0].try_recv().unwrap().pts_ms, 5);
+    }
+}
