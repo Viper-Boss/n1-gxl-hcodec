@@ -1,0 +1,2 @@
+# Retain diff context markers, including the leading space on blank context lines.
+vdec-pscale-sharp-luma.patch text eol=lf -whitespace
