@@ -35,7 +35,7 @@ class TransactionTests(unittest.TestCase):
 
     def run_switch(self, rollback=False):
         a, b = (u.HERE, u.OLD) if rollback else (u.OLD, u.HERE)
-        u.switch("localhost", rollback, u.HERE, a, b, "initial", "sandbox", "stock")
+        u.switch("localhost", u.HERE, a, b, "initial", "sandbox", "stock")
 
     def assert_installed(self, enabled):
         self.assertTrue(u.CURRENT.is_symlink())
@@ -51,6 +51,56 @@ class TransactionTests(unittest.TestCase):
             self.run_switch(rollback)
             self.assert_installed(not rollback)
         self.assertEqual(self.healthy.call_count, 3)
+
+    def test_incremental_failure_restores_without_touching_the_unit_settings(self):
+        self.run_switch()
+        patch_version = u.ROOT / "next"
+        patch_version.mkdir()
+        (patch_version / u.EXTRA.name).write_bytes(b"plugin")
+        self.shell.reset_mock()
+        inode = u.EXTRA.stat().st_ino
+        self.healthy.side_effect = [RuntimeError("post-update"), None]
+        with self.assertRaisesRegex(RuntimeError, "post-update"):
+            u.switch("localhost", patch_version, u.HERE, patch_version, "initial", "sandbox", "stock")
+        self.assert_installed(True)
+        self.assertEqual(u.EXTRA.stat().st_ino, inode)
+        self.assertEqual([c.args for c in self.shell.call_args_list],
+                         [("systemctl", "restart", u.UNIT)] * 2)
+        self.healthy.side_effect = None
+        u.switch("localhost", patch_version, u.HERE, patch_version, "initial", "sandbox", "stock")
+        self.assertEqual(u.CURRENT.resolve(), patch_version)
+        u.switch("localhost", patch_version, patch_version, u.HERE, "initial", "sandbox", "stock")
+        self.assert_installed(True)
+        self.assertEqual(u.EXTRA.stat().st_ino, inode)
+
+    def test_incremental_reload_error_before_link_preserves_drop_in(self):
+        self.run_switch()
+        patch_version = u.ROOT / "other"
+        patch_version.mkdir()
+        (patch_version / u.EXTRA.name).write_bytes(b"different")
+        with self.assertRaisesRegex(RuntimeError, "configuration changed"):
+            u.switch("localhost", patch_version, u.HERE, patch_version, "initial", "sandbox", "stock")
+        self.assert_installed(True)
+
+    def test_identical_binaries_use_the_same_inode(self):
+        old = u.OLD / "unit.ko"
+        candidate = u.HERE / old.name
+        dest = u.ROOT / old.name
+        old.write_bytes(b"known")
+        old.chmod(0o600)
+        candidate.write_bytes(b"drift")
+        with patch.object(u, "trusted"):
+            with self.assertRaisesRegex(RuntimeError, "artifact"):
+                u.copy_artifact(candidate, u.OLD, dest, 0o600)
+            self.assertFalse(dest.exists())
+            candidate.write_bytes(b"known")
+            with self.assertRaisesRegex(RuntimeError, "artifact"):
+                u.copy_artifact(candidate, u.OLD, dest, 0o755)
+            u.copy_artifact(candidate, u.OLD, dest, 0o600)
+        self.assertTrue(dest.samefile(old))
+        self.assertEqual(u.stat.S_IMODE(old.stat().st_mode), 0o600)
+        dest.unlink()
+        self.assertEqual(old.read_bytes(), b"known")
 
     def test_busy_lock_prevents_switch(self):
         with u.LOCK.open("a") as file:

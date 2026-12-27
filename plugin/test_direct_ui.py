@@ -6,10 +6,13 @@ stub = """
 const fixture = {state:'idle', generation:0,hardware30_enabled:true,hybrid60_enabled:true, enabled:true, direct_enabled:true, direct_active:false,
   engine:{},host:{},process:{},transport:{},capture:{width:1920,height:1080,fps:60}};
 const requests = [];
+const input = {configured:{format:'MJPEG',width:1920,height:1080,fps:30},input:{},stream_mode:'mjpeg'};
+let authCode = 200;
 window.fetch = async (url,opts) => {
+  if(url==='/api/source' && authCode!==200) return {ok:false,status:authCode,json:async()=>({message:"登录"})};
   if(url==='/api/start') requests.push(JSON.parse(opts.body));
   const value = url==='/api/status' ? fixture :
-    url==='/api/source' ? {configured:{format:'MJPEG',width:1920,height:1080,fps:30},input:{},stream_mode:'mjpeg'} : {message:'本地演示 · 仅验证界面，未连接采集卡'};
+    url==='/api/source' ? input : {message:'本地演示 · 仅验证界面，未连接采集卡'};
   return {ok:true,json:async()=>value};
 };
 """
@@ -18,6 +21,7 @@ window.addEventListener('load', async () => {
   let step = 0;
   const check = (ok) => {
     document.body.dataset.step = ++step;
+    if (!ok && window!==parent) parent.postMessage(step,"*");
     if (!ok) throw Error("fixture check failed at " + step)
   };
   const done = () => new Promise(resolve => setTimeout(resolve,0));
@@ -26,6 +30,49 @@ window.addEventListener('load', async () => {
   const modes = byId('controls').elements.mode;
   check(!card.disabled && !card.checked && !byId("direct-row").hidden);
   check(!byId("watch").disabled && !tuned.checked && !tuned.disabled && !byId("tuned-row").hidden);
+  check(!byId("suggest").hidden && byId("suggest").textContent.includes("1080p30"));
+  byId("suggest").click();
+  check(tuned.checked && modes.value==="hardware" && !byId("watch").disabled && requests.length===0);
+  input.configured.fps=59.94;
+  await refreshSource();
+  check(tuned.checked && !tuned.disabled && byId("watch").disabled && byId("source-guide").textContent.includes("变化"));
+  byId("watch").click();
+  check(!commandBusy && requests.length===0);
+  byId("suggest").click();
+  check(modes.value==="hybrid" && tuned.checked && !byId("watch").disabled && requests.length===0);
+  authCode=401;
+  await refreshSource();
+  check(!byId("recheck").disabled && byId("watch").disabled && byId("start").disabled);
+  check(tuned.checked && byId("suggest").hidden && byId("source-note").textContent.includes("未登录"));
+  authCode=503;
+  await refreshSource();
+  check(byId("start").disabled && byId("source-guide").textContent.includes("重新检测"));
+  authCode=200;
+  input.input={state:"no_signal"};
+  await refreshSource();
+  check(byId("start").disabled && byId("source-guide").textContent.includes("没有信号"));
+  input.input={state:"locked",width:1920,height:1080,format:"MJPEG",fps:null};
+  input.stream_mode="h264";
+  await refreshSource();
+  check(byId("start").disabled && byId("source-guide").textContent.includes("纯 MJPEG"));
+  input.stream_mode="mjpeg";
+  input.switching=true;
+  await refreshSource();
+  check(byId("start").disabled && byId("suggest").hidden);
+  input.switching=false;
+  byId("recheck").click();
+  await done();
+  check(!byId("watch").disabled && byId("capture").textContent.endsWith("60 fps"));
+  input.input={};
+  input.configured.fps=29.97;
+  await refreshSource();
+  check(byId("watch").disabled && !byId("suggest").hidden && requests.length===0);
+  byId("suggest").click();
+  check(modes.value==="hardware" && tuned.checked && !byId("watch").disabled);
+  tuned.click();
+  input.configured.fps=30;
+  await refreshSource();
+  check(!tuned.checked && !byId("start").disabled && requests.length===0);
   tuned.click();
   check(tuned.checked);
   card.click();
@@ -122,7 +169,7 @@ if __name__ == "__main__":
         (d/"index.html").write_text(html,encoding='utf8')
         # Chromium enforces a minimum top-level window size. Use an actual 390px viewport.
         (d/"mobile.html").write_text("""<!doctype html><style>body{margin:0}iframe{border:0}</style>
-        <script>addEventListener("message",e=>{if(e.data==="ok")document.body.dataset.passed="yes"})</script>
+        <script>addEventListener("message",e=>{if(e.data==="ok")document.body.dataset.passed="yes";else if(Number.isInteger(e.data))document.body.dataset.step=e.data})</script>
         <iframe src="index.html" width="390" height="1700"></iframe>""", encoding="utf8")
         for width,height in [(1400,1080),(390,1700)]:
             cmd=[chrome,'--headless=new','--user-data-dir='+str(d/'profile'),'--no-first-run',

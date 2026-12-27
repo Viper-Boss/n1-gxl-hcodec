@@ -123,7 +123,7 @@ def checked_frames(frames, point, *, require_422=False):
                 if data[i+11:i+18:3] not in (b"\x21\x11\x11", b"\x22\x11\x11"):
                     break
                 if require_422 and data[i+11:i+18:3] != b"\x21\x11\x11":
-                    raise SourceError("混合增强需要 MJPEG 4:2:2，已安全停止。")
+                    raise SourceError("增强档需要 MJPEG 4:2:2，已安全停止。")
                 valid = True
                 break
             i += 2 + size

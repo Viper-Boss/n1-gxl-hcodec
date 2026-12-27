@@ -97,12 +97,69 @@ let pendingWatch = null;
 let commandBusy = false;
 const mib = bytes => Number.isFinite(bytes) ? format(bytes / 1048576, "MiB", 1) : "—";
 const ms = us => us > 0 ? format(us / 1000, "ms", 2) : "—";
+let sourcePhase = "loading";
+let readingSource = false;
+let nextSource;
+let lastSourceCheck = -Infinity;
+let statusOnline = false;
 function inputPoint() {
   if (!inputInfo || inputInfo.switching || inputInfo.stream_mode !== "mjpeg"
       || inputInfo.input?.state === "no_signal") return null;
   const point = inputInfo.input?.state === "locked" ? inputInfo.input : inputInfo.configured;
-  return point && ["MJPEG", "MJPG"].includes(point.format) && point.width && point.height && point.fps
-    ? point : null;
+  const fps = point?.fps ?? inputInfo.configured?.fps;
+  return point && ["MJPEG", "MJPG"].includes(point.format) && point.width && point.height && fps
+    ? {...point, fps} : null;
+}
+
+function matchingMode(status) {
+  const point = inputPoint();
+  if (!point || point.width !== 1920 || point.height !== 1080) return null;
+  const matches = rate => point.fps >= rate * .9985 && point.fps <= rate;
+  return matches(30) && status.hardware30_enabled ? "hardware" :
+         matches(60) && status.hybrid60_enabled ? "hybrid" : null;
+}
+
+function blockedInput() {
+  if (sourcePhase === "loading") return "正在检查登录和输入信号…";
+  if (sourcePhase === "login") return "在同一浏览器登录 OneKVM，再回到这里检测。监控无需登录。";
+  if (!inputInfo) return "暂时读不到输入，请检查 OneKVM 后重新检测。";
+  if (inputInfo.switching) return "正在切换串流，请稍后重新检测。";
+  if (inputInfo.stream_mode !== "mjpeg") return "请在 OneKVM 选择纯 MJPEG，再回来检测。";
+  if (direct.checked) return "";
+  if (inputInfo.input?.state === "no_signal") return "采集卡没有信号，请检查 HDMI 输入和供电。";
+  const source = inputPoint();
+  if (!source) return "请确认采集卡使用 MJPEG 并能读到分辨率和帧率。";
+  const {width, height, fps} = source;
+  if (width < 256 || width > 1920 || height < 144 || height > 1080 ||
+      width % 2 || height % 2 || fps < 1 || fps > 60) return "当前输入超出范围，请选择偶数尺寸、最高 1080p60 的 MJPEG。";
+  return "";
+}
+
+function guide(status) {
+  const busy = active.includes(status.state);
+  const panel = byId("source-guide");
+  const login = byId("one-login");
+  const suggest = byId("suggest");
+  const hold = status.lease === "unconfirmed";
+  const issue = blockedInput();
+  const mode = matchingMode(status);
+  const selected = byId("controls").elements.mode.value;
+  const mismatch = tuned.checked && mode !== selected;
+  const recommend = mode === "hybrid" ? "1080p60 混合增强" : "1080p30 硬解增强";
+  const warn = hold || (!busy && (issue || mismatch));
+  panel.parentElement.hidden = busy && !hold && !issue || !status.enabled;
+  panel.classList.toggle("warn", Boolean(warn));
+  login.hidden = !login.hasAttribute("href") || (sourcePhase !== "login" && (!inputInfo || inputInfo.stream_mode === "mjpeg"));
+  suggest.hidden = busy || !!issue || !mode || hold || direct.checked || (mode === selected && tuned.checked);
+  suggest.disabled = commandBusy || !statusOnline;
+  suggest.textContent = "选用" + recommend;
+  panel.textContent = hold ? "上次归还驱动未确认，请检查硬件服务，暂时不能启动。"
+    : issue || (mismatch ? "输入已变化。请取消增强或重新选择匹配的档位，避免误用普通档。"
+      : direct.checked ? "直连仅使用空闲采集卡。请先关闭 OneKVM 画面预览。"
+      : tuned.checked ? "已选" + recommend + "。启动时会再检查 MJPEG 4:2:2，停止后恢复原驱动。"
+      : mode ? "建议" + recommend + "。选档不会自动取流，保留普通档也可手动启动。"
+      : "当前为普通档。增强适用于 1080p30 或 1080p60 的 MJPEG 4:2:2。");
+  start.disabled = watch.disabled = commandBusy || !statusOnline || !status.enabled || busy || hold || !!issue || mismatch;
 }
 
 function updateTuned(status) {
@@ -110,18 +167,16 @@ function updateTuned(status) {
   const mode = busy ? status.mode : byId("controls").elements.mode.value;
   const hardware = mode === "hardware";
   const supported = hardware ? status.hardware30_enabled : mode === "hybrid" && status.hybrid60_enabled;
-  const rate = hardware ? 30 : 60;
-  const point = inputPoint();
-  const available = point && point.width === 1920 && point.height === 1080 &&
-    point.fps >= rate * .9985 && point.fps <= rate;
+  const available = matchingMode(status) === mode;
   const enabled = status.hardware30_active || status.hybrid60_active;
   const exclusive = hardware && direct.checked;
   byId("tuned-row").hidden = !supported;
   byId("tuned-name").textContent = hardware ? "1080p30 硬解增强" : "1080p60 混合增强";
-  tuned.disabled = busy || exclusive || !supported || !available;
   if (busy) tuned.checked = !!enabled;
-  else if (tuned.disabled || lastStatus?.hybrid60_active || lastStatus?.hardware30_active ||
+  else if (exclusive || !supported || lastStatus?.hybrid60_active || lastStatus?.hardware30_active ||
            tuned.dataset.mode !== mode) tuned.checked = false;
+  // An input change must never turn a manual enhanced start into a legacy start.
+  tuned.disabled = busy || exclusive || !supported || (!available && !tuned.checked);
   tuned.dataset.mode = mode;
   const need = hardware ? "29.97 或 30" : "59.94 或 60";
   byId("tuned-note").textContent = exclusive
@@ -337,11 +392,13 @@ function updateRoute(status) {
     radio.disabled = busy;
   }
   lastStatus = status;
+  guide(status);
   return target;
 }
 
 function render(status) {
   const {host, engine, transport, state, mode, source_label: sourceLabel} = status;
+  statusOnline = true;
   connection.textContent = "控制服务在线";
   connection.classList.add("online");
   if (localViewer && localViewer.generation !== status.generation) localViewer = null;
@@ -355,7 +412,6 @@ function render(status) {
     ? format(100 * (1 - engine.h264_mbps / engine.source_mbps), "%") : "—";
   byId("arrivals").textContent = format(engine.arrival_fps ?? engine.source_fps, "fps");
   byId("run-state").textContent = sourceLabel ?? (stateLabels[state] + (active.includes(state) ? ` · ${modeLabels[mode]}` : ""));
-  start.disabled = watch.disabled = commandBusy || !status.enabled || active.includes(state) || status.lease === "unconfirmed";
   stop.disabled = commandBusy || !status.enabled || !["running", "starting"].includes(state);
   if (peer && state !== "running") closePlayback("独立转码已停止");
   play.disabled = state !== "running";
@@ -416,11 +472,18 @@ function describeSource({format: fmt, width, height, fps}) {
 }
 
 async function refreshSource() {
+  if (readingSource) return;
+  readingSource = true;
+  clearTimeout(nextSource);
+  byId("recheck").disabled = true;
   const note = byId("source-note");
   try {
     const response = await fetch("/api/source", {cache: "no-store", signal: AbortSignal.timeout(3800)});
     const info = await response.json();
-    if (!response.ok) throw new Error(info.message);
+    if (!response.ok || !info.input || !info.configured) {
+      throw Object.assign(new Error(info.message), {status:response.status});
+    }
+    sourcePhase = "ready";
     inputInfo = info;
     const {configured, input, switching, stream_mode: mode} = info;
     byId("configured").textContent = describeSource(configured);
@@ -438,13 +501,17 @@ async function refreshSource() {
     note.classList.toggle("warn", differs || input.state === "no_signal");
   } catch (error) {
     inputInfo = null;
+    sourcePhase = [401,403].includes(error.status) ? "login" : "unavailable";
     byId("configured").textContent = byId("reported").textContent = "—";
     note.classList.remove("warn");
-    note.textContent = error.message?.startsWith("请先") ? error.message + "登录后可查看采集参数。"
+    note.textContent = sourcePhase === "login" ? "未登录 · 采集信息与转码操作需要 OneKVM 会话。"
       : "暂时无法读取 OneKVM 参数，系统监控仍可使用。";
   } finally {
+    lastSourceCheck = performance.now();
+    readingSource = false;
+    byId("recheck").disabled = false;
+    nextSource = setTimeout(refreshSource, 15000);
     if (lastStatus) updateRoute(lastStatus);
-    setTimeout(refreshSource, 15000);
   }
 }
 
@@ -679,6 +746,8 @@ async function refresh() {
     }
     await refreshPlayback().catch(() => {});
   } catch {
+    statusOnline = false;
+    byId("suggest").disabled = true;
     connection.textContent = "控制服务断开";
     connection.classList.remove("online");
     start.disabled = watch.disabled = stop.disabled = true;
@@ -700,6 +769,12 @@ async function submit(action, data) {
     });
     message.textContent = (await response.json()).message;
     message.dataset.action = response.ok ? "ok" : "error";
+    if (response.status === 401) {
+      sourcePhase = "login";
+      inputInfo = null;
+      if (lastStatus) updateRoute(lastStatus);
+      refreshSource();
+    }
     return response.ok;
   } catch {
     message.textContent = "控制请求未完成，请查看服务状态。";
@@ -723,6 +798,30 @@ byId("controls").addEventListener("submit", async (event) => {
   if (accepted && !peer) pendingWatch = intent;
 });
 byId("controls").addEventListener("change", () => { if (lastStatus) updateRoute(lastStatus); });
+const login = byId("one-login");
+if (window.location.protocol === "http:" && window.location.port === "3390") {
+  const target = new URL("/", window.location.origin);
+  target.port = "3389";
+  login.href = target.href;
+}
+byId("recheck").addEventListener("click", refreshSource);
+window.addEventListener("focus", () => {
+  if (performance.now() - lastSourceCheck > 1000 && (sourcePhase !== "ready" || !active.includes(lastStatus?.state))) refreshSource();
+});
+byId("suggest").addEventListener("click", () => {
+  if (!lastStatus || !statusOnline || commandBusy || !lastStatus.enabled || active.includes(lastStatus.state)
+      || lastStatus.lease === "unconfirmed" || blockedInput() || direct.checked) return;
+  const mode = matchingMode(lastStatus);
+  if (!mode) return;
+  byId("controls").elements.mode.value = mode;
+  updateRoute(lastStatus);
+  if (!tuned.disabled) {
+    tuned.checked = true;
+    updateRoute(lastStatus);
+    watch.focus({preventScroll:true});
+    byId("modes-title").scrollIntoView({block:"start"});
+  }
+});
 byId("export").addEventListener("click", exportSummary);
 stop.addEventListener("click", () => { pendingWatch = null; submit("stop", {}); });
 play.addEventListener("click", () => { pendingWatch = null; connectPlayback(); });

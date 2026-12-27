@@ -23,6 +23,9 @@ import time
 ROOT = Path("/opt/n1-codec-service")
 CURRENT = ROOT / "current"
 OLD = ROOT / "releases/ea3fae1"
+FIRST = ROOT / "releases/plugin-034fd40d155a"
+FIRST_HASH = "b96fd7c009e10d30668602adc6cfd42d823938599cbf5f13d1ac6cabeeab4453"
+ARTIFACTS = ("n1-codec-engine-arm64", "profile/amvenc_avc.ko", "profile/meson-vdec.ko")
 EXTRA = Path("/etc/systemd/system/n1-codec.service.d/zzz-verified-profiles.conf")
 DIRECT = EXTRA.with_name("zz-direct-uvc.conf")
 HERE = Path(__file__).resolve().parent
@@ -205,31 +208,50 @@ def set_version(release, fallback):
         if EXTRA.exists():
             require(EXTRA.read_bytes() == (fallback / EXTRA.name).read_bytes(), "drop-in changed")
             EXTRA.unlink()
-    else:
+    elif fallback == OLD:
         install_config(release)
-    shell("systemctl", "daemon-reload")
+    else:
+        require(digest(release / EXTRA.name) == digest(fallback / EXTRA.name) == digest(EXTRA),
+                "configuration changed between plugin versions")
+    if OLD in (release, fallback):
+        shell("systemctl", "daemon-reload")
     activate_link(release)
     shell("systemctl", "restart", UNIT)
 
 
-def staged(release):
-    if not os.path.lexists(release):
-        return False
+def installed(release, previous, manifest):
     require(not release.is_symlink() and release.is_dir(), "unexpected release path")
     for subdir in (release, release / "profile", release / "web"):
         st = subdir.lstat()
         require(stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022, "unsafe directory")
-    require((release / "previous").is_symlink() and (release / "previous").resolve() == OLD,
+    require((release / "previous").is_symlink() and (release / "previous").resolve() == previous,
             "incorrect rollback link")
     verify(release, FILES)
-    require(digest(release / "SHA256SUMS") == digest(HERE / "SHA256SUMS"), "release differs")
+    require(digest(release / "SHA256SUMS") == manifest, "release differs")
+
+
+def staged(release, previous):
+    if not os.path.lexists(release):
+        return False
+    installed(release, previous, digest(HERE / "SHA256SUMS"))
     return True
 
 
-def stage(release):
-    if staged(release):
+def copy_artifact(source, previous, dest, mode):
+    # Only immutable previously verified binaries can be reused. Do not modify
+    # metadata or contents of the file after linking. Fail closed on any drift.
+    old = previous / source.name
+    trusted(old)
+    require(stat.S_IMODE(old.stat().st_mode) == mode and digest(source) == digest(old),
+            "unexpected artifact change")
+    os.link(old, dest, follow_symlinks=False)
+
+
+def stage(release, previous):
+    if staged(release, previous):
         return
-    required = sum((HERE / name).stat().st_size for name in FILES) + (8 << 20)
+    required = sum((HERE / name).stat().st_size for name in FILES
+                   if previous == OLD or name not in ARTIFACTS) + (8 << 20)
     require(shutil.disk_usage(ROOT).free > required, "space required for rollback-safe installation")
     with tempfile.TemporaryDirectory(prefix=".prepare-", dir=ROOT / "releases") as temp:
         target = Path(temp) / "new"
@@ -238,11 +260,14 @@ def stage(release):
         (target / "profile").mkdir(mode=0o700)
         for name in (*FILES, "SHA256SUMS"):
             dest = target / name
-            shutil.copyfile(HERE / name, dest)
             mode = 0o600 if name.endswith(".ko") else 0o755 if name == "n1-codec-engine-arm64" else 0o644
-            dest.chmod(mode)
+            if previous != OLD and name in ARTIFACTS:
+                copy_artifact(HERE / name, (previous / name).parent, dest, mode)
+            else:
+                shutil.copyfile(HERE / name, dest)
+                dest.chmod(mode)
         verify(target, FILES)
-        (target / "previous").symlink_to(OLD)
+        (target / "previous").symlink_to(previous)
         shell("/usr/bin/python3", "-IB", str(target / "hardware.py"), "--check-profile")
         target.rename(release)
 
@@ -257,16 +282,24 @@ def upgrade(action):
     require(re.fullmatch("[0-9a-f]{40}", commit), "missing revision")
     candidate = ROOT / "releases" / ("plugin-" + commit[:12])
     rollback = action == "rollback"
-    old, new = (candidate, OLD) if rollback else (OLD, candidate)
+    previous = (candidate / "previous").resolve() if rollback else CURRENT.resolve()
+    require(previous in (OLD, FIRST) and candidate not in (OLD, FIRST), "unsupported predecessor")
+    old, new = (candidate, previous) if rollback else (previous, candidate)
     require(CURRENT.resolve() == old, "unexpected running release")
     baseline()
-    if rollback:
-        require(HERE == candidate and staged(candidate), "use the installed rollback script")
+    if previous == FIRST:
+        installed(FIRST, OLD, FIRST_HASH)
+        for name in (*ARTIFACTS, EXTRA.name, "hardware.py", "control.py", "monitor.py"):
+            require(digest(HERE / name) == digest(FIRST / name), "unexpected runtime change")
+    if old == OLD:
+        require(not os.path.lexists(EXTRA), "profile override exists")
+    else:
         trusted(EXTRA)
         require(digest(EXTRA) == digest(HERE / EXTRA.name), "profile override differs")
+    ready = staged(candidate, previous)
+    if rollback:
+        require(HERE == candidate and ready, "use the installed rollback script")
     else:
-        require(not os.path.lexists(EXTRA), "profile override exists")
-        staged(candidate)
         shell("/usr/bin/python3", "-IB", str(HERE / "hardware.py"), "--check-profile")
     require(shell("systemctl", "is-enabled", UNIT) == "enabled", "expected auto-start")
     require(shell("systemctl", "is-active", UNIT) == "active", "expected active controller")
@@ -275,21 +308,21 @@ def upgrade(action):
     camera = stock()
     before = identity()
     guards = protection()
-    idle(host, rollback)
+    idle(host, old != OLD)
     stopped_experiments()
     print("Verified release, baseline, camera, broker and OneKVM health", flush=True)
     if action == "check":
         return
     if not rollback:
-        stage(candidate)
-        require(staged(candidate), "incomplete release")
-    switch(host, rollback, candidate, old, new, before, guards, camera)
+        stage(candidate, previous)
+        require(staged(candidate, previous), "incomplete release")
+    switch(host, candidate, old, new, before, guards, camera)
 
 
-def switch(host, rollback, candidate, old, new, before, guards, camera):
+def switch(host, candidate, old, new, before, guards, camera):
     with LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        idle(host, rollback)
+        idle(host, old != OLD)
         require(stock() == camera and identity() == before, "baseline changed during staging")
         require(CURRENT.resolve() == old, "concurrent switch")
         try:
@@ -304,12 +337,13 @@ def switch(host, rollback, candidate, old, new, before, guards, camera):
             if CURRENT.resolve() == new:
                 set_version(old, new)
             else:
-                if rollback:
-                    if not EXTRA.exists():
-                        install_config(candidate)
-                elif EXTRA.exists() and not EXTRA.is_symlink() and digest(EXTRA) == digest(HERE / EXTRA.name):
-                    EXTRA.unlink()
-                shell("systemctl", "daemon-reload")
+                if old == OLD:
+                    if EXTRA.exists() and not EXTRA.is_symlink() and digest(EXTRA) == digest(HERE / EXTRA.name):
+                        EXTRA.unlink()
+                elif new == OLD and not os.path.lexists(EXTRA):
+                    install_config(candidate)
+                if OLD in (old, new):
+                    shell("systemctl", "daemon-reload")
                 shell("systemctl", "restart", UNIT)
             healthy(host, old, before, guards, camera)
             print("Verified automatic rollback", flush=True)
