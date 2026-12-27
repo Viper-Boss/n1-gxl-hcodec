@@ -1,5 +1,7 @@
 # 3390 控制台 · 采集卡直连候选
 
+> [现行独立插件与操作说明](../../plugin/README.zh-CN.md) · [增强档实测](../../plugin/evidence/RESULTS.zh-CN.md) · 本文保留早期版本的设计和测试记录。
+
 [English](UVC-CONSOLE.md) · [控制台补丁](uvc-direct-console.patch) · [引擎补丁](uvc-direct.patch) · [上轮实拍](UVC-DIRECT.zh-CN.md)
 
 [直采合并补丁、HCODEC 固定索引与对照结果](UVC-IMPORTS.zh-CN.md)

@@ -1,8 +1,10 @@
 # Independent N1 video service architecture
 
+> [Current standalone plugin](../../plugin/README.md) · [Enhanced profile results](../../plugin/evidence/RESULTS.md) · This page preserves earlier design and test records.
+
 [中文](ARCHITECTURE.zh-CN.md) · [Independent service source bundle](n1-codec-source.tar.gz)
 
-**[Direct camera switch and UI preview](UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The console candidate passed local checks and awaits N1 deployment.
+**[Direct camera switch and UI preview](UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. Historical candidate. The current console is deployed. Live direct capture still needs separate validation.
 
 [HCODEC workspace candidate and offline tests (20 → 17 MiB, off by default)](HCODEC-WORKSPACE.md)
 

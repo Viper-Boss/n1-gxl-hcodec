@@ -1,0 +1,2564 @@
+{
+  "cpu30": {
+    "run": {
+      "version": "2026.12.27",
+      "target_kbps": 3000,
+      "frames": 697,
+      "elapsed_ms": 23365,
+      "mean_fps": 29.830943719238178,
+      "mean_mbps": 5.314074555959769,
+      "peak_mbps": 7.742807157057654,
+      "errors": 0,
+      "drops": 1,
+      "p_frames": 673,
+      "p_late": 9,
+      "p1_frames": 24,
+      "p1_late": 9,
+      "p_max_us": 38110,
+      "p95_upper_us": 20120,
+      "p99_upper_us": 33400,
+      "p_worst_window": {
+        "hcodec_window": 3,
+        "fps": 30,
+        "p_frames": 29,
+        "p_late": 1,
+        "p1_frames": 1,
+        "p1_late": 1,
+        "p_max_us": 38110,
+        "p95_us": 20611,
+        "p1_max_us": 38110,
+        "idr_frames": 1,
+        "idr_max_us": 13119,
+        "p_cpu": 29,
+        "p_hw": 0,
+        "p_cpu_us": 503627,
+        "p_hw_us": 0,
+        "idr_bytes": 54014,
+        "p_bytes": 651890,
+        "submit_us": 384,
+        "capture_us": 31049,
+        "output_us": 6,
+        "finish_us": 6670,
+        "qbuf_us": 364,
+        "poll_us": 30996,
+        "capture_dq_us": 50,
+        "slow_cpu": true,
+        "slow_p1": true
+      },
+      "p1_max_us": 38110,
+      "idr_max_us": 35388,
+      "p_cpu": 673,
+      "p_hw": 0,
+      "idr_frames": 24,
+      "held": 0,
+      "resumed": 0,
+      "max_hold_us": 0,
+      "drop_stages": {
+        "mailbox_drops": 0,
+        "scheduler_drops": 1,
+        "decode_drops": 0,
+        "ready_drops": 0
+      },
+      "out_of_order": 0,
+      "replaced": 0,
+      "ingest_frames": 697,
+      "ingest_mean_us": 47158.440459110476,
+      "ingest_p95_upper_us": 55800,
+      "ingest_max_us": 89520,
+      "cma_min_bytes": 21454848,
+      "temperature_max_c": 52,
+      "rtp_drops": 0,
+      "rtp_timeouts": 0,
+      "mode": "software",
+      "direct": false,
+      "tuned": false,
+      "capture": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "source_fps": 30
+      },
+      "lease": "restored",
+      "h264_bytes": 15520419,
+      "mode_code": "S"
+    },
+    "viewer": {
+      "received": 465,
+      "decoded": 465,
+      "rendered": 462,
+      "dropped": 0,
+      "lost": 0,
+      "freezes": 0,
+      "pli": 0,
+      "nack": 0,
+      "bytes": 9981644,
+      "decode": 0.18961999999999998,
+      "jitter": 18.283566999999998,
+      "emitted": 465,
+      "elapsed_ms": 15555.06494140625,
+      "rtt_med_ms": 4.0
+    },
+    "windows": {
+      "process.cpu_percent": [
+        93.128,
+        101.856,
+        110.142
+      ],
+      "process.pss_bytes": [
+        12214272,
+        18121426.824,
+        22171648
+      ],
+      "host.cpu_percent": [
+        32.688,
+        39.577,
+        50.732
+      ],
+      "host.temperature_c": [
+        50.0,
+        51.176,
+        52.0
+      ],
+      "host.memory_bytes": [
+        1047838720,
+        1058784677.647,
+        1066598400
+      ],
+      "engine.source_fps": [
+        29.47,
+        29.974,
+        30.969
+      ],
+      "engine.software_fps": [
+        28.856,
+        30.03,
+        30.693
+      ],
+      "engine.hardware_fps": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "engine.encode_ms": [
+        15.498,
+        16.883,
+        18.613
+      ],
+      "engine.software_ms": [
+        26.523,
+        29.168,
+        31.393
+      ],
+      "engine.hardware_ms": null,
+      "transport.rtp_queue_peak": [
+        1,
+        1.294,
+        2
+      ],
+      "transport.rtp_send_max_us": [
+        29855,
+        46142.647,
+        61920
+      ]
+    },
+    "quality": {
+      "y": [
+        {
+          "ref": 1,
+          "sse": 699895,
+          "contrast": 516556,
+          "ssim": 0.994684
+        },
+        {
+          "ref": 4,
+          "sse": 730348,
+          "contrast": 516556,
+          "ssim": 0.994618
+        },
+        {
+          "ref": 6,
+          "sse": 732106,
+          "contrast": 516556,
+          "ssim": 0.994774
+        },
+        {
+          "ref": 7,
+          "sse": 684370,
+          "contrast": 516556,
+          "ssim": 0.994926
+        },
+        {
+          "ref": 9,
+          "sse": 693835,
+          "contrast": 516556,
+          "ssim": 0.994732
+        },
+        {
+          "ref": 11,
+          "sse": 688054,
+          "contrast": 516556,
+          "ssim": 0.994838
+        },
+        {
+          "ref": 1,
+          "sse": 67760883,
+          "contrast": 185642,
+          "ssim": 0.813639
+        },
+        {
+          "ref": 1,
+          "sse": 67760883,
+          "contrast": 185642,
+          "ssim": 0.813639
+        },
+        {
+          "ref": 4,
+          "sse": 778432,
+          "contrast": 516539,
+          "ssim": 0.994433
+        },
+        {
+          "ref": 5,
+          "sse": 746354,
+          "contrast": 516539,
+          "ssim": 0.994506
+        },
+        {
+          "ref": 7,
+          "sse": 749554,
+          "contrast": 516539,
+          "ssim": 0.994692
+        },
+        {
+          "ref": 9,
+          "sse": 736796,
+          "contrast": 516539,
+          "ssim": 0.994404
+        },
+        {
+          "ref": 11,
+          "sse": 735714,
+          "contrast": 516539,
+          "ssim": 0.994649
+        },
+        {
+          "ref": 0,
+          "sse": 738809,
+          "contrast": 516539,
+          "ssim": 0.994698
+        },
+        {
+          "ref": 2,
+          "sse": 739489,
+          "contrast": 516539,
+          "ssim": 0.994616
+        },
+        {
+          "ref": 3,
+          "sse": 740597,
+          "contrast": 516539,
+          "ssim": 0.994736
+        }
+      ],
+      "canvas": [
+        {
+          "ref": 8,
+          "sse": 718544,
+          "contrast": 515703,
+          "ssim": 0.994787,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 1,
+          "sse": 713039,
+          "contrast": 515703,
+          "ssim": 0.994639,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 6,
+          "sse": 709249,
+          "contrast": 515703,
+          "ssim": 0.994773,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 11,
+          "sse": 692546,
+          "contrast": 515703,
+          "ssim": 0.994926,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 4,
+          "sse": 801660,
+          "contrast": 515703,
+          "ssim": 0.994053,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 9,
+          "sse": 733857,
+          "contrast": 515703,
+          "ssim": 0.99445,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        }
+      ]
+    },
+    "checks": {
+      "stock": true,
+      "uvc30": true,
+      "onekvm_unchanged": true,
+      "cma_fail": 0,
+      "warnings": 0
+    }
+  },
+  "vdec30": {
+    "run": {
+      "version": "2026.12.27",
+      "target_kbps": 3000,
+      "frames": 908,
+      "elapsed_ms": 30342,
+      "mean_fps": 29.925515786698305,
+      "mean_mbps": 5.258466548019247,
+      "peak_mbps": 8.866782266009853,
+      "errors": 0,
+      "drops": 0,
+      "p_frames": 877,
+      "p_late": 22,
+      "p1_frames": 31,
+      "p1_late": 22,
+      "p_max_us": 37197,
+      "p95_upper_us": 20770,
+      "p99_upper_us": 34410,
+      "p_worst_window": {
+        "hcodec_window": 4,
+        "fps": 30,
+        "p_frames": 29,
+        "p_late": 1,
+        "p1_frames": 1,
+        "p1_late": 1,
+        "p_max_us": 37197,
+        "p95_us": 19017,
+        "p1_max_us": 37197,
+        "idr_frames": 1,
+        "idr_max_us": 13526,
+        "p_cpu": 0,
+        "p_hw": 29,
+        "p_cpu_us": 0,
+        "p_hw_us": 526679,
+        "idr_bytes": 58707,
+        "p_bytes": 503310,
+        "submit_us": 294,
+        "capture_us": 30388,
+        "output_us": 29,
+        "finish_us": 6482,
+        "qbuf_us": 230,
+        "poll_us": 30283,
+        "capture_dq_us": 95,
+        "slow_cpu": false,
+        "slow_p1": true
+      },
+      "p1_max_us": 37197,
+      "idr_max_us": 34119,
+      "p_cpu": 0,
+      "p_hw": 877,
+      "idr_frames": 31,
+      "held": 0,
+      "resumed": 0,
+      "max_hold_us": 0,
+      "drop_stages": {
+        "mailbox_drops": 0,
+        "scheduler_drops": 0,
+        "decode_drops": 0,
+        "ready_drops": 0
+      },
+      "out_of_order": 0,
+      "replaced": 0,
+      "ingest_frames": 908,
+      "ingest_mean_us": 50671.71035242291,
+      "ingest_p95_upper_us": 58400,
+      "ingest_max_us": 77591,
+      "cma_min_bytes": 12836864,
+      "temperature_max_c": 50,
+      "rtp_drops": 0,
+      "rtp_timeouts": 0,
+      "mode": "hardware",
+      "direct": false,
+      "tuned": false,
+      "capture": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "source_fps": 30
+      },
+      "lease": "restored",
+      "h264_bytes": 19944049,
+      "mode_code": "H"
+    },
+    "viewer": {
+      "received": 648,
+      "decoded": 647,
+      "rendered": 640,
+      "dropped": 0,
+      "lost": 0,
+      "freezes": 0,
+      "pli": 0,
+      "nack": 0,
+      "bytes": 14346190,
+      "decode": 0.247016,
+      "jitter": 32.158497,
+      "emitted": 647,
+      "elapsed_ms": 21593.05517578125,
+      "rtt_med_ms": 5.0
+    },
+    "windows": {
+      "process.cpu_percent": [
+        17.388,
+        27.652,
+        33.069
+      ],
+      "process.pss_bytes": [
+        12091392,
+        18727268.174,
+        22065152
+      ],
+      "host.cpu_percent": [
+        22.464,
+        27.758,
+        33.478
+      ],
+      "host.temperature_c": [
+        47.0,
+        48.0,
+        50.0
+      ],
+      "host.memory_bytes": [
+        1046818816,
+        1059917824,
+        1070809088
+      ],
+      "engine.source_fps": [
+        29.47,
+        29.982,
+        30.723
+      ],
+      "engine.software_fps": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "engine.hardware_fps": [
+        29.47,
+        30.026,
+        30.907
+      ],
+      "engine.encode_ms": [
+        15.065,
+        15.605,
+        17.536
+      ],
+      "engine.software_ms": null,
+      "engine.hardware_ms": [
+        32.418,
+        32.549,
+        32.718
+      ],
+      "transport.rtp_queue_peak": [
+        1,
+        1.957,
+        2
+      ],
+      "transport.rtp_send_max_us": [
+        40844,
+        56731.652,
+        69069
+      ]
+    },
+    "quality": {
+      "y": [
+        {
+          "ref": 8,
+          "sse": 17508314,
+          "contrast": 256349,
+          "ssim": 0.964252
+        },
+        {
+          "ref": 10,
+          "sse": 17535109,
+          "contrast": 256349,
+          "ssim": 0.964141
+        },
+        {
+          "ref": 0,
+          "sse": 17575549,
+          "contrast": 256349,
+          "ssim": 0.964113
+        },
+        {
+          "ref": 1,
+          "sse": 17580513,
+          "contrast": 256349,
+          "ssim": 0.96416
+        },
+        {
+          "ref": 3,
+          "sse": 17802779,
+          "contrast": 256349,
+          "ssim": 0.962775
+        },
+        {
+          "ref": 4,
+          "sse": 17817737,
+          "contrast": 256349,
+          "ssim": 0.962779
+        },
+        {
+          "ref": 6,
+          "sse": 63325928,
+          "contrast": 97010,
+          "ssim": 0.830396
+        },
+        {
+          "ref": 6,
+          "sse": 63325928,
+          "contrast": 97010,
+          "ssim": 0.830396
+        },
+        {
+          "ref": 10,
+          "sse": 17223613,
+          "contrast": 259177,
+          "ssim": 0.965406
+        },
+        {
+          "ref": 11,
+          "sse": 17232963,
+          "contrast": 259177,
+          "ssim": 0.965016
+        },
+        {
+          "ref": 1,
+          "sse": 17304366,
+          "contrast": 259177,
+          "ssim": 0.965258
+        },
+        {
+          "ref": 3,
+          "sse": 17475936,
+          "contrast": 259177,
+          "ssim": 0.964019
+        },
+        {
+          "ref": 4,
+          "sse": 17477986,
+          "contrast": 259177,
+          "ssim": 0.963902
+        },
+        {
+          "ref": 6,
+          "sse": 17304517,
+          "contrast": 259177,
+          "ssim": 0.964869
+        },
+        {
+          "ref": 8,
+          "sse": 17193388,
+          "contrast": 259177,
+          "ssim": 0.965352
+        },
+        {
+          "ref": 9,
+          "sse": 17237498,
+          "contrast": 259177,
+          "ssim": 0.965127
+        }
+      ],
+      "canvas": [
+        {
+          "ref": 5,
+          "sse": 17670061,
+          "contrast": 256353,
+          "ssim": 0.963584,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 10,
+          "sse": 17535890,
+          "contrast": 256353,
+          "ssim": 0.964111,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 2,
+          "sse": 17808806,
+          "contrast": 256285,
+          "ssim": 0.96304,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 7,
+          "sse": 17586060,
+          "contrast": 256341,
+          "ssim": 0.963596,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 11,
+          "sse": 17571239,
+          "contrast": 256341,
+          "ssim": 0.963782,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 3,
+          "sse": 17791151,
+          "contrast": 256341,
+          "ssim": 0.962856,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        }
+      ]
+    },
+    "checks": {
+      "stock": true,
+      "uvc30": true,
+      "onekvm_unchanged": true,
+      "cma_fail": 0,
+      "warnings": 0
+    }
+  },
+  "plus30": {
+    "run": {
+      "version": "2026.12.27",
+      "target_kbps": 3000,
+      "frames": 1012,
+      "elapsed_ms": 33809,
+      "mean_fps": 29.932858114703187,
+      "mean_mbps": 2.766343872933243,
+      "peak_mbps": 5.0317865612648225,
+      "errors": 0,
+      "drops": 0,
+      "p_frames": 1003,
+      "p_late": 0,
+      "p1_frames": 9,
+      "p1_late": 0,
+      "p_max_us": 16978,
+      "p95_upper_us": 15560,
+      "p99_upper_us": 15930,
+      "p_worst_window": {
+        "hcodec_window": 15,
+        "fps": 30,
+        "p_frames": 30,
+        "p_late": 0,
+        "p1_frames": 1,
+        "p1_late": 0,
+        "p_max_us": 16978,
+        "p95_us": 15419,
+        "p1_max_us": 15210,
+        "idr_frames": 1,
+        "idr_max_us": 12280,
+        "p_cpu": 0,
+        "p_hw": 30,
+        "p_cpu_us": 0,
+        "p_hw_us": 450935,
+        "idr_bytes": 196381,
+        "p_bytes": 426661,
+        "submit_us": 2363,
+        "capture_us": 14570,
+        "output_us": 7,
+        "finish_us": 36,
+        "qbuf_us": 268,
+        "poll_us": 14504,
+        "capture_dq_us": 61,
+        "slow_cpu": false,
+        "slow_p1": false
+      },
+      "p1_max_us": 15626,
+      "idr_max_us": 28593,
+      "p_cpu": 0,
+      "p_hw": 1003,
+      "idr_frames": 9,
+      "held": 0,
+      "resumed": 0,
+      "max_hold_us": 0,
+      "drop_stages": {
+        "mailbox_drops": 0,
+        "scheduler_drops": 0,
+        "decode_drops": 0,
+        "ready_drops": 0
+      },
+      "out_of_order": 0,
+      "replaced": 0,
+      "ingest_frames": 1012,
+      "ingest_mean_us": 49146.071146245056,
+      "ingest_p95_upper_us": 52200,
+      "ingest_max_us": 68902,
+      "cma_min_bytes": 17424384,
+      "temperature_max_c": 50,
+      "rtp_drops": 0,
+      "rtp_timeouts": 0,
+      "mode": "hardware",
+      "direct": false,
+      "tuned": true,
+      "capture": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30,
+        "source_fps": 30
+      },
+      "lease": "restored",
+      "h264_bytes": 11690915,
+      "mode_code": "P"
+    },
+    "viewer": {
+      "received": 785,
+      "decoded": 785,
+      "rendered": 784,
+      "dropped": 0,
+      "lost": 0,
+      "freezes": 0,
+      "pli": 0,
+      "nack": 0,
+      "bytes": 9008822,
+      "decode": 0.307933,
+      "jitter": 15.698937,
+      "emitted": 785,
+      "elapsed_ms": 26179.512939453125,
+      "rtt_med_ms": 5.0
+    },
+    "windows": {
+      "process.cpu_percent": [
+        17.434,
+        21.646,
+        28.573
+      ],
+      "process.pss_bytes": [
+        13111296,
+        17828864,
+        22339584
+      ],
+      "host.cpu_percent": [
+        19.855,
+        25.236,
+        32.767
+      ],
+      "host.temperature_c": [
+        47.0,
+        48.393,
+        50.0
+      ],
+      "host.memory_bytes": [
+        1048465408,
+        1056487277.714,
+        1066299392
+      ],
+      "engine.source_fps": [
+        29.499,
+        29.996,
+        30.938
+      ],
+      "engine.software_fps": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "engine.hardware_fps": [
+        29.47,
+        29.96,
+        30.632
+      ],
+      "engine.encode_ms": [
+        14.686,
+        14.923,
+        15.376
+      ],
+      "engine.software_ms": null,
+      "engine.hardware_ms": [
+        32.459,
+        32.62,
+        32.759
+      ],
+      "transport.rtp_queue_peak": [
+        1,
+        1,
+        1
+      ],
+      "transport.rtp_send_max_us": [
+        3990,
+        13007.536,
+        38869
+      ]
+    },
+    "quality": {
+      "y": [
+        {
+          "ref": 4,
+          "sse": 1613350,
+          "contrast": 514119,
+          "ssim": 0.990853
+        },
+        {
+          "ref": 7,
+          "sse": 1658881,
+          "contrast": 514119,
+          "ssim": 0.988455
+        },
+        {
+          "ref": 9,
+          "sse": 1545905,
+          "contrast": 514119,
+          "ssim": 0.989437
+        },
+        {
+          "ref": 11,
+          "sse": 1533467,
+          "contrast": 514831,
+          "ssim": 0.99125
+        },
+        {
+          "ref": 0,
+          "sse": 1538444,
+          "contrast": 515377,
+          "ssim": 0.991707
+        },
+        {
+          "ref": 2,
+          "sse": 1487972,
+          "contrast": 515832,
+          "ssim": 0.991227
+        },
+        {
+          "ref": 4,
+          "sse": 1464673,
+          "contrast": 515877,
+          "ssim": 0.990513
+        },
+        {
+          "ref": 6,
+          "sse": 1401272,
+          "contrast": 516174,
+          "ssim": 0.990617
+        },
+        {
+          "ref": 7,
+          "sse": 1374221,
+          "contrast": 516199,
+          "ssim": 0.989932
+        },
+        {
+          "ref": 9,
+          "sse": 1349045,
+          "contrast": 516273,
+          "ssim": 0.989718
+        },
+        {
+          "ref": 11,
+          "sse": 1277385,
+          "contrast": 517119,
+          "ssim": 0.990592
+        },
+        {
+          "ref": 1,
+          "sse": 1274352,
+          "contrast": 517182,
+          "ssim": 0.99202
+        },
+        {
+          "ref": 3,
+          "sse": 1358669,
+          "contrast": 517518,
+          "ssim": 0.991461
+        },
+        {
+          "ref": 4,
+          "sse": 1329834,
+          "contrast": 517654,
+          "ssim": 0.991583
+        },
+        {
+          "ref": 6,
+          "sse": 1256940,
+          "contrast": 518277,
+          "ssim": 0.990161
+        },
+        {
+          "ref": 8,
+          "sse": 1190220,
+          "contrast": 518304,
+          "ssim": 0.990449
+        }
+      ],
+      "canvas": [
+        {
+          "ref": 8,
+          "sse": 1593672,
+          "contrast": 513012,
+          "ssim": 0.989558,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 2,
+          "sse": 1556105,
+          "contrast": 513308,
+          "ssim": 0.991999,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 7,
+          "sse": 1635817,
+          "contrast": 513308,
+          "ssim": 0.989204,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 0,
+          "sse": 1563131,
+          "contrast": 513308,
+          "ssim": 0.990728,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 5,
+          "sse": 1605802,
+          "contrast": 513308,
+          "ssim": 0.989855,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 11,
+          "sse": 1549682,
+          "contrast": 513308,
+          "ssim": 0.990296,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        }
+      ]
+    },
+    "checks": {
+      "stock": true,
+      "uvc30": true,
+      "onekvm_unchanged": true,
+      "cma_fail": 0,
+      "warnings": 0
+    }
+  },
+  "mixed60": {
+    "run": {
+      "version": "2026.12.27",
+      "target_kbps": 3000,
+      "frames": 1068,
+      "elapsed_ms": 30146,
+      "mean_fps": 35.42758574935315,
+      "mean_mbps": 6.107185298215352,
+      "peak_mbps": 10.462051896207585,
+      "errors": 0,
+      "drops": 734,
+      "p_frames": 1050,
+      "p_late": 1050,
+      "p1_frames": 18,
+      "p1_late": 18,
+      "p_max_us": 38301,
+      "p95_upper_us": 31940,
+      "p99_upper_us": 33780,
+      "p_worst_window": {
+        "hcodec_window": 17,
+        "fps": 60,
+        "p_frames": 34,
+        "p_late": 34,
+        "p1_frames": 1,
+        "p1_late": 1,
+        "p_max_us": 38301,
+        "p95_us": 32374,
+        "p1_max_us": 38301,
+        "idr_frames": 1,
+        "idr_max_us": 13333,
+        "p_cpu": 22,
+        "p_hw": 12,
+        "p_cpu_us": 630216,
+        "p_hw_us": 355991,
+        "idr_bytes": 51007,
+        "p_bytes": 760172,
+        "submit_us": 194,
+        "capture_us": 37698,
+        "output_us": 7,
+        "finish_us": 402,
+        "qbuf_us": 174,
+        "poll_us": 37665,
+        "capture_dq_us": 27,
+        "slow_cpu": false,
+        "slow_p1": true
+      },
+      "p1_max_us": 38301,
+      "idr_max_us": 42216,
+      "p_cpu": 686,
+      "p_hw": 364,
+      "idr_frames": 18,
+      "held": 0,
+      "resumed": 0,
+      "max_hold_us": 0,
+      "drop_stages": {
+        "mailbox_drops": 0,
+        "scheduler_drops": 4,
+        "decode_drops": 34,
+        "ready_drops": 696
+      },
+      "out_of_order": 4,
+      "replaced": 692,
+      "ingest_frames": 1068,
+      "ingest_mean_us": 95477.7968164794,
+      "ingest_p95_upper_us": 108400,
+      "ingest_max_us": 116743,
+      "cma_min_bytes": 7790592,
+      "temperature_max_c": 54,
+      "rtp_drops": 0,
+      "rtp_timeouts": 0,
+      "mode": "hybrid",
+      "direct": false,
+      "tuned": false,
+      "capture": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60,
+        "source_fps": 60
+      },
+      "lease": "restored",
+      "h264_bytes": 23013401,
+      "mode_code": "M"
+    },
+    "viewer": {
+      "received": 788,
+      "decoded": 789,
+      "rendered": 788,
+      "dropped": 0,
+      "lost": 0,
+      "freezes": 0,
+      "pli": 0,
+      "nack": 0,
+      "bytes": 17280535,
+      "decode": 0.291682,
+      "jitter": 19.035877,
+      "emitted": 789,
+      "elapsed_ms": 22328.713134765625,
+      "rtt_med_ms": 5.0
+    },
+    "windows": {
+      "process.cpu_percent": [
+        110.35,
+        116.64,
+        123.222
+      ],
+      "process.pss_bytes": [
+        12812288,
+        19602773.333,
+        22339584
+      ],
+      "host.cpu_percent": [
+        44.903,
+        51.028,
+        57.039
+      ],
+      "host.temperature_c": [
+        51.0,
+        51.792,
+        53.0
+      ],
+      "host.memory_bytes": [
+        1061187584,
+        1074399914.667,
+        1085526016
+      ],
+      "engine.source_fps": [
+        59.113,
+        60.002,
+        60.939
+      ],
+      "engine.software_fps": [
+        27.972,
+        32.856,
+        35.679
+      ],
+      "engine.hardware_fps": [
+        23.739,
+        25.568,
+        26.919
+      ],
+      "engine.encode_ms": [
+        27.693,
+        28.276,
+        28.974
+      ],
+      "engine.software_ms": [
+        27.66,
+        29.17,
+        32.727
+      ],
+      "engine.hardware_ms": [
+        32.331,
+        32.668,
+        32.987
+      ],
+      "transport.rtp_queue_peak": [
+        1,
+        1,
+        1
+      ],
+      "transport.rtp_send_max_us": [
+        6366,
+        10007,
+        22303
+      ]
+    },
+    "quality": {
+      "y": [
+        {
+          "ref": 11,
+          "sse": 77094931,
+          "contrast": 105054,
+          "ssim": 0.77819
+        },
+        {
+          "ref": 5,
+          "sse": 78525838,
+          "contrast": 95104,
+          "ssim": 0.773873
+        },
+        {
+          "ref": 8,
+          "sse": 78129889,
+          "contrast": 101670,
+          "ssim": 0.778503
+        },
+        {
+          "ref": 1,
+          "sse": 73009842,
+          "contrast": 134071,
+          "ssim": 0.790764
+        },
+        {
+          "ref": 4,
+          "sse": 75222433,
+          "contrast": 168458,
+          "ssim": 0.785155
+        },
+        {
+          "ref": 5,
+          "sse": 82601585,
+          "contrast": 86146,
+          "ssim": 0.760885
+        },
+        {
+          "ref": 10,
+          "sse": 84503041,
+          "contrast": 68952,
+          "ssim": 0.756351
+        },
+        {
+          "ref": 1,
+          "sse": 82279529,
+          "contrast": 91434,
+          "ssim": 0.759241
+        },
+        {
+          "ref": 5,
+          "sse": 84204221,
+          "contrast": 70244,
+          "ssim": 0.752743
+        },
+        {
+          "ref": 8,
+          "sse": 75914450,
+          "contrast": 141234,
+          "ssim": 0.784422
+        },
+        {
+          "ref": 0,
+          "sse": 81081247,
+          "contrast": 97114,
+          "ssim": 0.764816
+        },
+        {
+          "ref": 3,
+          "sse": 84125110,
+          "contrast": 90088,
+          "ssim": 0.75488
+        },
+        {
+          "ref": 5,
+          "sse": 82878755,
+          "contrast": 83746,
+          "ssim": 0.757618
+        },
+        {
+          "ref": 9,
+          "sse": 74891661,
+          "contrast": 139960,
+          "ssim": 0.789528
+        },
+        {
+          "ref": 0,
+          "sse": 81918215,
+          "contrast": 88887,
+          "ssim": 0.759932
+        },
+        {
+          "ref": 3,
+          "sse": 75508106,
+          "contrast": 140172,
+          "ssim": 0.784248
+        }
+      ],
+      "canvas": [
+        {
+          "ref": 10,
+          "sse": 71722763,
+          "contrast": 153096,
+          "ssim": 0.801278,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 7,
+          "sse": 71871920,
+          "contrast": 141631,
+          "ssim": 0.799437,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 3,
+          "sse": 81469641,
+          "contrast": 88553,
+          "ssim": 0.765154,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 11,
+          "sse": 72286834,
+          "contrast": 141159,
+          "ssim": 0.798678,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 8,
+          "sse": 72297876,
+          "contrast": 136578,
+          "ssim": 0.801765,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 3,
+          "sse": 73411148,
+          "contrast": 141374,
+          "ssim": 0.800358,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        }
+      ]
+    },
+    "checks": {
+      "stock": true,
+      "uvc30": true,
+      "onekvm_unchanged": true,
+      "cma_fail": 0,
+      "warnings": 0
+    }
+  },
+  "plus60": {
+    "run": {
+      "version": "2026.12.27",
+      "target_kbps": 3000,
+      "frames": 2677,
+      "elapsed_ms": 44825,
+      "mean_fps": 59.721137757947574,
+      "mean_mbps": 2.7706697601784716,
+      "peak_mbps": 4.182331678252234,
+      "errors": 0,
+      "drops": 9,
+      "p_frames": 2664,
+      "p_late": 13,
+      "p1_frames": 13,
+      "p1_late": 0,
+      "p_max_us": 18897,
+      "p95_upper_us": 16070,
+      "p99_upper_us": 16390,
+      "p_worst_window": {
+        "hcodec_window": 38,
+        "fps": 60,
+        "p_frames": 61,
+        "p_late": 2,
+        "p1_frames": 0,
+        "p1_late": 0,
+        "p_max_us": 18897,
+        "p95_us": 16117,
+        "p1_max_us": 0,
+        "idr_frames": 0,
+        "idr_max_us": 0,
+        "p_cpu": 35,
+        "p_hw": 26,
+        "p_cpu_us": 519107,
+        "p_hw_us": 412003,
+        "idr_bytes": 0,
+        "p_bytes": 348670,
+        "submit_us": 141,
+        "capture_us": 18700,
+        "output_us": 10,
+        "finish_us": 44,
+        "qbuf_us": 121,
+        "poll_us": 18621,
+        "capture_dq_us": 74,
+        "slow_cpu": false,
+        "slow_p1": false
+      },
+      "p1_max_us": 16577,
+      "idr_max_us": 34795,
+      "p_cpu": 1521,
+      "p_hw": 1143,
+      "idr_frames": 13,
+      "held": 10,
+      "resumed": 10,
+      "max_hold_us": 4284,
+      "drop_stages": {
+        "mailbox_drops": 1,
+        "scheduler_drops": 0,
+        "decode_drops": 0,
+        "ready_drops": 8
+      },
+      "out_of_order": 7,
+      "replaced": 1,
+      "ingest_frames": 2677,
+      "ingest_mean_us": 49238.84422861412,
+      "ingest_p95_upper_us": 56600,
+      "ingest_max_us": 75357,
+      "cma_min_bytes": 8040448,
+      "temperature_max_c": 55,
+      "rtp_drops": 0,
+      "rtp_timeouts": 0,
+      "mode": "hybrid",
+      "direct": false,
+      "tuned": true,
+      "capture": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60,
+        "source_fps": 60
+      },
+      "lease": "restored",
+      "h264_bytes": 15524409,
+      "mode_code": "T"
+    },
+    "viewer": {
+      "received": 2086,
+      "decoded": 2085,
+      "rendered": 2082,
+      "dropped": 0,
+      "lost": 0,
+      "freezes": 0,
+      "pli": 0,
+      "nack": 0,
+      "bytes": 12166535,
+      "decode": 0.7142219999999999,
+      "jitter": 34.413231999999994,
+      "emitted": 2086,
+      "elapsed_ms": 34905.177001953125,
+      "rtt_med_ms": 5.0
+    },
+    "windows": {
+      "process.cpu_percent": [
+        109.94,
+        117.434,
+        128.515
+      ],
+      "process.pss_bytes": [
+        13955072,
+        19444154.811,
+        23003136
+      ],
+      "host.cpu_percent": [
+        40.436,
+        46.778,
+        68.293
+      ],
+      "host.temperature_c": [
+        51.0,
+        52.865,
+        54.0
+      ],
+      "host.memory_bytes": [
+        1050021888,
+        1064657338.811,
+        1074479104
+      ],
+      "engine.source_fps": [
+        59.113,
+        60.017,
+        60.939
+      ],
+      "engine.software_fps": [
+        31.589,
+        34.348,
+        37.624
+      ],
+      "engine.hardware_fps": [
+        22.908,
+        25.641,
+        27.916
+      ],
+      "engine.encode_ms": [
+        15.085,
+        15.281,
+        15.668
+      ],
+      "engine.software_ms": [
+        27.899,
+        29.127,
+        33.112
+      ],
+      "engine.hardware_ms": [
+        32.367,
+        32.519,
+        32.746
+      ],
+      "transport.rtp_queue_peak": [
+        1,
+        1.027,
+        2
+      ],
+      "transport.rtp_send_max_us": [
+        1970,
+        10210,
+        56031
+      ]
+    },
+    "quality": {
+      "y": [
+        {
+          "ref": 2,
+          "sse": 3813088,
+          "contrast": 498253,
+          "ssim": 0.986084
+        },
+        {
+          "ref": 7,
+          "sse": 3878106,
+          "contrast": 499053,
+          "ssim": 0.980552
+        },
+        {
+          "ref": 10,
+          "sse": 3808638,
+          "contrast": 500222,
+          "ssim": 0.982531
+        },
+        {
+          "ref": 1,
+          "sse": 3564474,
+          "contrast": 500882,
+          "ssim": 0.984828
+        },
+        {
+          "ref": 5,
+          "sse": 3578233,
+          "contrast": 502478,
+          "ssim": 0.98201
+        },
+        {
+          "ref": 8,
+          "sse": 3460020,
+          "contrast": 502510,
+          "ssim": 0.980744
+        },
+        {
+          "ref": 11,
+          "sse": 3356658,
+          "contrast": 502506,
+          "ssim": 0.984366
+        },
+        {
+          "ref": 2,
+          "sse": 3372295,
+          "contrast": 502506,
+          "ssim": 0.986024
+        },
+        {
+          "ref": 5,
+          "sse": 3475780,
+          "contrast": 502506,
+          "ssim": 0.983708
+        },
+        {
+          "ref": 9,
+          "sse": 3375811,
+          "contrast": 502574,
+          "ssim": 0.983697
+        },
+        {
+          "ref": 0,
+          "sse": 3338730,
+          "contrast": 502572,
+          "ssim": 0.985678
+        },
+        {
+          "ref": 3,
+          "sse": 3366079,
+          "contrast": 503313,
+          "ssim": 0.986536
+        },
+        {
+          "ref": 7,
+          "sse": 3334286,
+          "contrast": 504471,
+          "ssim": 0.980947
+        },
+        {
+          "ref": 10,
+          "sse": 3272439,
+          "contrast": 505273,
+          "ssim": 0.982533
+        },
+        {
+          "ref": 2,
+          "sse": 3092861,
+          "contrast": 505340,
+          "ssim": 0.987005
+        },
+        {
+          "ref": 6,
+          "sse": 3238220,
+          "contrast": 505340,
+          "ssim": 0.983604
+        }
+      ],
+      "canvas": [
+        {
+          "ref": 7,
+          "sse": 5051594,
+          "contrast": 496391,
+          "ssim": 0.97833,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 5,
+          "sse": 4903428,
+          "contrast": 496391,
+          "ssim": 0.978031,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 2,
+          "sse": 4273710,
+          "contrast": 496287,
+          "ssim": 0.982889,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 11,
+          "sse": 3949490,
+          "contrast": 496420,
+          "ssim": 0.985625,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 8,
+          "sse": 4396501,
+          "contrast": 496420,
+          "ssim": 0.977982,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 5,
+          "sse": 4158358,
+          "contrast": 496461,
+          "ssim": 0.98077,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        }
+      ]
+    },
+    "checks": {
+      "stock": true,
+      "uvc30": true,
+      "onekvm_unchanged": true,
+      "cma_fail": 0,
+      "warnings": 0
+    }
+  },
+  "early": {
+    "run": {
+      "version": "2026.12.27",
+      "target_kbps": 3000,
+      "frames": 2675,
+      "elapsed_ms": 44853,
+      "mean_fps": 59.6392660468642,
+      "mean_mbps": 2.7254146656856846,
+      "peak_mbps": 3.914759167492567,
+      "errors": 0,
+      "drops": 12,
+      "p_frames": 2663,
+      "p_late": 17,
+      "p1_frames": 12,
+      "p1_late": 0,
+      "p_max_us": 19795,
+      "p95_upper_us": 15900,
+      "p99_upper_us": 16330,
+      "p_worst_window": {
+        "hcodec_window": 38,
+        "fps": 60,
+        "p_frames": 58,
+        "p_late": 2,
+        "p1_frames": 0,
+        "p1_late": 0,
+        "p_max_us": 19795,
+        "p95_us": 16355,
+        "p1_max_us": 0,
+        "idr_frames": 0,
+        "idr_max_us": 0,
+        "p_cpu": 32,
+        "p_hw": 26,
+        "p_cpu_us": 475599,
+        "p_hw_us": 414446,
+        "idr_bytes": 0,
+        "p_bytes": 323162,
+        "submit_us": 256,
+        "capture_us": 19491,
+        "output_us": 9,
+        "finish_us": 38,
+        "qbuf_us": 233,
+        "poll_us": 19418,
+        "capture_dq_us": 69,
+        "slow_cpu": false,
+        "slow_p1": false
+      },
+      "p1_max_us": 16429,
+      "idr_max_us": 30481,
+      "p_cpu": 1558,
+      "p_hw": 1105,
+      "idr_frames": 12,
+      "held": 0,
+      "resumed": 0,
+      "max_hold_us": 0,
+      "drop_stages": {
+        "mailbox_drops": 0,
+        "scheduler_drops": 7,
+        "decode_drops": 0,
+        "ready_drops": 5
+      },
+      "cma_min_bytes": 7077888,
+      "temperature_max_c": 55,
+      "rtp_drops": 0,
+      "rtp_timeouts": 0,
+      "mode": "hybrid",
+      "direct": false,
+      "tuned": true,
+      "capture": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60,
+        "source_fps": 60
+      },
+      "lease": "restored",
+      "h264_bytes": 15280378,
+      "mode_code": "T"
+    },
+    "viewer": {
+      "received": 2088,
+      "decoded": 2088,
+      "rendered": 2088,
+      "dropped": 0,
+      "lost": 0,
+      "freezes": 0,
+      "pli": 0,
+      "nack": 0,
+      "bytes": 11830017,
+      "decode": 0.829094,
+      "jitter": 49.395855999999995,
+      "emitted": 2088,
+      "elapsed_ms": 34918.743896484375,
+      "rtt_med_ms": 5.0
+    },
+    "windows": {
+      "process.cpu_percent": [
+        110.162,
+        118.953,
+        123.823
+      ],
+      "process.pss_bytes": [
+        13520896,
+        19347289.946,
+        22921216
+      ],
+      "host.cpu_percent": [
+        46.247,
+        53.001,
+        61.65
+      ],
+      "host.temperature_c": [
+        51.0,
+        52.622,
+        54.0
+      ],
+      "host.memory_bytes": [
+        1137610752,
+        1148592792.216,
+        1161584640
+      ],
+      "engine.source_fps": [
+        58.882,
+        60.022,
+        60.878
+      ],
+      "engine.software_fps": [
+        31.621,
+        35.039,
+        37.736
+      ],
+      "engine.hardware_fps": [
+        22.84,
+        24.821,
+        28.656
+      ],
+      "engine.encode_ms": [
+        15.047,
+        15.253,
+        15.598
+      ],
+      "engine.software_ms": [
+        27.875,
+        29.042,
+        30.92
+      ],
+      "engine.hardware_ms": [
+        32.341,
+        32.529,
+        33.022
+      ],
+      "transport.rtp_queue_peak": [
+        1,
+        1,
+        1
+      ],
+      "transport.rtp_send_max_us": [
+        1923,
+        9001.081,
+        27830
+      ]
+    },
+    "quality": {
+      "y": [
+        {
+          "ref": 11,
+          "sse": 3808807,
+          "contrast": 498374,
+          "ssim": 0.98592
+        },
+        {
+          "ref": 4,
+          "sse": 3745279,
+          "contrast": 499072,
+          "ssim": 0.983491
+        },
+        {
+          "ref": 7,
+          "sse": 3939234,
+          "contrast": 499073,
+          "ssim": 0.980649
+        },
+        {
+          "ref": 10,
+          "sse": 3804436,
+          "contrast": 499967,
+          "ssim": 0.981301
+        },
+        {
+          "ref": 1,
+          "sse": 3578790,
+          "contrast": 500864,
+          "ssim": 0.984832
+        },
+        {
+          "ref": 5,
+          "sse": 3587307,
+          "contrast": 502984,
+          "ssim": 0.981996
+        },
+        {
+          "ref": 8,
+          "sse": 3420564,
+          "contrast": 503006,
+          "ssim": 0.981442
+        },
+        {
+          "ref": 11,
+          "sse": 3253502,
+          "contrast": 503008,
+          "ssim": 0.985526
+        },
+        {
+          "ref": 2,
+          "sse": 3267211,
+          "contrast": 503065,
+          "ssim": 0.987672
+        },
+        {
+          "ref": 6,
+          "sse": 3429886,
+          "contrast": 503065,
+          "ssim": 0.984412
+        },
+        {
+          "ref": 8,
+          "sse": 3348605,
+          "contrast": 503065,
+          "ssim": 0.982987
+        },
+        {
+          "ref": 0,
+          "sse": 3276312,
+          "contrast": 503075,
+          "ssim": 0.987103
+        },
+        {
+          "ref": 4,
+          "sse": 3407069,
+          "contrast": 503071,
+          "ssim": 0.985624
+        },
+        {
+          "ref": 7,
+          "sse": 3307998,
+          "contrast": 503071,
+          "ssim": 0.985175
+        },
+        {
+          "ref": 10,
+          "sse": 3302975,
+          "contrast": 503071,
+          "ssim": 0.985172
+        },
+        {
+          "ref": 1,
+          "sse": 3201584,
+          "contrast": 504147,
+          "ssim": 0.987626
+        }
+      ],
+      "canvas": [
+        {
+          "ref": 5,
+          "sse": 4695741,
+          "contrast": 496739,
+          "ssim": 0.979724,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 4,
+          "sse": 5037310,
+          "contrast": 496989,
+          "ssim": 0.980017,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 1,
+          "sse": 4079838,
+          "contrast": 496804,
+          "ssim": 0.985377,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 9,
+          "sse": 4741966,
+          "contrast": 496752,
+          "ssim": 0.979468,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 6,
+          "sse": 4501677,
+          "contrast": 497033,
+          "ssim": 0.979344,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 2,
+          "sse": 4020125,
+          "contrast": 497193,
+          "ssim": 0.984125,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        }
+      ]
+    },
+    "checks": {
+      "stock": true,
+      "uvc30": true,
+      "onekvm_unchanged": true,
+      "cma_fail": 0,
+      "warnings": 0
+    }
+  },
+  "wait": {
+    "run": {
+      "version": "2026.12.27",
+      "target_kbps": 3000,
+      "frames": 2696,
+      "elapsed_ms": 45184,
+      "mean_fps": 59.6671388101983,
+      "mean_mbps": 2.7543220609065155,
+      "peak_mbps": 4.404764940239044,
+      "errors": 0,
+      "drops": 11,
+      "p_frames": 2683,
+      "p_late": 13,
+      "p1_frames": 13,
+      "p1_late": 0,
+      "p_max_us": 22038,
+      "p95_upper_us": 16020,
+      "p99_upper_us": 16420,
+      "p_worst_window": {
+        "hcodec_window": 3,
+        "fps": 60,
+        "p_frames": 58,
+        "p_late": 3,
+        "p1_frames": 1,
+        "p1_late": 0,
+        "p_max_us": 22038,
+        "p95_us": 16711,
+        "p1_max_us": 16142,
+        "idr_frames": 1,
+        "idr_max_us": 12223,
+        "p_cpu": 33,
+        "p_hw": 25,
+        "p_cpu_us": 529043,
+        "p_hw_us": 382717,
+        "idr_bytes": 127782,
+        "p_bytes": 347072,
+        "submit_us": 57,
+        "capture_us": 21930,
+        "output_us": 8,
+        "finish_us": 42,
+        "qbuf_us": 37,
+        "poll_us": 21886,
+        "capture_dq_us": 40,
+        "slow_cpu": true,
+        "slow_p1": false
+      },
+      "p1_max_us": 16462,
+      "idr_max_us": 36499,
+      "p_cpu": 1559,
+      "p_hw": 1124,
+      "idr_frames": 13,
+      "held": 11,
+      "resumed": 10,
+      "max_hold_us": 9399,
+      "drop_stages": {
+        "mailbox_drops": 1,
+        "scheduler_drops": 0,
+        "decode_drops": 4,
+        "ready_drops": 6
+      },
+      "cma_min_bytes": 7176192,
+      "temperature_max_c": 55,
+      "rtp_drops": 0,
+      "rtp_timeouts": 0,
+      "mode": "hybrid",
+      "direct": false,
+      "tuned": true,
+      "capture": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60,
+        "source_fps": 60
+      },
+      "lease": "restored",
+      "h264_bytes": 15556411,
+      "mode_code": "T"
+    },
+    "viewer": {
+      "received": 2092,
+      "decoded": 2092,
+      "rendered": 2087,
+      "dropped": 0,
+      "lost": 0,
+      "freezes": 0,
+      "pli": 0,
+      "nack": 0,
+      "bytes": 12139887,
+      "decode": 0.7512179999999999,
+      "jitter": 38.117217999999994,
+      "emitted": 2092,
+      "elapsed_ms": 34982.6728515625,
+      "rtt_med_ms": 5.0
+    },
+    "windows": {
+      "process.cpu_percent": [
+        114.178,
+        118.765,
+        123.877
+      ],
+      "process.pss_bytes": [
+        13619200,
+        19474044.541,
+        22970368
+      ],
+      "host.cpu_percent": [
+        39.268,
+        45.888,
+        58.252
+      ],
+      "host.temperature_c": [
+        53.0,
+        53.919,
+        55.0
+      ],
+      "host.memory_bytes": [
+        1136709632,
+        1143248508.541,
+        1158889472
+      ],
+      "engine.source_fps": [
+        59.172,
+        59.955,
+        61.0
+      ],
+      "engine.software_fps": [
+        32.934,
+        34.988,
+        37.438
+      ],
+      "engine.hardware_fps": [
+        22.66,
+        24.993,
+        26.973
+      ],
+      "engine.encode_ms": [
+        15.059,
+        15.29,
+        15.801
+      ],
+      "engine.software_ms": [
+        27.928,
+        28.982,
+        34.024
+      ],
+      "engine.hardware_ms": [
+        32.33,
+        32.533,
+        32.912
+      ],
+      "transport.rtp_queue_peak": [
+        1,
+        1.027,
+        2
+      ],
+      "transport.rtp_send_max_us": [
+        2074,
+        10261.838,
+        51040
+      ]
+    },
+    "quality": {
+      "y": [
+        {
+          "ref": 8,
+          "sse": 4067027,
+          "contrast": 496607,
+          "ssim": 0.979812
+        },
+        {
+          "ref": 1,
+          "sse": 3791381,
+          "contrast": 496705,
+          "ssim": 0.985479
+        },
+        {
+          "ref": 5,
+          "sse": 3877454,
+          "contrast": 498102,
+          "ssim": 0.982174
+        },
+        {
+          "ref": 9,
+          "sse": 3739243,
+          "contrast": 499677,
+          "ssim": 0.981975
+        },
+        {
+          "ref": 1,
+          "sse": 3468986,
+          "contrast": 499910,
+          "ssim": 0.987066
+        },
+        {
+          "ref": 5,
+          "sse": 3698217,
+          "contrast": 499910,
+          "ssim": 0.98344
+        },
+        {
+          "ref": 9,
+          "sse": 3509964,
+          "contrast": 501926,
+          "ssim": 0.984222
+        },
+        {
+          "ref": 1,
+          "sse": 3325128,
+          "contrast": 502018,
+          "ssim": 0.987385
+        },
+        {
+          "ref": 4,
+          "sse": 3469143,
+          "contrast": 502042,
+          "ssim": 0.98572
+        },
+        {
+          "ref": 8,
+          "sse": 3459811,
+          "contrast": 502042,
+          "ssim": 0.981856
+        },
+        {
+          "ref": 11,
+          "sse": 3352764,
+          "contrast": 502042,
+          "ssim": 0.984987
+        },
+        {
+          "ref": 2,
+          "sse": 3295068,
+          "contrast": 502075,
+          "ssim": 0.986943
+        },
+        {
+          "ref": 6,
+          "sse": 3418737,
+          "contrast": 502075,
+          "ssim": 0.984746
+        },
+        {
+          "ref": 9,
+          "sse": 3311745,
+          "contrast": 502075,
+          "ssim": 0.984146
+        },
+        {
+          "ref": 1,
+          "sse": 3291237,
+          "contrast": 502075,
+          "ssim": 0.986403
+        },
+        {
+          "ref": 4,
+          "sse": 3344347,
+          "contrast": 503142,
+          "ssim": 0.9849
+        }
+      ],
+      "canvas": [
+        {
+          "ref": 0,
+          "sse": 4893153,
+          "contrast": 494313,
+          "ssim": 0.98319,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 0,
+          "sse": 5040096,
+          "contrast": 494123,
+          "ssim": 0.98233,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 0,
+          "sse": 4717976,
+          "contrast": 494453,
+          "ssim": 0.98169,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 11,
+          "sse": 4214603,
+          "contrast": 494652,
+          "ssim": 0.982133,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 10,
+          "sse": 4417681,
+          "contrast": 494807,
+          "ssim": 0.980751,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 9,
+          "sse": 4454666,
+          "contrast": 494785,
+          "ssim": 0.98005,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        }
+      ]
+    },
+    "checks": {
+      "stock": true,
+      "uvc30": true,
+      "onekvm_unchanged": true,
+      "cma_fail": 0,
+      "warnings": 0
+    }
+  },
+  "reserve": {
+    "run": {
+      "version": "2026.12.27",
+      "target_kbps": 3000,
+      "frames": 2663,
+      "elapsed_ms": 44568,
+      "mean_fps": 59.75139113265123,
+      "mean_mbps": 2.7359265840962124,
+      "peak_mbps": 4.480366899302094,
+      "errors": 0,
+      "drops": 7,
+      "p_frames": 2651,
+      "p_late": 19,
+      "p1_frames": 12,
+      "p1_late": 0,
+      "p_max_us": 19918,
+      "p95_upper_us": 16050,
+      "p99_upper_us": 16550,
+      "p_worst_window": {
+        "hcodec_window": 6,
+        "fps": 60,
+        "p_frames": 60,
+        "p_late": 1,
+        "p1_frames": 0,
+        "p1_late": 0,
+        "p_max_us": 19918,
+        "p95_us": 16201,
+        "p1_max_us": 0,
+        "idr_frames": 0,
+        "idr_max_us": 0,
+        "p_cpu": 34,
+        "p_hw": 26,
+        "p_cpu_us": 545705,
+        "p_hw_us": 399559,
+        "idr_bytes": 0,
+        "p_bytes": 354036,
+        "submit_us": 53,
+        "capture_us": 19817,
+        "output_us": 8,
+        "finish_us": 38,
+        "qbuf_us": 33,
+        "poll_us": 19774,
+        "capture_dq_us": 40,
+        "slow_cpu": true,
+        "slow_p1": false
+      },
+      "p1_max_us": 16557,
+      "idr_max_us": 31008,
+      "p_cpu": 1526,
+      "p_hw": 1125,
+      "idr_frames": 12,
+      "held": 13,
+      "resumed": 13,
+      "max_hold_us": 8483,
+      "drop_stages": {
+        "mailbox_drops": 0,
+        "scheduler_drops": 0,
+        "decode_drops": 0,
+        "ready_drops": 7
+      },
+      "cma_min_bytes": 7258112,
+      "temperature_max_c": 55,
+      "rtp_drops": 0,
+      "rtp_timeouts": 0,
+      "mode": "hybrid",
+      "direct": false,
+      "tuned": true,
+      "capture": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 60,
+        "source_fps": 60
+      },
+      "lease": "restored",
+      "h264_bytes": 15241847,
+      "mode_code": "T"
+    },
+    "viewer": {
+      "received": 2089,
+      "decoded": 2088,
+      "rendered": 2084,
+      "dropped": 0,
+      "lost": 0,
+      "freezes": 0,
+      "pli": 0,
+      "nack": 0,
+      "bytes": 12075935,
+      "decode": 0.6826,
+      "jitter": 40.314808,
+      "emitted": 2088,
+      "elapsed_ms": 34907.739990234375,
+      "rtt_med_ms": 4.0
+    },
+    "windows": {
+      "process.cpu_percent": [
+        110.602,
+        117.31,
+        126.57
+      ],
+      "process.pss_bytes": [
+        13283328,
+        19367327.135,
+        22892544
+      ],
+      "host.cpu_percent": [
+        39.173,
+        45.97,
+        58.313
+      ],
+      "host.temperature_c": [
+        52.0,
+        53.324,
+        55.0
+      ],
+      "host.memory_bytes": [
+        1202008064,
+        1206903558.919,
+        1217044480
+      ],
+      "engine.source_fps": [
+        59.289,
+        60.0,
+        60.939
+      ],
+      "engine.software_fps": [
+        31.809,
+        34.568,
+        37.924
+      ],
+      "engine.hardware_fps": [
+        22.954,
+        25.403,
+        27.944
+      ],
+      "engine.encode_ms": [
+        15.058,
+        15.271,
+        15.821
+      ],
+      "engine.software_ms": [
+        27.694,
+        28.832,
+        33.217
+      ],
+      "engine.hardware_ms": [
+        32.327,
+        32.49,
+        32.682
+      ],
+      "transport.rtp_queue_peak": [
+        1,
+        1,
+        1
+      ],
+      "transport.rtp_send_max_us": [
+        2579,
+        8650.649,
+        28848
+      ]
+    },
+    "quality": {
+      "y": [
+        {
+          "ref": 7,
+          "sse": 4136176,
+          "contrast": 487594,
+          "ssim": 0.980914
+        },
+        {
+          "ref": 0,
+          "sse": 3894860,
+          "contrast": 487594,
+          "ssim": 0.985162
+        },
+        {
+          "ref": 3,
+          "sse": 3996543,
+          "contrast": 489713,
+          "ssim": 0.987337
+        },
+        {
+          "ref": 6,
+          "sse": 3890187,
+          "contrast": 489736,
+          "ssim": 0.98348
+        },
+        {
+          "ref": 10,
+          "sse": 3917294,
+          "contrast": 490296,
+          "ssim": 0.983061
+        },
+        {
+          "ref": 1,
+          "sse": 3720109,
+          "contrast": 492161,
+          "ssim": 0.985149
+        },
+        {
+          "ref": 4,
+          "sse": 3673792,
+          "contrast": 494251,
+          "ssim": 0.984238
+        },
+        {
+          "ref": 7,
+          "sse": 3558714,
+          "contrast": 496079,
+          "ssim": 0.980968
+        },
+        {
+          "ref": 10,
+          "sse": 3437298,
+          "contrast": 496086,
+          "ssim": 0.983182
+        },
+        {
+          "ref": 1,
+          "sse": 3293317,
+          "contrast": 496066,
+          "ssim": 0.987323
+        },
+        {
+          "ref": 4,
+          "sse": 3405719,
+          "contrast": 496066,
+          "ssim": 0.986217
+        },
+        {
+          "ref": 8,
+          "sse": 3314556,
+          "contrast": 496066,
+          "ssim": 0.983673
+        },
+        {
+          "ref": 11,
+          "sse": 3265218,
+          "contrast": 496066,
+          "ssim": 0.986914
+        },
+        {
+          "ref": 2,
+          "sse": 3286189,
+          "contrast": 496146,
+          "ssim": 0.987715
+        },
+        {
+          "ref": 5,
+          "sse": 3406555,
+          "contrast": 496146,
+          "ssim": 0.98502
+        },
+        {
+          "ref": 8,
+          "sse": 3400176,
+          "contrast": 496146,
+          "ssim": 0.982461
+        }
+      ],
+      "canvas": [
+        {
+          "ref": 1,
+          "sse": 5082884,
+          "contrast": 486887,
+          "ssim": 0.978934,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 10,
+          "sse": 5585223,
+          "contrast": 486887,
+          "ssim": 0.973499,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 8,
+          "sse": 5273079,
+          "contrast": 486887,
+          "ssim": 0.976576,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 4,
+          "sse": 4878994,
+          "contrast": 486887,
+          "ssim": 0.981999,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 1,
+          "sse": 4118052,
+          "contrast": 486887,
+          "ssim": 0.985524,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        },
+        {
+          "ref": 10,
+          "sse": 4300816,
+          "contrast": 486887,
+          "ssim": 0.980101,
+          "top_bright_pixels": 0,
+          "max_row_bright_pixels": 0
+        }
+      ]
+    },
+    "checks": {
+      "stock": true,
+      "uvc30": true,
+      "onekvm_unchanged": true,
+      "cma_fail": 0,
+      "warnings": 0
+    }
+  }
+}

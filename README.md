@@ -4,11 +4,21 @@
 
 斐讯 N1（S905D/GXL）已在 Linux `6.18.65-ophub` 上完成 H.264 硬编码短测，并通过 One-KVM `0.2.9` 的硬件编码检测。中文说明包含构建、固件准备、临时加载和实机验证结果。
 
+## Standalone N1 codec plugin · 2026-12-27
+
+**[Guide and architecture](plugin/README.md) · [Device results](plugin/evidence/RESULTS.md) · [Build and rollback](plugin/BUILD.md) · [中文](plugin/README.zh-CN.md)**
+
+The independent service on port 3390 is deployed on the test N1 alongside unchanged OneKVM 0.2.9. **Hardware 1080p30** and **hybrid 1080p60** enhancements are opt-in. Selecting a profile does not start a stream. Stop restores the system video driver.
+
+With a synthetic MJPEG loop on the N1 and actual LAN WebRTC, Chrome presented **29.95 / 59.65 fps** at about **2.77 Mbps** mean video payload. In hybrid mode 13 of 2,664 P frames exceeded budget. Sustained live HDMI remains unverified for this revision. Earlier camera results and experiments below use different configurations.
+
+[![Independent N1 console](plugin/evidence/console.png)](plugin/README.md)
+
 ## Phicomm N1 video pipeline
 
 Stock OneKVM 0.2.9 supplies MJPEG to the independent service. GXL VDEC decodes the JPEGs and passes I420 buffers through DMA-BUF to HCODEC. The service sends H.264 over WebRTC.
 
-**[Direct camera switch and UI preview](docs/n1-codec/UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. The console candidate passed local checks and awaits N1 deployment.
+**[Direct camera switch and UI preview](docs/n1-codec/UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. Historical candidate. The current console is deployed. Live direct capture still needs separate validation.
 
 [Direct capture bundle, HCODEC import reuse and test results](docs/n1-codec/UVC-IMPORTS.md)
 

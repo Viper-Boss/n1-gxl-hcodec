@@ -4,11 +4,21 @@
 
 本项目将 [devkeviny/meson-gxl-codecs](https://github.com/devkeviny/meson-gxl-codecs) 的 HCODEC 编码驱动适配到斐讯 N1（Amlogic S905D/GXL，ARM64）。模块 `amvenc_avc.ko` 通过 V4L2 M2M 接收 NV12 图像并输出 H.264。实测环境为 Armbian `26.11.4`、Linux `6.18.65-ophub` 和 One-KVM `0.2.9`。
 
+## 3390 独立编码插件 · 2026-12-27
+
+**[使用与原理](plugin/README.zh-CN.md) · [实机数据](plugin/evidence/RESULTS.zh-CN.md) · [构建与回滚](plugin/BUILD.zh-CN.md) · [English](plugin/README.md)**
+
+已在测试 N1 上更新独立服务，OneKVM 0.2.9 保持原样。登录后可以按输入选用 **1080p30 硬解增强** 或 **1080p60 混合增强**。选档不会自动取流，两档默认关闭，停止后恢复系统驱动。
+
+相同合成 MJPEG 输入经 N1 硬件和局域网 WebRTC 到 Chrome，两档分别呈现 **29.95 / 59.65 fps**，平均视频净码率均约 **2.77 Mbps**。60 帧档中 13 / 2,664 张 P 帧超时。本轮未验证真实 HDMI 长时运行。以下早期实拍和候选记录采用不同配置。
+
+[![N1 独立控制台](plugin/evidence/console.png)](plugin/README.zh-CN.md)
+
 ## N1 独立转码实测
 
 原版 OneKVM 输出纯 MJPEG，独立服务用 GXL VDEC 硬解，通过 DMA-BUF 把 I420 帧交给 HCODEC 硬编，再通过 WebRTC 播放 H.264。
 
-**[3390 采集卡直连开关与界面预览](docs/n1-codec/UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。控制台候选已通过本地测试，尚未部署到 N1。
+**[3390 采集卡直连开关与界面预览](docs/n1-codec/UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。此处记录早期候选。现行控制台已上线，直连仍需另做实拍验收。
 
 [直采合并补丁、HCODEC 固定索引与对照结果](docs/n1-codec/UVC-IMPORTS.zh-CN.md)
 

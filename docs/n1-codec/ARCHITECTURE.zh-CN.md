@@ -1,8 +1,10 @@
 # N1 独立视频服务原理
 
+> [现行独立插件与操作说明](../../plugin/README.zh-CN.md) · [增强档实测](../../plugin/evidence/RESULTS.zh-CN.md) · 本文保留早期版本的设计和测试记录。
+
 [English](ARCHITECTURE.md) · [独立服务源码包](n1-codec-source.tar.gz)
 
-**[3390 采集卡直连开关与界面预览](UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。控制台候选已通过本地测试，尚未部署到 N1。
+**[3390 采集卡直连开关与界面预览](UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。此处记录早期候选。现行控制台已上线，直连仍需另做实拍验收。
 
 [HCODEC 紧凑工作区候选与离线测试（20 → 17 MiB，默认关闭）](HCODEC-WORKSPACE.zh-CN.md)
 
