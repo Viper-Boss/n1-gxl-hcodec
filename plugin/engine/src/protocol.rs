@@ -6,6 +6,8 @@ use std::io::{self, Read};
 const MAX_JPEG: usize = 1024 * 1024 - (1024 + 7 + 512);
 
 pub struct Jpeg {
+    /// Immediately after the last compressed byte entered the engine.
+    pub received: std::time::Instant,
     pub pts_ms: i64,
     pub data: Vec<u8>,
 }
@@ -34,7 +36,11 @@ pub fn read_jpeg(input: &mut impl Read) -> io::Result<Option<Jpeg>> {
             "invalid JPEG marker",
         ));
     }
-    Ok(Some(Jpeg { pts_ms, data }))
+    Ok(Some(Jpeg {
+        pts_ms,
+        data,
+        received: std::time::Instant::now(),
+    }))
 }
 
 #[cfg(target_os = "linux")]

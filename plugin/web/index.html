@@ -149,6 +149,7 @@
             <div><span>码流 DQBUF</span><strong id="run-dq">—</strong></div>
           </div>
           <p id="slow-note"></p>
+          <p id="flow-note" hidden></p>
           <p id="hold-note" hidden></p>
         </details>
       </section>
@@ -173,6 +174,7 @@
             </tbody>
           </table>
         </div>
+        <p id="ingress" hidden></p>
         <p id="drops">丢帧速率 —</p>
         <div class="health-grid send">
           <div><span>RTP 队列峰值</span><strong id="queue">—</strong></div>
@@ -187,7 +189,8 @@
       <section class="panel recap" id="recap" hidden aria-labelledby="recap-label">
         <div class="section-heading"><h3 id="recap-label">上次转码</h3><button id="export" type="button">导出性能摘要</button></div>
         <p id="recap-text"></p>
-        <p id="recap-note">仅保留最近一次的汇总数字，服务重启即清除。导出不含画面、地址或登录信息。</p>
+        <p id="recap-viewer" hidden></p>
+        <p id="recap-note">服务只在内存保留上次汇总。浏览器数据仅来自本页前台连续采样，刷新后清除。导出不含画面、地址或登录信息。</p>
       </section>
     </section>
     <footer><span>N1 · 独立视频服务</span><a href="#title">返回顶部 ↑</a></footer>

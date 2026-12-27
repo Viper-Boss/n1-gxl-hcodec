@@ -297,6 +297,7 @@ impl DmaH264Encoder {
         let data = tagged.map_or_else(|| Bytes::copy_from_slice(packet), Bytes::from);
         queue_buffer(&self.device, CAPTURE, encoded.index(), &[0])?;
         *parts = crate::timing::Parts {
+            ingest_us: None,
             qbuf_us: crate::timing::us(qbuf),
             poll_us: crate::timing::us(split.poll),
             capture_dq_us: crate::timing::us(split.capture_dq),

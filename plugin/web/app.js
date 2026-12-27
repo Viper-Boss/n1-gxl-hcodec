@@ -72,7 +72,7 @@ function describeCadence(s) {
     " fps · 帧间隔 P95 " + (p95 === 500 ? "≥500" : p95) + " ms · 最长 " +
     s.longest.toFixed(1) + " ms · 有效间隔 " + s.n + " · 未采样帧 " + s.missed + "。";
 }
-document.addEventListener("visibilitychange", () => { cadence.prev = null; presented = null; });
+document.addEventListener("visibilitychange", () => { cadence.prev = null; presented = null; receiveSample = null; });
 const waitingDetail = byId("playback-detail").textContent;
 const clientMetrics = ["received-fps", "presented-fps", "received-bitrate", "client-decode",
   "client-buffer", "client-rtt", "client-drops"];
@@ -197,6 +197,10 @@ function diagnostics(status) {
   // Keep the last run inspectable after releasing the driver.
   const summary = status.summary || last || {};
   const worst = summary.p_worst_window;
+  byId("ingress").hidden = !totals.ingest_frames;
+  value("ingress", "引擎收齐 JPEG 至产出 H.264 · 平均 " + ms(totals.ingest_mean_us) +
+    " · P95 " + ms(totals.ingest_p95_upper_us) + " · 最长 " + ms(totals.ingest_max_us) +
+    "。含解码、排队与编码，不含网络和显示。");
   byId("slow-detail").hidden = !worst;
   if (worst) {
     value("run-p95", ms(summary.p95_upper_us));
@@ -208,6 +212,10 @@ function diagnostics(status) {
     const where = worst.slow_cpu ? "CPU 软解" : "VDEC 硬解";
     value("slow-note", (status.summary ? "本次" : "上次") + "最慢帧来自" + where +
       (worst.slow_p1 ? " · 关键帧后首帧" : " · 普通 P 帧") + "。QBUF 属于提交阶段，poll 和码流出队属于等待阶段。整场分位数向上取整至 0.01 ms。");
+    byId("flow-note").hidden = !summary.ingest_frames;
+    value("flow-note", "共 " + summary.ingest_frames + " 帧 · JPEG 到 H.264 的 P95 " +
+      ms(summary.ingest_p95_upper_us) + " · 解码乱序丢弃 " + summary.out_of_order +
+      " 帧 · 等待编码时覆盖 " + summary.replaced + " 帧。");
     byId("hold-note").hidden = !summary.held;
     value("hold-note", "解码忙时暂存 " + summary.held + " 帧 · 恢复送解 " + summary.resumed +
       " 帧 · 最长暂存 " + ms(summary.max_hold_us) + "。只保留最新一帧，送解后仍可能丢帧。");
@@ -225,6 +233,11 @@ function diagnostics(status) {
     + " · 等待编码 " + format(rates.ready_drops,"") : "");
   byId("recap").hidden = !last || active.includes(status.state);
   if (last) {
+    const browser = viewerSnapshot(localViewer, status.generation);
+    byId("recap-viewer").hidden = !browser;
+    if (browser) value("recap-viewer", "本页前台统计 · " + format(browser.sampled_s, "秒") +
+       " · 呈现 " + format(browser.presented_fps,"fps",2) + " · 单帧解码 " + format(browser.decode_ms,"ms",2) +
+       " · 抖动缓冲 " + format(browser.jitter_buffer_ms,"ms",2) + " · 卡顿 " + (browser.freezes ?? "—"));
     value("recap-text", [last.tuned ? (last.mode === "hardware" ? "硬解增强" : "混合增强") : modeLabels[last.mode],
       format(last.elapsed_ms / 1000, "秒"), last.frames + " 帧", format(last.mean_fps,"fps",2),
       format(last.mean_mbps,"Mbps",2), "P 帧超时 " + last.p_late + "/" + last.p_frames,
@@ -237,6 +250,8 @@ function diagnostics(status) {
 function exportSummary() {
   if (!lastStatus?.last_run) return;
   const payload = {version:lastStatus.version, target_kbps:lastStatus.kbps, ...lastStatus.last_run};
+  const local = viewerSnapshot(localViewer, lastStatus.generation);
+  if (local) payload.browser = local;
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)], {type:"application/json"}));
   link.download = "n1-codec-summary.json";
@@ -329,6 +344,7 @@ function render(status) {
   const {host, engine, transport, state, mode, source_label: sourceLabel} = status;
   connection.textContent = "控制服务在线";
   connection.classList.add("online");
+  if (localViewer && localViewer.generation !== status.generation) localViewer = null;
   const target = updateRoute(status);
   diagnostics(status);
   const proc = status.process || {};
@@ -543,6 +559,52 @@ async function connectPlayback() {
   }
 }
 
+// Aggregated in this tab only. Never serialize the RTCStatsReport or
+// identifiers (ICE candidate address, SSRC, offer, track id or session).
+function viewerTotals(generation) {
+  return {generation, samples:0, elapsed:0, frames:0, presented:0, visible:0,
+    bytes:0, headers:0, decodeTime:0, decoded:0, buffered:0, emitted:0,
+    rtt:0, rttSamples:0, dropped:null, freezes:null, lost:null};
+}
+let localViewer = null;
+
+function addViewer(t, p, q, rtt) {
+  const dt = (q.timestamp - p.timestamp) / 1000;
+  if (!(dt > 0 && dt <= 4)) return;
+  const delta = name => Number.isFinite(p[name]) && Number.isFinite(q[name])
+      && q[name] >= p[name] ? q[name] - p[name] : null;
+  const frames = delta("framesDecoded"), bytes = delta("bytesReceived");
+  if (frames == null || bytes == null) return;
+  t.samples++;
+  t.elapsed += dt;
+  t.frames += frames;
+  t.bytes += bytes;
+  t.headers += delta("headerBytesReceived") ?? 0;
+  const presentation = delta("presented");
+  if (presentation != null) { t.presented += presentation; t.visible += dt; }
+  const decode = delta("totalDecodeTime"), emitted = delta("jitterBufferEmittedCount");
+  const buffered = delta("jitterBufferDelay");
+  if (decode != null) { t.decodeTime += decode; t.decoded += frames; }
+  if (emitted != null && buffered != null) { t.buffered += buffered; t.emitted += emitted; }
+  if (Number.isFinite(rtt) && rtt >= 0) { t.rtt += rtt; t.rttSamples++; }
+  for (const [name, field] of [["dropped","framesDropped"],["freezes","freezeCount"],["lost","packetsLost"]]) {
+    const diff = delta(field);
+    if (diff != null) t[name] = (t[name] ?? 0) + diff;
+  }
+}
+function viewerSnapshot(t, generation) {
+  if (!t?.samples || generation !== t.generation || !Number.isSafeInteger(generation)) return null;
+  const rate = (amount, seconds) => seconds > 0 ? Math.round(1000 * amount / seconds) / 1000 : null;
+  return {
+    sampled_s:rate(t.elapsed,1), visible_s:rate(t.visible,1),
+    decoded_fps:rate(t.frames,t.elapsed), presented_fps:rate(t.presented,t.visible),
+    video_payload_mbps:rate(t.bytes * 8e-6,t.elapsed),
+    decode_ms:rate(t.decodeTime * 1000,t.decoded), jitter_buffer_ms:rate(t.buffered * 1000,t.emitted),
+    rtt_mean_ms:rate(t.rtt * 1000,t.rttSamples),
+    dropped:t.dropped, freezes:t.freezes, lost_packets:t.lost,
+  };
+}
+
 function clientRates(previous, current, seconds) {
   const delta = name => {
     const a = previous[name], b = current[name];
@@ -568,7 +630,10 @@ async function refreshPlayback() {
   reports.forEach((entry) => {
     if (entry.type !== "inbound-rtp" || entry.kind !== "video") return;
     observed = true;
-    const current = {...entry, presented: document.hidden ? null : presented};
+    const current = {presented: document.hidden ? null : presented};
+    for (const k of ["id","timestamp","framesDecoded","headerBytesReceived","bytesReceived",
+                     "totalDecodeTime","jitterBufferDelay","jitterBufferEmittedCount",
+                     "framesDropped","freezeCount","packetsLost"]) current[k] = entry[k];
     const transport = reports.get(entry.transportId);
     const pair = reports.get(transport?.selectedCandidatePairId);
     byId("client-rtt").textContent = format(pair?.currentRoundTripTime * 1000, "ms");
@@ -581,6 +646,10 @@ async function refreshPlayback() {
     if (receiveSample?.id === entry.id && entry.timestamp > receiveSample.timestamp) {
       const seconds = (entry.timestamp - receiveSample.timestamp) / 1000;
       const rates = clientRates(receiveSample, current, seconds);
+      if (!document.hidden && Number.isSafeInteger(lastStatus?.generation)) {
+        localViewer ??= viewerTotals(lastStatus.generation);
+        addViewer(localViewer, receiveSample, current, pair?.currentRoundTripTime);
+      }
       byId("received-fps").textContent = format(rates.decoded, "fps");
       byId("presented-fps").textContent = format(rates.presented, "fps");
       byId("received-bitrate").textContent = format(rates.mbps, "Mbps", 2);

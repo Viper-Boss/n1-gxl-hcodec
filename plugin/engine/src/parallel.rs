@@ -83,6 +83,7 @@ enum FrameStorage {
 }
 
 struct Decoded {
+    received: Option<Instant>,
     storage: FrameStorage,
     bytes: [usize; 3],
     pts: i64,
@@ -151,6 +152,7 @@ impl Decoder {
             .ok_or_else(|| error("invalid VDEC buffer index"))?;
         let bytes = decoder_plane_sizes(&decoded)?;
         Ok(Some(Decoded {
+            received: None,
             storage: FrameStorage::Hardware {
                 planes: dma,
                 _lease: lease,
@@ -181,6 +183,7 @@ impl Decoder {
                     return Ok(None);
                 }
                 Ok(Some(Decoded {
+                    received: None,
                     storage: FrameStorage::Software(lease),
                     bytes: *sizes,
                     pts,
@@ -301,7 +304,7 @@ impl Worker {
         mailbox: Arc<Mailbox>,
         metrics: Arc<Metrics>,
     ) -> Result<Self> {
-        let (jobs, pending) = sync_channel(1);
+        let (jobs, pending) = sync_channel::<DecodeJob>(1);
         let busy = Arc::new(AtomicBool::new(false));
         let worker_busy = busy.clone();
         let hardware = matches!(decoder, Decoder::Hardware { .. });
@@ -322,7 +325,11 @@ impl Worker {
                 while let Ok((frame, slot)) = pending.recv() {
                     let wall = Instant::now();
                     let cpu = if hardware { 0 } else { thread_cpu_us() };
+                    let received = frame.received;
                     let mut result = decoder.decode(frame, slot);
+                    if let Ok(Some(decoded)) = &mut result {
+                        decoded.received = Some(received);
+                    }
                     if hardware && matches!(result, Ok(None)) {
                         rejected += 1;
                         if rejected >= MAX_CONSECUTIVE_FRAME_ERRORS {
@@ -479,6 +486,8 @@ impl EncodeWorker {
                         Ok(Some(ref packet)) => {
                             let elapsed = started.elapsed();
                             metrics.encode.record(elapsed);
+                            parts.ingest_us =
+                                frame.received.map(|t| crate::timing::us(t.elapsed()));
                             if metrics.tuned {
                                 last_request.observe(packet.key != 0, packet.data.len());
                             }
@@ -768,10 +777,12 @@ impl ParallelMjpegH264 {
             };
             let previous_pts = self.ready.as_ref().map(|value| value.pts).or(self.last_pts);
             if previous_pts.is_some_and(|pts| frame.pts <= pts) {
+                self.metrics.out_of_order.fetch_add(1, Ordering::Relaxed);
                 self.metrics.ready_drops.fetch_add(1, Ordering::Relaxed);
                 continue;
             }
             if self.ready.replace(frame).is_some() {
+                self.metrics.replaced.fetch_add(1, Ordering::Relaxed);
                 self.metrics.ready_drops.fetch_add(1, Ordering::Relaxed);
             }
         }
@@ -856,6 +867,7 @@ mod tests {
         };
         for pts_ms in 1..=2 {
             pipeline.submit(Jpeg {
+                received: Instant::now(),
                 pts_ms,
                 data: vec![],
             });
@@ -897,6 +909,7 @@ mod tests {
         };
         for pts_ms in 1..=4 {
             pipeline.submit(Jpeg {
+                received: Instant::now(),
                 pts_ms,
                 data: vec![],
             });
@@ -920,6 +933,7 @@ mod tests {
         pipeline.workers[0].busy.store(false, Ordering::Release);
         assert!(pipeline.accepts_input());
         pipeline.submit(Jpeg {
+            received: Instant::now(),
             pts_ms: 5,
             data: vec![],
         });

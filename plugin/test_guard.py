@@ -92,6 +92,21 @@ class SummaryTests(unittest.TestCase):
         self.assertAlmostEqual(s.snapshot()["mean_mbps"], 2400 / 1012)
         self.assertEqual(s.snapshot()["drops"], 1)
 
+    def test_input_to_output_includes_idr_and_is_bounded(self):
+        s = RunSummary()
+        s.idrs = 1
+        s.total_p = 19
+        stats = dict(p_frames=19, idr_frames=1)
+        for malformed in (None, [], [50], [False]*20, [0]*20, [-1]*20, [1e20]*20):
+            s.pipeline(dict(stats, ingest_us=malformed))
+        self.assertIsNone(s.snapshot()["ingest_mean_us"])
+        s.pipeline(dict(stats, ingest_us=[49021]*19 + [73420]))
+        out = s.snapshot()
+        self.assertEqual(out["ingest_frames"],20)
+        self.assertEqual(out["ingest_p95_upper_us"],49100)
+        self.assertEqual(out["ingest_max_us"],73420)
+        self.assertAlmostEqual(out["ingest_mean_us"],(49021*19+73420)/20)
+
     def test_first_key_must_not_skip_setup_or_direct_checks(self):
         for ready, direct, state in ((False, False, "starting"), (True, True, "starting"),
                                       (True, False, "running")):

@@ -61,9 +61,33 @@ async function run(candidate, state, ready, expected) {
   observePresentation(s, 9100, 211);
   assert.equal(s.longest, 100);
   assert.equal(s.n, 61);
+  const {viewerTotals, addViewer, viewerSnapshot} = vm.runInNewContext(
+    script + "\n({viewerTotals, addViewer, viewerSnapshot})",
+    {document:{addEventListener(){},getElementById(){return {};}}});
+  const t=viewerTotals(4);
+  const p={timestamp:0, framesDecoded:0,presented:0,bytesReceived:0,totalDecodeTime:0,
+           jitterBufferEmittedCount:0,jitterBufferDelay:0,freezeCount:0};
+  const q={timestamp:1000, framesDecoded:60,presented:59,bytesReceived:375000,
+           totalDecodeTime:0.03,jitterBufferEmittedCount:60,jitterBufferDelay:1.2,
+           freezeCount:1,ssrc:123,trackIdentifier:"do-not-export",id:"private"};
+  addViewer(t,p,q,.005);
+  addViewer(t,q,p,.5);
+  addViewer(t,p,{...q,timestamp:10000},.5);
+  const b=viewerSnapshot(t,4);
+  assert.equal(b.presented_fps,59);
+  assert.equal(b.decoded_fps,60);
+  assert.equal(b.decode_ms,.5);
+  assert.equal(b.jitter_buffer_ms,20);
+  assert.equal(b.video_payload_mbps,3);
+  assert.equal(b.rtt_mean_ms,5);
+  assert.equal(b.dropped,null);
+  assert.equal(b.freezes,1);
+  assert.doesNotMatch(JSON.stringify(b),/private|do-not-export|ssrc|timestamp/);
+  assert.equal(viewerSnapshot(t,5),null);
+  assert.equal(viewerSnapshot(viewerTotals(4),4),null);
   await run(false, "new", 0, /网卡枚举/);
   await run(true, "connecting", 0, /连接超时/);
   await run(true, "connected", 0, /首帧/);
   await run(true, "connected", 4, /已连接/);
-  console.log("4 playback checks and presentation cadence passed");
+  console.log("Playback, cadence and local summary checks passed");
 })().catch(err => { console.error(err); process.exitCode = 1; });

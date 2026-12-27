@@ -132,10 +132,12 @@ mod tests {
     fn prioritizes_completed_output_and_keeps_only_the_latest_capture() {
         let frames = Mailbox::default();
         frames.push(Jpeg {
+            received: Instant::now(),
             pts_ms: 1,
             data: vec![],
         });
         frames.push(Jpeg {
+            received: Instant::now(),
             pts_ms: 2,
             data: vec![],
         });
@@ -166,6 +168,7 @@ fn busy_decoder_preserves_newest_until_completion_without_a_second_queue() {
     use std::time::Duration;
     let frames = Arc::new(Mailbox::default());
     frames.push(Jpeg {
+        received: Instant::now(),
         pts_ms: 101,
         data: vec![],
     });
@@ -180,6 +183,7 @@ fn busy_decoder_preserves_newest_until_completion_without_a_second_queue() {
     };
     wait_for_defer(1);
     frames.push(Jpeg {
+        received: Instant::now(),
         pts_ms: 102,
         data: vec![],
     });
@@ -201,6 +205,7 @@ fn busy_decoder_preserves_newest_until_completion_without_a_second_queue() {
 fn deferred_wait_never_misses_prior_wakeup_or_failure() {
     let frames = Mailbox::default();
     frames.push(Jpeg {
+        received: Instant::now(),
         pts_ms: 1,
         data: vec![],
     });

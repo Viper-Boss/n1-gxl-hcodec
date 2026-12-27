@@ -5,6 +5,7 @@ use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Parts {
+    pub ingest_us: Option<u64>,
     // Nested intervals. Do not add these to submit_us or capture_us.
     pub qbuf_us: u64,
     pub poll_us: u64,
@@ -31,6 +32,7 @@ pub(crate) struct Window {
     pub seq: u64,
     pub fps: u32,
     p: Vec<u64>,
+    ingest: Vec<u64>,
     count: u64,
     p1: u64,
     late: u64,
@@ -62,6 +64,11 @@ impl Timings {
         let w = &mut self.window;
         w.fps = fps;
         let elapsed = us(duration);
+        if let Some(time) = parts.ingest_us {
+            if w.ingest.len() < 256 {
+                w.ingest.push(time);
+            }
+        }
         if idr {
             w.idrs += 1;
             w.idr_max = w.idr_max.max(elapsed);
@@ -117,7 +124,7 @@ impl Window {
     }
 
     #[cfg(feature = "webrtc-output")]
-    pub fn report(mut self, deferred: (u64, u64, u64)) {
+    pub fn report(mut self, deferred: (u64, u64, u64), out_of_order: u64, replaced: u64) {
         let p95 = self.percentile();
         eprintln!(
             "{}",
@@ -128,6 +135,7 @@ impl Window {
                 "p_cpu":self.cpu, "p_cpu_us":self.cpu_us, "p_hw":self.count - self.cpu,
                 "p_hw_us":self.hw_us, "p_bytes":self.p_bytes,
                 "idr_frames":self.idrs, "idr_max_us":self.idr_max, "idr_bytes":self.idr_bytes,
+                "ingest_us":self.ingest, "out_of_order":out_of_order, "replaced":replaced,
                 "p_us":self.p, "slow_cpu":self.slow_cpu, "slow_p1":self.slow_p1,
                 "qbuf_us":self.slow.qbuf_us, "poll_us":self.slow.poll_us, "capture_dq_us":self.slow.capture_dq_us,
                 "held":deferred.0, "resumed":deferred.1, "max_hold_us":deferred.2,

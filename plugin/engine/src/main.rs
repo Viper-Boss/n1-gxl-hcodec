@@ -17,7 +17,7 @@ mod mjpeg_v4l2;
 mod parallel;
 #[cfg(target_os = "linux")]
 mod refresh;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 mod timing;
 #[cfg(target_os = "linux")]
 mod scheduling;
@@ -195,6 +195,8 @@ mod linux {
         pub scheduler_drops: AtomicU64,
         pub decode_drops: AtomicU64,
         pub ready_drops: AtomicU64,
+        pub out_of_order: AtomicU64,
+        pub replaced: AtomicU64,
         pub encode_errors: AtomicU64,
         cpu_time_us: AtomicU64,
         cpu_worker_frames: [AtomicU64; 4],
@@ -214,7 +216,8 @@ mod linux {
         {
             let window = metrics.timings.lock().unwrap().take();
             if let Some(w) = window {
-                w.report(frames.deferred());
+                w.report(frames.deferred(), metrics.out_of_order.load(Ordering::Relaxed),
+                         metrics.replaced.load(Ordering::Relaxed));
             }
         }
         if let Some(d) = metrics.refresh.as_ref().and_then(|g| g.demand.as_ref()) {

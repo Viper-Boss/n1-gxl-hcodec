@@ -147,6 +147,9 @@ class RunSummary:
         self.p95 = self.p99 = None
         self.max_idr_us = self.max_p1_us = 0
         self.idrs = self.p_cpu = 0
+        self.ingress_count = self.ingress_time = self.ingress_max = 0
+        self.ingress_hist = {}
+        self.ingress_p95 = self.reordered = self.replaced = None
 
     def host(self, info):
         free = info.get("cma_free_bytes")
@@ -208,6 +211,31 @@ class RunSummary:
                 self.p99 = bound
                 break
 
+    def pipeline(self, data):
+        # The ingress clock starts after the compressed JPEG was read into
+        # the process. It is unavailable on the direct UVC and sample paths.
+        samples = data.get("ingest_us")
+        expected = data["p_frames"] + data["idr_frames"]
+        if (type(samples) is not list or not samples or len(samples) != expected
+                or len(samples) > 256 or not all(type(v) is int and 0 < v < 2**53 for v in samples)):
+            self.ingress_p95 = None
+            return
+        for v in samples:
+            bucket = min((v + 99) // 100 * 100, 500100)
+            self.ingress_hist[bucket] = self.ingress_hist.get(bucket, 0) + 1
+        self.ingress_count += expected
+        self.ingress_time += sum(samples)
+        self.ingress_max = max(self.ingress_max, max(samples))
+        self.ingress_p95 = None
+        if self.ingress_count != self.total_p + self.idrs:
+            return
+        need = (self.ingress_count * 95 + 99) // 100
+        for v in sorted(self.ingress_hist):
+            need -= self.ingress_hist[v]
+            if need <= 0:
+                self.ingress_p95 = v if v <= 500000 else None
+                break
+
     def window(self, data):
         keys = ("hcodec_window", "fps", "p_frames", "p_late", "p1_frames", "p1_late",
                 "p_max_us", "p95_us", "p1_max_us", "idr_frames", "idr_max_us",
@@ -249,6 +277,9 @@ class RunSummary:
         self.total_p1 += data["p1_frames"]
         self.late_p1 += data["p1_late"]
         self.distribution(data)
+        self.pipeline(data)
+        if all(type(data.get(k)) is int and 0 <= data[k] < 2**53 for k in ("out_of_order", "replaced")):
+            self.reordered, self.replaced = data["out_of_order"], data["replaced"]
 
     def snapshot(self):
         return {
@@ -263,6 +294,10 @@ class RunSummary:
             "p_cpu": self.p_cpu, "p_hw": self.total_p - self.p_cpu, "idr_frames": self.idrs,
             "held": self.held, "resumed": self.resumed, "max_hold_us": self.max_hold_us,
             "drop_stages": self.drop_stages,
+            "out_of_order": self.reordered, "replaced": self.replaced,
+            "ingest_frames": self.ingress_count,
+            "ingest_mean_us": self.ingress_time / self.ingress_count if self.ingress_count else None,
+            "ingest_p95_upper_us": self.ingress_p95, "ingest_max_us": self.ingress_max or None,
             "cma_min_bytes": self.cma_min, "temperature_max_c": self.hot,
             "rtp_drops": self.rtp_drops, "rtp_timeouts": self.rtp_timeouts,
         }
