@@ -3,3 +3,5 @@ engine/target/
 __pycache__/
 *.pyc
 n1-codec-engine-arm64
+/ui-*.png
+/profile/*.ko

@@ -99,6 +99,7 @@ impl Imports {
 pub(super) struct DmaH264Encoder {
     device: File,
     fixed: bool,
+    tuned: bool,
     managed: Option<Arc<Mailbox>>,
     imports: Imports,
     pub(super) sources: Vec<DmaPlanes>,
@@ -121,6 +122,7 @@ impl DmaH264Encoder {
         gop: u32,
         jpeg_bt601_full_range: bool,
         fixed: bool,
+        tuned: bool,
         managed: Option<Arc<Mailbox>>,
     ) -> Result<Self> {
         let mut device = crate::linux::open_device(path, true).map_err(video_error)?;
@@ -161,7 +163,10 @@ impl DmaH264Encoder {
             return Err(video_error("fixed imports require four VDEC surfaces"));
         }
         // Only the DMA-BUF descriptor table grows. Keep a single encoded output.
-        let count = if fixed { 4 } else { 1 };
+        if tuned && (fixed || managed.is_some() || sources.len() != 4) {
+            return Err(video_error("enhanced imports require four VDEC surfaces"));
+        }
+        let count = if tuned && fps == 60 { 7 } else if fixed || tuned { 4 } else { 1 };
         let granted = ioctl::reqbufs::<usize>(&device, INPUT, MemoryType::DmaBuf, count, flags)
             .map_err(video_error)?;
         if granted != count as usize {
@@ -181,6 +186,7 @@ impl DmaH264Encoder {
             device,
             sources,
             fixed,
+            tuned,
             managed,
             imports: Imports::default(),
             output,
@@ -216,8 +222,15 @@ impl DmaH264Encoder {
         bytes_used: [usize; 3],
         pts: i64,
         request_idr: bool,
+        parts: &mut crate::timing::Parts,
     ) -> Result<Option<EncodedFrame>> {
-        let index = input_index(self.fixed, slot, &self.sources, sources)?;
+        let start_submit = Instant::now();
+        let index = if self.tuned && matches!(slot, Some(4..=6)) && sources.len() == 3 {
+            // Only SoftwareLease can supply these additional three indices.
+            slot.unwrap()
+        } else {
+            input_index(self.fixed || self.tuned, slot, &self.sources, sources)?
+        };
         if request_idr {
             set_control(&self.device, V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME, 0)?;
         }
@@ -245,14 +258,17 @@ impl DmaH264Encoder {
             ioctl::streamon(&self.device, INPUT).map_err(video_error)?;
             self.output_streaming = true;
         }
+        let start_capture = Instant::now();
         let encoded = dequeue(
             &self.device,
             CAPTURE,
             PollFlags::POLLIN,
             Instant::now() + ENCODE_TIMEOUT,
         )?;
+        let start_output = Instant::now();
         let consumed = ioctl::dqbuf::<V4l2Buffer>(&self.device, INPUT, MemoryType::DmaBuf)
             .map_err(video_error)?;
+        let start_finish = Instant::now();
         if consumed.index() != index || encoded.index() != 0 {
             return Err(video_error("unexpected HCODEC completion index"));
         }
@@ -283,6 +299,12 @@ impl DmaH264Encoder {
         };
         let data = tagged.map_or_else(|| Bytes::copy_from_slice(packet), Bytes::from);
         queue_buffer(&self.device, CAPTURE, encoded.index(), &[0])?;
+        *parts = crate::timing::Parts {
+            submit_us: crate::timing::us(start_capture.duration_since(start_submit)),
+            capture_us: crate::timing::us(start_output.duration_since(start_capture)),
+            output_us: crate::timing::us(start_finish.duration_since(start_output)),
+            finish_us: crate::timing::us(start_finish.elapsed()),
+        };
         Ok(Some(EncodedFrame { data, key, pts }))
     }
 }

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{
     channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError, TrySendError,
 };
-use std::sync::Arc;
+use std::sync::{Arc,Mutex};
 use std::thread::{Builder, JoinHandle};
 use std::time::Instant;
 
@@ -41,9 +41,11 @@ impl Drop for CaptureLease {
     }
 }
 
+type PlaneSlot = (u32, SoftwareBuffer);
+
 struct SoftwareLease {
-    storage: Option<SoftwareBuffer>,
-    pool: SyncSender<SoftwareBuffer>,
+    storage: Option<PlaneSlot>,
+    pool: SyncSender<PlaneSlot>,
 }
 
 impl Drop for SoftwareLease {
@@ -72,7 +74,7 @@ impl Decoded {
     fn planes(&self) -> &[DmaBufHandle<File>] {
         match &self.storage {
             FrameStorage::Hardware { planes, .. } => planes,
-            FrameStorage::Software(lease) => &lease.storage.as_ref().unwrap().planes,
+            FrameStorage::Software(lease) => &lease.storage.as_ref().unwrap().1.planes,
         }
     }
 }
@@ -85,8 +87,8 @@ enum Decoder {
     },
     Software {
         yuv: Arc<YuvDecoder>,
-        pool: SyncSender<SoftwareBuffer>,
-        available: Receiver<SoftwareBuffer>,
+        pool: SyncSender<PlaneSlot>,
+        available: Arc<Mutex<Receiver<PlaneSlot>>>,
         sizes: [usize; 3],
     },
 }
@@ -160,14 +162,14 @@ impl Decoder {
                 available,
                 sizes,
             } => {
-                let Ok(buffer) = available.try_recv() else {
+                let Ok(buffer) = available.lock().map_err(|_| error("JPEG pool failed"))?.try_recv() else {
                     return Ok(None);
                 };
                 let mut lease = SoftwareLease {
                     storage: Some(buffer),
                     pool: pool.clone(),
                 };
-                if !lease.storage.as_mut().unwrap().decode(yuv, &frame.data)? {
+                if !lease.storage.as_mut().unwrap().1.decode(yuv, &frame.data)? {
                     return Ok(None);
                 }
                 Ok(Some(Decoded {
@@ -302,6 +304,12 @@ impl Worker {
                 format!("mjpeg-cpu-{id}")
             })
             .spawn(move || {
+                if !hardware && metrics.tuned {
+                    if let Err(err) = crate::scheduling::software() {
+                        mailbox.finish(Some(err));
+                        return;
+                    }
+                }
                 let mut rejected = 0;
                 while let Ok(frame) = pending.recv() {
                     let wall = Instant::now();
@@ -410,6 +418,13 @@ impl EncodeWorker {
             .spawn(move || {
                 let mut want_key = true;
                 let mut last_request = crate::refresh::Gate::default();
+                if metrics.tuned {
+                    if let Err(err) = crate::scheduling::encoder() {
+                        mailbox.finish(Some(err));
+                        return;
+                    }
+                    last_request.enable_budget(metrics.fps);
+                }
                 let mut failures = 0;
                 let recv = || match &input {
                     None => pending.recv().ok(),
@@ -425,22 +440,35 @@ impl EncodeWorker {
                             .refresh
                             .as_ref()
                             .is_some_and(|g| g.take(&mut last_request, started));
+                    let mut parts = crate::timing::Parts::default();
                     let mut result = encoder.encode_planes(
                         match &frame.storage {
                             FrameStorage::Hardware { _lease, .. } => Some(_lease.index),
+                            FrameStorage::Software(lease) if metrics.tuned =>
+                                Some(lease.storage.as_ref().unwrap().0),
                             FrameStorage::Software(_) => None,
                         },
                         frame.planes(),
                         frame.bytes,
                         frame.pts,
                         want_key || refresh,
+                        &mut parts,
                     );
                     if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
                         result = Err(error("HCODEC ignored requested keyframe"));
                     }
                     match result {
-                        Ok(Some(_)) => {
-                            metrics.encode.record(started.elapsed());
+                        Ok(Some(ref packet)) => {
+                            let elapsed = started.elapsed();
+                            metrics.encode.record(elapsed);
+                            if metrics.tuned {
+                                last_request.observe(packet.key != 0, packet.data.len());
+                            }
+                            metrics.timings.lock().unwrap().add(
+                                metrics.fps, packet.key != 0,
+                                matches!(&frame.storage, FrameStorage::Software(_)),
+                                packet.data.len(), elapsed, parts,
+                            );
                             failures = 0;
                             want_key = false;
                         }
@@ -537,6 +565,7 @@ impl ParallelMjpegH264 {
             options.fps * metrics.refresh.as_ref().map_or(1, |g| g.seconds),
             options.full_range,
             options.fixed_imports,
+            options.tuned,
             options.stop_on_eof.then(|| mailbox.clone()),
         )?;
         let (send, results) = channel();
@@ -583,18 +612,31 @@ impl ParallelMjpegH264 {
         if options.cpu_count() != 0 {
             let heap = open_heap(&options.heap)?;
             let yuv = Arc::new(YuvDecoder::open()?);
-            for id in 0..options.cpu_count() {
-                let (pool, available) = sync_channel(BUFFERS_PER_CPU_WORKER);
-                for _ in 0..BUFFERS_PER_CPU_WORKER {
+            // A slot travels with its buffer through decode, QBUF and dequeue.
+            // Only pool checkout is locked. The two CPU decoders run in parallel.
+            let (groups, count) = if options.tuned {
+                (1, 3)
+            } else {
+                (options.cpu_count(), BUFFERS_PER_CPU_WORKER)
+            };
+            let mut pools = Vec::with_capacity(groups);
+            for group in 0..groups {
+                let (pool, available) = sync_channel(count);
+                for i in 0..count {
                     let buffer = SoftwareBuffer::allocate(
                         &heap,
                         encoder.sizes,
                         encoder.strides,
                         options.size,
                     )?;
-                    pool.send(buffer)
+                    let slot = (encoder.sources.len() + group * count + i) as u32;
+                    pool.send((slot, buffer))
                         .map_err(|_| error("software plane pool closed"))?;
                 }
+                pools.push((pool, Arc::new(Mutex::new(available))));
+            }
+            for id in 0..options.cpu_count() {
+                let (pool,available) = pools[if options.tuned { 0 } else { id }].clone();
                 let worker = Decoder::Software {
                     yuv: yuv.clone(),
                     pool,

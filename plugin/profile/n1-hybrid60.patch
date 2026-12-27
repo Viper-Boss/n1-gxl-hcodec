@@ -1,0 +1,968 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -66,6 +66,14 @@
+ 
+ #define MIN_SIZE amvenc_buffspec[0].min_buffsize
+ #define DUMP_INFO_BYTES_PER_MB 80
++#define PLANAR_CMA_SIZE 0x1100000
++#define PLANAR_DUMP_START 0x1000000
++#define PLANAR_DUMP_SIZE 0xa0000
++#define PLANAR_CBR_START 0x10b0000
++#define PLANAR_CBR_SIZE 0x2000
++
++static_assert(PLANAR_DUMP_START + PLANAR_DUMP_SIZE <= PLANAR_CBR_START);
++static_assert(PLANAR_CBR_START + PLANAR_CBR_SIZE <= PLANAR_CMA_SIZE);
+ 
+ #define ADJUSTED_QP_FLAG 64
+ 
+@@ -115,6 +123,10 @@
+  */
+ static u32 reset_delay_ms = 30;
+ static int nr_mode = -1;
++/* Only the isolated V4L2 build has this opt-in. Immutable while loaded. */
++unsigned int n1_stream_fps;
++module_param(n1_stream_fps, uint, 0444);
++MODULE_PARM_DESC(n1_stream_fps, "N1 GXL 1080p profile (0 off, 30 hardware, 60 hybrid)");
+ static u32 qp_table_debug;
+ static u32 use_reset_control;
+ static u32 use_ge2d;
+@@ -595,7 +607,7 @@
+ 	return false;
+ }
+ 
+-s32 hcodec_hw_reset(void)
++static s32 hcodec_hw_reset(void)
+ {
+ 	if (get_cpu_type() >= MESON_CPU_MAJOR_ID_SC2 && use_reset_control) {
+ 		reset_control_reset(hcodec_rst);
+@@ -604,7 +616,7 @@
+ 	return 0;
+ }
+ 
+-s32 hcodec_clk_prepare(struct device *dev, struct hcodec_clks *clks)
++static s32 hcodec_clk_prepare(struct device *dev, struct hcodec_clks *clks)
+ {
+ 	int ret;
+ 
+@@ -637,7 +649,7 @@
+ 	return 0;
+ }
+ 
+-void hcodec_clk_unprepare(struct device *dev, struct hcodec_clks *clks)
++static void hcodec_clk_unprepare(struct device *dev, struct hcodec_clks *clks)
+ {
+ 	if (!clks->hcodec_aclk)
+ 		return;
+@@ -651,7 +663,7 @@
+ 	//devm_clk_put(dev, clks->wave_aclk);
+ }
+ 
+-s32 hcodec_clk_config(u32 enable)
++static s32 hcodec_clk_config(u32 enable)
+ {
+ 	if (!s_hcodec_clks.hcodec_aclk)
+ 		return 0;
+@@ -992,8 +1004,8 @@
+ 	enc_pr(LOG_INFO, "BitstreamStart is 0x%x, wq: %p.\n",
+ 		wq->mem.BitstreamStart, (void *)wq);
+ 
+-	wq->mem.scaler_buff_start_addr =
+-		wq->mem.buf_start + wq->mem.bufspec.scale_buff.buf_start;
++	wq->mem.scaler_buff_start_addr = wq->mem.bufspec.scale_buff.buf_size ?
++		wq->mem.buf_start + wq->mem.bufspec.scale_buff.buf_start : 0;
+ 	wq->mem.dump_info_ddr_start_addr =
+ 		wq->mem.buf_start + wq->mem.bufspec.dump_info.buf_start;
+ 	enc_pr(LOG_INFO,
+@@ -2594,7 +2606,13 @@
+ 	WRITE_HREG(HCODEC_ME_MV_MERGE_CTL, me_mv_merge_ctl);
+ 	WRITE_HREG(HCODEC_ME_STEP0_CLOSE_MV, me_step0_close_mv);
+ 	WRITE_HREG(HCODEC_ME_SAD_ENOUGH_01, me_sad_enough_01);
+-	WRITE_HREG(HCODEC_ME_SAD_ENOUGH_23, me_sad_enough_23);
++	/* P1 and subsequent P pictures use the same low 12-bit SAD value. */
++	if (wq->n1_profile && request && request->cmd == ENCODER_NON_IDR &&
++	    request->plane_num == 3 && request->fmt == FMT_YUV420)
++		WRITE_HREG(HCODEC_ME_SAD_ENOUGH_23,
++			   (me_sad_enough_23 & ~0xfffU) | 320U);
++	else
++		WRITE_HREG(HCODEC_ME_SAD_ENOUGH_23, me_sad_enough_23);
+ 	WRITE_HREG(HCODEC_ME_F_SKIP_SAD, me_f_skip_sad);
+ 	WRITE_HREG(HCODEC_ME_F_SKIP_WEIGHT, me_f_skip_weight);
+ 	WRITE_HREG(HCODEC_ME_MV_WEIGHT_01, me_mv_weight_01);
+@@ -2749,7 +2767,7 @@
+ 	WRITE_HREG(HCODEC_IRQ_MBOX_MASK, 1);
+ }
+ 
+-void amvenc_reset(void)
++static void amvenc_reset(void)
+ {
+ 	if (get_cpu_type() >= MESON_CPU_MAJOR_ID_SC2 &&
+ 			use_reset_control) {
+@@ -2770,7 +2788,7 @@
+ 	}
+ }
+ 
+-void amvenc_start(void)
++static void amvenc_start(void)
+ {
+ 	if (get_cpu_type() >= MESON_CPU_MAJOR_ID_SC2 &&
+ 			use_reset_control) {
+@@ -2790,7 +2808,7 @@
+ 	WRITE_HREG(HCODEC_MPSR, 0x0001);
+ }
+ 
+-void amvenc_stop(void)
++static void amvenc_stop(void)
+ {
+ 	ulong timeout = jiffies + HZ;
+ 
+@@ -2829,7 +2847,7 @@
+ static void __iomem *mc_addr;
+ static u32 mc_addr_map;
+ #define MC_SIZE (4096 * 8)
+-s32 amvenc_loadmc(const char *p, struct encode_wq_s *wq)
++static s32 amvenc_loadmc(const char *p, struct encode_wq_s *wq)
+ {
+ 	ulong timeout;
+ 	s32 ret = 0;
+@@ -3401,7 +3419,7 @@
+ 	return 0;
+ }
+ 
+-void amvenc_avc_start_cmd(struct encode_wq_s *wq,
++static void amvenc_avc_start_cmd(struct encode_wq_s *wq,
+ 			  struct encode_request_s *request)
+ {
+ 	u32 reload_flag = 0;
+@@ -3419,6 +3437,7 @@
+ 
+ 	wq->hw_status = 0;
+ 	wq->output_size = 0;
++	wq->stalled_idr = false;
+ 	wq->ucode_index = encode_manager.ucode_index;
+ 
+ 	ie_me_mode = (0 & ME_PIXEL_MODE_MASK) << ME_PIXEL_MODE_SHIFT;
+@@ -3565,7 +3584,7 @@
+ 	return ret;
+ }
+ 
+-s32 amvenc_avc_start(struct encode_wq_s *wq, u32 clock)
++static s32 amvenc_avc_start(struct encode_wq_s *wq, u32 clock)
+ {
+ 	const char *p = select_ucode(encode_manager.ucode_index);
+ 
+@@ -3622,7 +3641,7 @@
+ 	return 0;
+ }
+ 
+-void amvenc_avc_stop(void)
++static void amvenc_avc_stop(void)
+ {
+ 	if ((encode_manager.irq_num >= 0) &&
+ 		(encode_manager.irq_requested == true)) {
+@@ -3678,10 +3697,15 @@
+ }
+ #endif
+ 
+-/* one encoder instance with its 20 MiB work buffer (char device or V4L2) */
+-static struct encode_wq_s *avc_instance_open(void)
++/* Keep the original 20 MiB layout for the character ABI and other formats. */
++static struct encode_wq_s *avc_instance_open(bool direct_planar)
+ {
+ 	struct encode_wq_s *wq = NULL;
++	bool compact = direct_planar &&
++		       of_machine_is_compatible("amlogic,meson-gxl") &&
++		       !encode_manager.use_reserve &&
++		       !IS_ENABLED(CONFIG_AMLOGIC_MEDIA_GE2D);
++	u32 alloc_size = compact ? PLANAR_CMA_SIZE : MIN_SIZE;
+ 
+ #ifdef CONFIG_CMA
+ 	if ((encode_manager.use_reserve == false) &&
+@@ -3708,10 +3732,10 @@
+ #ifdef CONFIG_CMA
+ 	if (encode_manager.use_reserve == false) {
+ 		wq->mem.buf_start = codec_mm_alloc_for_dma(ENCODE_NAME,
+-			MIN_SIZE  >> PAGE_SHIFT, 0,
++			alloc_size >> PAGE_SHIFT, 0,
+ 			CODEC_MM_FLAGS_CPU);
+ 		if (wq->mem.buf_start) {
+-			wq->mem.buf_size = MIN_SIZE;
++			wq->mem.buf_size = alloc_size;
+ 			enc_pr(LOG_DEBUG,
+ 				"allocating phys 0x%x, size %dk, wq:%p.\n",
+ 				wq->mem.buf_start,
+@@ -3728,7 +3752,7 @@
+ #endif
+ 
+ 	if (wq->mem.buf_start == 0 ||
+-		wq->mem.buf_size < MIN_SIZE) {
++	    wq->mem.buf_size < alloc_size) {
+ 		enc_pr(LOG_ERROR,
+ 			"alloc mem failed, start: 0x%x, size:0x%x, wq:%p.\n",
+ 			wq->mem.buf_start,
+@@ -3739,6 +3763,19 @@
+ 
+ 	memcpy(&wq->mem.bufspec, &amvenc_buffspec[0],
+ 		sizeof(struct BuffInfo_s));
++	if (compact) {
++		/* GXL gets dump/CBR addresses from hardware registers. The
++		 * planar V4L2 DMA path has no scaler. Keep the reference,
++		 * DCT and bitstream regions at their original offsets.
++		 */
++		wq->n1_profile = true;
++		wq->mem.bufspec.min_buffsize = alloc_size;
++		wq->mem.bufspec.scale_buff = (struct Buff_s){ 0 };
++		wq->mem.bufspec.dump_info.buf_start = PLANAR_DUMP_START;
++		wq->mem.bufspec.dump_info.buf_size = PLANAR_DUMP_SIZE;
++		wq->mem.bufspec.cbr_info.buf_start = PLANAR_CBR_START;
++		wq->mem.bufspec.cbr_info.buf_size = PLANAR_CBR_SIZE;
++	}
+ 
+ 	enc_pr(LOG_DEBUG,
+ 		"amvenc_avc  memory config success, buff start:0x%x, size is 0x%x, wq:%p.\n",
+@@ -3833,9 +3870,14 @@
+  * one IDR/NON_IDR request per frame followed by the SUBMIT bookkeeping.
+  * Requests still go through the encode kthread, which owns the hardware.
+  */
+-struct encode_wq_s *avc_k_open(u32 width, u32 height)
+-{
+-	struct encode_wq_s *wq = avc_instance_open();
++struct encode_wq_s *avc_k_open(u32 width, u32 height, bool direct_planar)
++{
++	struct encode_wq_s *wq = avc_instance_open(direct_planar);
++
++	if (direct_planar && !IS_ERR(wq) && !wq->n1_profile) {
++		destroy_encode_work_queue(wq);
++		return ERR_PTR(-EOPNOTSUPP);
++	}
+ 
+ 	if (IS_ERR(wq))
+ 		return wq;
+@@ -3847,6 +3889,23 @@
+ 	}
+ 	return wq;
+ }
++static atomic_t stop_generation = ATOMIC_INIT(0);
++static DECLARE_WAIT_QUEUE_HEAD(stop_wait);
++
++/* Closing signals the monitor but does not wait for power-off. Never
++ * reopen over a running encoder. Only a single-owner lease can retry.
++ */
++bool avc_k_retry_close(struct encode_wq_s *wq)
++{
++	int generation = atomic_read(&stop_generation);
++	bool sole = READ_ONCE(encode_manager.wq_count) == 1;
++
++	destroy_encode_work_queue(wq);
++	return sole && wait_event_timeout(stop_wait,
++			atomic_read(&stop_generation) != generation,
++			msecs_to_jiffies(300)) && !READ_ONCE(encode_manager.wq_count);
++}
++
+ 
+ void avc_k_close(struct encode_wq_s *wq)
+ {
+@@ -3854,19 +3913,25 @@
+ }
+ 
+ /* queue the request in a[] (ioctl layout), input planes by address, wait */
+-static s32 avc_k_run(struct encode_wq_s *wq, u32 *a, u32 y, u32 uv)
++static s32 avc_k_run(struct encode_wq_s *wq, u32 *a, u32 y, u32 u, u32 v)
+ {
+ 	long t;
+ 
+ 	if (convert_request(wq, a))
+ 		return -EINVAL;
+-	if (uv) {
+-		/* NV12 planes by physical address: DMA_BUFF without dma-bufs */
+-		wq->request.plane_num = 2;
++	if (wq->request.scale_enable && !wq->mem.bufspec.scale_buff.buf_size)
++		return -EINVAL;
++	if (u) {
++		/* vb2 has already mapped the source planes for this device. */
++		wq->request.plane_num = v ? 3 : 2;
+ 		wq->request.dma_cfg[0].paddr = (void *)(unsigned long)y;
+ 		wq->request.dma_cfg[0].fd = -1;
+-		wq->request.dma_cfg[1].paddr = (void *)(unsigned long)uv;
++		wq->request.dma_cfg[1].paddr = (void *)(unsigned long)u;
+ 		wq->request.dma_cfg[1].fd = -1;
++		if (v) {
++			wq->request.dma_cfg[2].paddr = (void *)(unsigned long)v;
++			wq->request.dma_cfg[2].fd = -1;
++		}
+ 	}
+ 	if (encode_wq_add_request(wq))
+ 		return -EBUSY;
+@@ -3881,7 +3946,7 @@
+ {
+ 	u32 a[56] = { ENCODER_SEQUENCE, UCODE_MODE_FULL, qp,
+ 		      AMVENC_FLUSH_FLAG_OUTPUT };
+-	s32 r = avc_k_run(wq, a, 0, 0);
++	s32 r = avc_k_run(wq, a, 0, 0, 0);
+ 
+ 	if (r)
+ 		return r;
+@@ -3892,8 +3957,46 @@
+ 	return 0;
+ }
+ 
+-/* one picture from NV12 planes at physical addresses y/uv (pitch ALIGN32) */
+-s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 uv,
++/* Host order here. The existing submit path does the 64-bit lane
++ * conversion and DMA sync exactly once before dispatch.
++ */
++static void n1_cbr_table(u8 *buf, u32 *args, u32 qp)
++{
++	u16 *budget = (u16 *)(buf + CBR_TABLE_SIZE);
++	unsigned int i;
++
++	args[44] = 8;
++	args[45] = 8;
++	args[46] = CBR_LONG_THRESH;
++	args[47] = START_TABLE_ID;
++	for (i = 0; i < 16; ++i) {
++		u8 *row = buf + 128 * i;
++		u16 *cost = (u16 *)(row + 96);
++		int q = qp;
++
++		q = clamp((int)qp + (int)i - START_TABLE_ID,
++				  max(10, (int)qp - 3), 50);
++		memset(row, q, 96);
++		cost[0] = I4MB_WEIGHT_OFFSET;
++		cost[1] = I16MB_WEIGHT_OFFSET;
++		/* Same inter bias as the previous register-only study, here
++		 * in each firmware tier. Preserve the relative zero margin.
++		 */
++		cost[2] = 0x180;
++		cost[3] = V3_IE_F_ZERO_SAD_I4;
++		cost[4] = V3_IE_F_ZERO_SAD_I16;
++		cost[5] = cost[2] + (V3_ME_F_ZERO_SAD - ME_WEIGHT_OFFSET);
++		cost[6] = 0x55aa;
++		cost[7] = 0xaa55;
++		memset(row + 112, 0, 16);
++	}
++	/* Uniform spatial allocation. Never bake in the test chart mask. */
++	for (i = 0; i < 256; ++i)
++		budget[i] = n1_stream_fps == 30 ? 314 : 157;
++}
++
++/* Encode one picture from the DMA addresses of the raw source planes. */
++s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 u, u32 v,
+ 		u32 qp, const u8 **data, u32 *len)
+ {
+ 	u32 a[56] = { 0 };
+@@ -3901,12 +4004,23 @@
+ 	s32 r;
+ 
+ 	/* GXTVBB+ always run the ucode in CBR mode: per-MB QP from this table */
++	if (!wq->mem.cbr_info_ddr_virt_addr || wq->mem.cbr_info_ddr_size < CBR_TABLE_SIZE)
++		return -EINVAL;
+ 	memset(wq->mem.cbr_info_ddr_virt_addr, qp, CBR_TABLE_SIZE);
++	if (v && fmt == FMT_YUV420 && wq->n1_profile) {
++		if (wq->mem.cbr_info_ddr_size < CBR_TABLE_SIZE + 512)
++			return -EINVAL;
++		if (!idr && qp >= 10 && qp <= 50)
++			n1_cbr_table(wq->mem.cbr_info_ddr_virt_addr, a, qp);
++		else
++			memset((u8 *)wq->mem.cbr_info_ddr_virt_addr + CBR_TABLE_SIZE,
++			       0, 512);
++	}
+ 	a[0] = idr ? ENCODER_IDR : ENCODER_NON_IDR;
+ 	a[1] = UCODE_MODE_FULL;
+ 	a[2] = DMA_BUFF;
+ 	a[3] = fmt;
+-	a[5] = ALIGN(w, 32) * ALIGN(h, 16) * 3 / 2;
++	a[5] = ALIGN(w, v ? 64 : 32) * ALIGN(h, 16) * 3 / 2;
+ 	a[6] = qp;
+ 	a[7] = AMVENC_FLUSH_FLAG_OUTPUT | AMVENC_FLUSH_FLAG_CBR;
+ 	/* GXL port: 1000 ms, not the vendor's 2000. A healthy frame
+@@ -3915,7 +4029,8 @@
+ 	 * path (light reset, then instance recreate in the V4L2
+ 	 * wrapper) drops it and moves on.
+ 	 */
+-	a[8] = 1000;	/* ms */
++	/* Direct camera frames cannot wait a full second for a wedged HCODEC. */
++	a[8] = v ? 120 : 1000;	/* ms */
+ 	a[13] = w;
+ 	a[14] = h;
+ 	/* GXL port: the in-kernel meson-vdec re-runs vdec_1_start mid-stream
+@@ -3925,7 +4040,7 @@
+ 	 * running decoder can never kill the encoder. Idempotent, one RMW.
+ 	 */
+ 	WRITE_VREG_BITS(DOS_GCLK_EN0, 0x7fff, 12, 15);
+-	r = avc_k_run(wq, a, y, uv);
++	r = avc_k_run(wq, a, y, u, v);
+ 	if (r)
+ 		return r;
+ 	/* the cabac ucode reports IDR_DONE for P frames too */
+@@ -3946,7 +4061,7 @@
+ 
+ 	file->private_data = NULL;
+ 	enc_pr(LOG_DEBUG, "avc open\n");
+-	wq = avc_instance_open();
++	wq = avc_instance_open(false);
+ 	if (IS_ERR(wq))
+ 		return PTR_ERR(wq);
+ 	file->private_data = (void *) wq;
+@@ -4195,10 +4310,23 @@
+ };
+ 
+ /* work queue function */
++/* A retry is legal only for the observed stuck-IDR signature. A full
++ * bitstream area, signal, generic error or a progressing frame is different.
++ */
++static u32 n1_partial_idr(struct encode_wq_s *wq)
++{
++	u32 status = READ_HREG(ENCODER_STATUS);
++	u32 bytes = READ_HREG(HCODEC_VLC_TOTAL_BYTES);
++
++	return status == ENCODER_MB_HEADER && bytes &&
++	       bytes < wq->mem.bufspec.bitstream.buf_size ? bytes : 0;
++}
++
+ static s32 encode_process_request(struct encode_manager_s *manager,
+ 	struct encode_queue_item_s *pitem)
+ {
+ 	s32 ret = 0;
++	long waited;
+ 	struct encode_wq_s *wq = pitem->request.parent;
+ 	struct encode_request_s *request = &pitem->request;
+ 	u32 timeout = (request->timeout == 0) ?
+@@ -4229,13 +4357,13 @@
+ 	amvenc_avc_start_cmd(wq, request);
+ 
+ 	if (no_timeout) {
+-		wait_event_interruptible(manager->event.hw_complete,
++		waited = wait_event_interruptible(manager->event.hw_complete,
+ 			(manager->encode_hw_status == ENCODER_IDR_DONE
+ 			|| manager->encode_hw_status == ENCODER_NON_IDR_DONE
+ 			|| manager->encode_hw_status == ENCODER_SEQUENCE_DONE
+ 			|| manager->encode_hw_status == ENCODER_PICTURE_DONE));
+ 	} else {
+-		wait_event_interruptible_timeout(manager->event.hw_complete,
++		waited = wait_event_interruptible_timeout(manager->event.hw_complete,
+ 			((manager->encode_hw_status == ENCODER_IDR_DONE)
+ 			|| (manager->encode_hw_status == ENCODER_NON_IDR_DONE)
+ 			|| (manager->encode_hw_status == ENCODER_SEQUENCE_DONE)
+@@ -4291,6 +4419,16 @@
+ 				cache_flush(buf_start, flush_size);
+ 			}
+ 		} else {
++			if (wq->n1_profile && request->cmd == ENCODER_IDR &&
++			    !no_timeout && !waited && wq->hw_status == ENCODER_IDR) {
++				u32 partial = n1_partial_idr(wq);
++
++				if (partial) {
++					usleep_range(1000, 1500);
++					wq->stalled_idr = partial == n1_partial_idr(wq) &&
++						READ_ONCE(wq->hw_status) == ENCODER_IDR;
++				}
++			}
+ 			manager->encode_hw_status = ENCODER_ERROR;
+ 			enc_pr(LOG_DEBUG, "avc encode light reset --- ");
+ 			enc_pr(LOG_DEBUG,
+@@ -4316,7 +4454,15 @@
+ 			 * recovery (0 light-reset recoveries), so the
+ 			 * default stays at 30 ms.
+ 			 */
+-			amvenc_avc_light_reset(wq, reset_delay_ms);
++			/* The V4L2 planar input closes and recreates its
++			 * instance on the first error. Avoid powering
++			 * HCODEC up twice while VDEC is decoding.
++			 */
++			if (request->type != DMA_BUFF ||
++			    request->fmt != FMT_YUV420 ||
++			    request->plane_num != 3 ||
++			    request->dma_cfg[0].fd >= 0)
++				amvenc_avc_light_reset(wq, reset_delay_ms);
+ 		}
+ 
+ 		for (i = 0; i < request->plane_num; i++) {
+@@ -4622,6 +4768,8 @@
+ 			spin_unlock(&manager->event.sem_lock);
+ 			manager->inited = false;
+ 			amvenc_avc_stop();
++			atomic_inc(&stop_generation);
++			wake_up_all(&stop_wait);
+ 
+ #ifdef CONFIG_AMLOGIC_MEDIA_GE2D
+ 			if (manager->context) {
+@@ -4937,7 +5085,7 @@
+ 	.class_groups = amvenc_avc_class_groups,
+ };
+ #endif /* LINUX_VERSION_CODE <= KERNEL_VERSION(4,13,1)  */
+-s32 init_avc_device(void)
++static s32 init_avc_device(void)
+ {
+ 	s32  r = 0;
+ 
+@@ -4966,7 +5114,7 @@
+ 	return r;
+ }
+ 
+-s32 uninit_avc_device(void)
++static s32 uninit_avc_device(void)
+ {
+ 	if (amvenc_avc_dev)
+ 		device_destroy(&amvenc_avc_class, MKDEV(avc_device_major, 0));
+--- a/venc-h264/encoder.h
++++ b/venc-h264/encoder.h
+@@ -329,6 +329,8 @@
+ 	u32 ucode_index;
+ 	u32 hw_status;
+ 	u32 output_size;
++	bool n1_profile;
++	bool stalled_idr;
+ 
+ 	u32 sps_size;
+ 	u32 pps_size;
+@@ -398,10 +400,12 @@
+ extern s32 destroy_encode_work_queue(struct encode_wq_s *encode_work_queue);
+ 
+ /* in-kernel API (encoder.c) used by the V4L2 wrapper (venc_v4l2.c) */
+-struct encode_wq_s *avc_k_open(u32 width, u32 height);
++extern unsigned int n1_stream_fps;
++struct encode_wq_s *avc_k_open(u32 width, u32 height, bool direct_planar);
++bool avc_k_retry_close(struct encode_wq_s *wq);
+ void avc_k_close(struct encode_wq_s *wq);
+ s32 avc_k_headers(struct encode_wq_s *wq, u32 qp, const u8 **data, u32 *len);
+-s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 uv,
++s32 avc_k_frame(struct encode_wq_s *wq, bool idr, u32 fmt, u32 y, u32 u, u32 v,
+ 		u32 qp, const u8 **data, u32 *len);
+ int avc_v4l2_register(struct device *dev);
+ void avc_v4l2_unregister(void);
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -4,8 +4,8 @@
+  * of the S905X3/SM1 original), wrapping the amvenc_avc instance API
+  * (avc_k_*): FFmpeg h264_v4l2m2m and GStreamer v4l2h264enc work on it.
+  *
+- * OUTPUT: NV12/NV21, single or two planes, Y pitch ALIGN(w, 32), read by
+- * the encoder in place (physical addresses, no copy). CAPTURE: H.264
++ * OUTPUT: NV12/NV21 with Y pitch ALIGN(w, 32), or three-plane YUV420
++ * with Y pitch ALIGN(w, 64). The encoder reads the DMA buffers in place. CAPTURE: H.264
+  * Annex-B, SPS/PPS before every IDR. Frame-level rate control as in the
+  * venc tool.
+  *
+@@ -25,6 +25,9 @@
+ #include <media/v4l2-ioctl.h>
+ #include <media/v4l2-mem2mem.h>
+ #include <media/videobuf2-dma-contig.h>
++#if IS_REACHABLE(CONFIG_VIDEOBUF2_VMALLOC)
++#include <media/videobuf2-vmalloc.h>
++#endif
+ 
+ #include "compat.h"
+ #include "encoder.h"
+@@ -50,6 +53,7 @@
+ #define MAX_H		1088
+ #define CAP_SIZE	SZ_1M	/* = the encoder's bitstream buffer */
+ #define HDR_MAX		256
++#define RC_P_WINDOW	8
+ 
+ struct venc_fmt {
+ 	u32 fourcc;
+@@ -62,6 +66,7 @@
+ 	{ V4L2_PIX_FMT_NV12, 1, FMT_NV12 },
+ 	{ V4L2_PIX_FMT_NV21M, 2, FMT_NV21 },
+ 	{ V4L2_PIX_FMT_NV21, 1, FMT_NV21 },
++	{ V4L2_PIX_FMT_YUV420M, 3, FMT_YUV420 },
+ };
+ 
+ struct venc_dev {
+@@ -91,6 +96,12 @@
+ 	u32 hdr_len;
+ 	u32 frame;			/* since the last IDR */
+ 	int qp2;			/* rate control QP, in 1/2 steps */
++	s64 frame_debt;
++	int forced_ref;
++	int idr_qp2;			/* separate estimate for planar IDRs */
++	u64 p_target_bytes;
++	u32 p_encoded_bytes;
++	u8 p_frames;
+ 	bool force_idr;
+ 	u32 err_count;			/* consecutive avc_k_frame errors */
+ };
+@@ -118,36 +129,131 @@
+ 	return ctx->bpl * ALIGN(ctx->height, 16);
+ }
+ 
++static u32 venc_plane_size(const struct venc_fmt *fmt, u32 ysize, unsigned int plane)
++{
++	if (fmt->planes == 1)
++		return ysize * 3 / 2;
++	if (!plane)
++		return ysize;
++	return ysize / (fmt->planes == 3 ? 4 : 2);
++}
++
+ /* ---- encoding ---- */
+ 
++static int venc_qp_min_idr(struct venc_ctx *ctx)
++{
++	return clamp(ctx->qp_i->val, ctx->qp_min->val, ctx->qp_max->val);
++}
++
+ static int venc_qp(struct venc_ctx *ctx, bool idr)
+ {
++	bool planar_idr = idr && ctx->fmt->planes == 3;
+ 	int qp;
+ 
+ 	if (ctx->rc_enable->val)
+-		qp = DIV_ROUND_CLOSEST(ctx->qp2, 2);
++		qp = DIV_ROUND_CLOSEST(planar_idr ? ctx->idr_qp2 : ctx->qp2, 2);
+ 	else
+ 		qp = idr ? ctx->qp_i->val : ctx->qp_p->val;
++	/* The GXL firmware can stall on detailed planar IDRs at low QP.
++	 * Use I_FRAME_QP as a floor, subject to the QP range controls.
++	 */
++	if (planar_idr)
++		qp = max(qp, venc_qp_min_idr(ctx));
+ 	return clamp(qp, ctx->qp_min->val, ctx->qp_max->val);
+ }
+ 
++/* Approximate the QP correction from the observed overshoot. A window
++ * of P frames can use the same estimate with a smaller maximum step.
++ */
++static int venc_qp_adjustment(u32 pct)
++{
++	if (pct >= 400)
++		return 26;
++	if (pct >= 250)
++		return 18;
++	if (pct >= 170)
++		return 10;
++	if (pct > 115)
++		return 4;
++	if (pct < 50)
++		return -8;
++	if (pct < 87)
++		return -4;
++	return 0;
++}
++
++static int n1_transition(int base, int ref, int age)
++{
++	int q = ref - min(6, age * 2);
++
++	if (age > 6)
++		q = (q * (12 - age) + base * (age - 6) + 3) / 6;
++	return q;
++}
++
+ /*
+- * ponytail: proportional frame-level RC on a log scale (6 QP = 2x bits),
+- * no VBV model, IDRs allowed 4x the budget; the ucode's per-MB CBR tables
+- * could do finer control if ever needed.
++ * Frame-level rate control on a log scale (6 QP for roughly 2x bits).
++ * For planar input, reserve four shares for an IDR and one for each
++ * P frame within the same GOP budget. Keep the legacy path unchanged.
+  */
+ static void venc_rc_update(struct venc_ctx *ctx, u32 size, bool idr)
+ {
+-	u64 target = div_u64((u64)ctx->bitrate->val * ctx->fps_den,
+-			     8 * ctx->fps_num);
++	bool planar = ctx->fmt->planes == 3;
++	u32 gop = ctx->gop->val;
++	u64 target = div64_u64((u64)ctx->bitrate->val * ctx->fps_den,
++			       8ULL * ctx->fps_num);
+ 	u32 pct;
+ 
+-	if (!ctx->rc_enable->val || !target)
++	if (!ctx->rc_enable->val)
+ 		return;
++	if (ctx->wq->n1_profile && target) {
++		/* Pay back actual compressed bytes, including SPS/PPS. Reserve
++		 * 4% headroom without predicting when a viewer will ask for IDR.
++		 */
++		s64 credit = div64_u64(target * 96, 100);
++		s64 debt = ctx->frame_debt + size - credit;
++
++		if (idr)
++			debt += ctx->hdr_len;
++		ctx->frame_debt = clamp_t(s64, debt, 0, 32 * credit);
++	}
+ 	if (idr)
+ 		target *= 4;
++	if (ctx->wq->n1_profile && !idr) {
++		target = div64_u64(target * 96, 100);
++		target -= min_t(u64, target / 2, ctx->frame_debt / 32);
++	} else if (planar && gop) {
++		target = mul_u64_u32_div(target, gop, gop + 3);
++	}
++	if (!target)
++		return;
++	if (planar) {
++		if (idr) {
++			size += ctx->hdr_len;
++		} else {
++			/* A burst can dominate the bytes even when most P frames
++			 * are small. Adjust based on the bytes across the window.
++			 */
++			ctx->p_target_bytes += target;
++			ctx->p_encoded_bytes += size;
++			if (++ctx->p_frames < RC_P_WINDOW)
++				return;
++			target = ctx->p_target_bytes;
++			size = ctx->p_encoded_bytes;
++			ctx->p_target_bytes = 0;
++			ctx->p_encoded_bytes = 0;
++			ctx->p_frames = 0;
++		}
++	}
+ 	pct = div64_u64((u64)size * 100, target);
+-	if (pct > 115)
++	if (planar && idr) {
++		ctx->idr_qp2 = clamp(ctx->idr_qp2 + venc_qp_adjustment(pct),
++				     2 * venc_qp_min_idr(ctx), 2 * ctx->qp_max->val);
++		return;
++	}
++	if (planar)
++		ctx->qp2 += clamp(venc_qp_adjustment(pct), -8, 12);
++	else if (pct > 115)
+ 		ctx->qp2 += pct > 200 ? 4 : 1;
+ 	else if (pct < 87)
+ 		ctx->qp2 -= pct < 50 ? 4 : 1;
+@@ -181,16 +287,28 @@
+ 	struct vb2_v4l2_buffer *src, *dst;
+ 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
+ 	bool idr = false, last;
++	bool forced, retried = false, ramp = false;
+ 	const u8 *bits;
+-	u32 len, y, uv, size = 0;
++	u32 len, y, uv, v = 0, size = 0;
+ 	u8 *out;
+ 	int qp, ret;
+ 
+ 	src = v4l2_m2m_next_src_buf(m2m);
+ 	dst = v4l2_m2m_next_dst_buf(m2m);
+ 
++	/* Only the two explicitly supported rates use the compact workspace. */
++	if (n1_stream_fps && (!IS_REACHABLE(CONFIG_VIDEOBUF2_VMALLOC) ||
++			    ctx->fmt->planes != 3 || !ctx->rc_enable->val ||
++			    ctx->width != 1920 || ctx->height != 1080 ||
++			    ctx->bitrate->val != 3000000 || ctx->qp_min->val > 50 ||
++			    (n1_stream_fps != 30 && n1_stream_fps != 60) ||
++			    ctx->fps_num != n1_stream_fps || ctx->fps_den != 1 ||
++			    ctx->gop->val != 4 * n1_stream_fps))
++		goto done;
++
++reopen:
+ 	if (!ctx->wq) {
+-		ctx->wq = avc_k_open(ctx->width, ctx->height);
++		ctx->wq = avc_k_open(ctx->width, ctx->height, n1_stream_fps != 0);
+ 		if (IS_ERR(ctx->wq)) {
+ 			dev_err(ctx->vdev->dev, "encoder instance: %ld\n",
+ 				PTR_ERR(ctx->wq));
+@@ -199,7 +317,7 @@
+ 		}
+ 		ret = avc_k_headers(ctx->wq, ctx->qp_i->val, &bits, &len);
+ 		if (ret || len > HDR_MAX) {
+-			dev_err(ctx->vdev->dev, "SPS/PPS failed: %d\n", ret);
++			dev_err(ctx->vdev->dev, "SPS/PPS failed: %d length=%u\n", ret, ret ? 0 : len);
+ 			/* drop the broken instance so the next job retries
+ 			 * the open from scratch instead of encoding headerless
+ 			 */
+@@ -210,34 +328,73 @@
+ 		memcpy(ctx->hdr, bits, len);
+ 		ctx->hdr_len = len;
+ 		ctx->frame = 0;
+-		ctx->qp2 = 2 * ctx->qp_i->val;
+-	}
+-
+-	idr = !ctx->frame || READ_ONCE(ctx->force_idr) ||
++		/* The failed attempt never updated RC. Keep the accumulated
++		 * P window when replaying the exact same source frame.
++		 */
++		if (retried)
++			goto retry_frame;
++		ctx->frame_debt = 0;
++		ctx->forced_ref = 0;
++		ctx->qp2 = 2 * (ctx->fmt->planes == 3 ? ctx->qp_p->val : ctx->qp_i->val);
++		ctx->idr_qp2 = 2 * ctx->qp_i->val;
++		ctx->p_target_bytes = 0;
++		ctx->p_encoded_bytes = 0;
++		ctx->p_frames = 0;
++	}
++
++	forced = READ_ONCE(ctx->force_idr);
++	idr = !ctx->frame || forced ||
+ 	      (ctx->gop->val && ctx->frame >= ctx->gop->val);
++	qp = venc_qp(ctx, idr);
++	if (ctx->wq->n1_profile) {
++		int ceiling = ctx->qp_max->val;
++
++		ramp = idr && forced && ctx->frame;
++		if (idr && !ctx->frame)
++			qp = min(ceiling, max(qp, 38));
++		else if (idr && forced)
++			qp = min(ceiling, max(venc_qp_min_idr(ctx), 40));
++		else if (idr)
++			qp = max(venc_qp_min_idr(ctx), min(34, qp));
++		else if (ctx->forced_ref && ctx->frame <= 12)
++			qp = clamp(n1_transition(qp, ctx->forced_ref, ctx->frame),
++				   ctx->qp_min->val, min(50, ceiling));
++		else
++			qp = min(qp, 50);
++	}
+ 	if (idr) {
+ 		ctx->frame = 0;
+ 		WRITE_ONCE(ctx->force_idr, false);
+ 	}
+-	qp = venc_qp(ctx, idr);
+-
++
++retry_frame:
+ 	y = vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 0);
+ 	/*
+ 	 * Single-plane UV follows height (not MB-aligned) rows per V4L2 spec;
+ 	 * the ysize*3/2 buffer still covers the encoder's padded UV reads.
+ 	 */
+-	uv = ctx->fmt->planes == 2 ?
++	uv = ctx->fmt->planes > 1 ?
+ 	     vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 1) :
+ 	     y + ctx->bpl * ctx->height;
+-	/* GXL debug (12 Nov 2026): the first-IDR wedge is per-run, and the
+-	 * input DMA addresses are the prime suspect (the encoder's own
+-	 * 20 MB block is always the same phys address, but ffmpeg's V4L2
+-	 * buffers move between processes). Log them at dbg level.
++	if (ctx->fmt->planes == 3)
++		v = vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 2);
++	ret = avc_k_frame(ctx->wq, idr, ctx->fmt->hw_fmt, y, uv, v, qp,
++			  &bits, &len);
++	/* One controlled retry only, with the same pinned input and no
++	 * duplicate RC update. Require confirmed encoder shutdown first.
+ 	 */
+-	dev_dbg(ctx->vdev->dev, "frame %u: y 0x%x uv 0x%x idr %d\n",
+-		ctx->out_seq, y, uv, idr);
+-	ret = avc_k_frame(ctx->wq, idr, ctx->fmt->hw_fmt, y, uv, qp,
+-			  &bits, &len);
++	if (ctx->wq->n1_profile && !retried && forced && idr && ret == -EIO &&
++	    ctx->wq->stalled_idr && qp < 44 && ctx->qp_max->val >= 44) {
++		retried = true;
++		qp = 44;
++		if (!avc_k_retry_close(ctx->wq)) {
++			ctx->wq = NULL;
++			dev_err(ctx->vdev->dev, "retry shutdown not confirmed\n");
++			goto done;
++		}
++		ctx->wq = NULL;
++		goto reopen;
++	}
+ 	if (ret) {
+ 		dev_err(ctx->vdev->dev, "frame %u: %d\n", ctx->out_seq, ret);
+ 		/* The core driver's light reset (poweroff + firmware
+@@ -252,7 +409,8 @@
+ 		 * live encoder must do.
+ 		 */
+ 		WRITE_ONCE(ctx->force_idr, true);
+-		if (++ctx->err_count >= 2) {
++		ctx->err_count++;
++		if (ctx->fmt->planes == 3 || ctx->err_count >= 2) {
+ 			dev_err(ctx->vdev->dev,
+ 				"recreating encoder instance after %u consecutive errors\n",
+ 				ctx->err_count);
+@@ -280,9 +438,13 @@
+ 		goto done;
+ 	}
+ 	out = vb2_plane_vaddr(&dst->vb2_buf, 0);
++	if (!out)
++		goto done;
+ 	if (idr)
+ 		memcpy(out, ctx->hdr, ctx->hdr_len);
+ 	memcpy(out + (idr ? ctx->hdr_len : 0), bits, len);
++	if (idr)
++		ctx->forced_ref = ramp ? qp : 0;
+ 	venc_rc_update(ctx, len, idr);
+ 	ctx->frame++;
+ 	state = VB2_BUF_STATE_DONE;
+@@ -319,7 +481,10 @@
+ {
+ 	struct venc_ctx *ctx = priv;
+ 
+-	schedule_work(&ctx->work);	/* encoding sleeps */
++	if (n1_stream_fps)
++		queue_work(system_highpri_wq, &ctx->work);
++	else
++		schedule_work(&ctx->work);
+ }
+ 
+ static const struct v4l2_m2m_ops venc_m2m_ops = {
+@@ -335,16 +500,12 @@
+ 	struct venc_ctx *ctx = vb2_get_drv_priv(vq);
+ 	u32 ysize = venc_y_size(ctx);
+ 	unsigned int i, n;
+-	u32 want[2];
++	u32 want[3];
+ 
+ 	if (V4L2_TYPE_IS_OUTPUT(vq->type)) {
+ 		n = ctx->fmt->planes;
+-		if (n == 2) {
+-			want[0] = ysize;
+-			want[1] = ysize / 2;
+-		} else {
+-			want[0] = ysize * 3 / 2;
+-		}
++		for (i = 0; i < n; i++)
++			want[i] = venc_plane_size(ctx->fmt, ysize, i);
+ 	} else {
+ 		n = 1;
+ 		want[0] = CAP_SIZE;
+@@ -372,10 +533,11 @@
+ 	if (!V4L2_TYPE_IS_OUTPUT(vb->type))
+ 		return 0;
+ 	for (i = 0; i < vb->num_planes; i++) {
+-		u32 need = ctx->fmt->planes == 1 ? ysize * 3 / 2 :
+-			   i ? ysize / 2 : ysize;
++		u32 need = venc_plane_size(ctx->fmt, ysize, i);
+ 
+ 		if (vb2_plane_size(vb, i) < need)
++			return -EINVAL;
++		if (ctx->fmt->planes == 3 && vb->planes[i].data_offset)
+ 			return -EINVAL;
+ 		/* the encoder takes 32-bit physical addresses */
+ 		if (vb2_dma_contig_plane_dma_addr(vb, i) + need > SZ_4G)
+@@ -472,6 +634,16 @@
+ 	dst->buf_struct_size = sizeof(struct v4l2_m2m_buffer);
+ 	dst->ops = &venc_vb2_ops;
+ 	dst->mem_ops = &vb2_dma_contig_memops;
++#if IS_REACHABLE(CONFIG_VIDEOBUF2_VMALLOC)
++	if (n1_stream_fps) {
++		/* HCODEC writes to its internal bitstream area. venc_work()
++		 * copies bytes to CAPTURE through vb2_plane_vaddr().
++		 * Keep the alternate allocator on its CPU-only MMAP path.
++		 */
++		dst->mem_ops = &vb2_vmalloc_memops;
++		dst->io_modes = VB2_MMAP;
++	}
++#endif
+ 	dst->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+ 	dst->lock = &ctx->vdev->lock;
+ 	dst->dev = ctx->vdev->dev;
+@@ -528,7 +700,9 @@
+ static void venc_fill_fmt(struct v4l2_pix_format_mplane *pix,
+ 			  const struct venc_fmt *fmt, u32 w, u32 h)
+ {
+-	u32 bpl = ALIGN(w, 32), ysize = bpl * ALIGN(h, 16);
++	u32 bpl = ALIGN(w, fmt && fmt->planes == 3 ? 64 : 32);
++	u32 ysize = bpl * ALIGN(h, 16);
++	unsigned int i;
+ 
+ 	pix->width = w;
+ 	pix->height = h;
+@@ -543,13 +717,9 @@
+ 	}
+ 	pix->pixelformat = fmt->fourcc;
+ 	pix->num_planes = fmt->planes;
+-	pix->plane_fmt[0].bytesperline = bpl;
+-	if (fmt->planes == 2) {
+-		pix->plane_fmt[0].sizeimage = ysize;
+-		pix->plane_fmt[1].bytesperline = bpl;
+-		pix->plane_fmt[1].sizeimage = ysize / 2;
+-	} else {
+-		pix->plane_fmt[0].sizeimage = ysize * 3 / 2;
++	for (i = 0; i < fmt->planes; i++) {
++		pix->plane_fmt[i].bytesperline = i && fmt->planes == 3 ? bpl / 2 : bpl;
++		pix->plane_fmt[i].sizeimage = venc_plane_size(fmt, ysize, i);
+ 	}
+ 	if (!pix->colorspace)
+ 		pix->colorspace = V4L2_COLORSPACE_REC709;

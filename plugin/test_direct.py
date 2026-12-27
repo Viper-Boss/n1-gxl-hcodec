@@ -226,7 +226,9 @@ class LinuxTests(unittest.TestCase):
         a = process_sample(os.getpid(), 1)
         self.assertGreater(a[3], 0)
         b = (a[0], 3, a[2] + 1, None)
-        self.assertEqual(process_rates(a, b), {"cpu_percent": 50, "pss_bytes": None})
+        rates = process_rates(a, b)
+        self.assertAlmostEqual(rates["cpu_percent"], 50)
+        self.assertIsNone(rates["pss_bytes"])
         self.assertNotIn("cpu_percent", process_rates(a, ((0, 1), 2, 2, 1)))
 
     def test_refuse_busy_before_driver_swap(self):

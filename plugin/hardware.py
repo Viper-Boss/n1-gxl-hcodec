@@ -16,7 +16,7 @@ DEC, ENC = RELEASE / "meson-vdec.ko", RELEASE / "amvenc_avc.ko"
 PARAMS = RELEASE / "encoder.parameters"
 D, E, H = "/dev/video0", "/dev/video3", "/dev/dma_heap/linux,cma"
 UVC = "/dev/video1"
-NODES = {b"D": (D, E), b"U": (D, E), b"H": (D, E), b"S": (E, H), b"M": (D, E, H)}
+NODES = {b"P": (D, E), b"T": (D, E, H), b"D": (D, E), b"U": (D, E), b"H": (D, E), b"S": (E, H), b"M": (D, E, H)}
 HASHES = {
     DEC: "736a83bf918f053efdfafe58e86b4798093f7314a4e9013486bf3af2bb54b4c2",
     ENC: "f7bfb85aec40bb744b5c74101a4dc541f1605fa2baa4dec1f048edef522b442c",
@@ -25,6 +25,43 @@ HASHES = {
     Path("/lib/firmware/meson/gx/vmjpeg_mc"): "fa99f5a7b12f95577c2ba9ff1697d8aa50524ec682df418f80de9f813dd87d34",
     Path("/lib/firmware/meson/venc/gxl_h264_enc.bin"): "edc596f81d0ff334595ed84172c5cce92769d0572999f1f735c0ef6269a909f6",
 }
+
+# This optional pair lives alongside this release, outside /lib/modules and
+# outside OneKVM. No client-supplied paths, options or module names.
+PROFILE = Path(__file__).resolve().parent / "profile"
+FAST_DEC = PROFILE / "meson-vdec.ko"
+FAST_ENC = PROFILE / "amvenc_avc.ko"
+PROFILE_HASHES = {
+    FAST_DEC: "8ebfdfb2999dac78663e61924a8df92177615c897a6d86107910e8c5c7e1009c",
+    FAST_ENC: "3d0f1a59013c77e8cc91a97624aee5db47cca8d25e8bbca5cb4635e191885997",
+    Path("/usr/src/linux-headers-6.18.65-ophub/.config"):
+        "be8885f475468b9a0ae9c9ab936adada98374b4ded67a3caa9e4a40082fc8820",
+    Path("/usr/src/linux-headers-6.18.65-ophub/Module.symvers"):
+        "37241da18b946c93a872b0c1735095621d5fffef6f744f2f8e20e88726440b84",
+}
+
+
+def check_profile():
+    for path, digest in PROFILE_HASHES.items():
+        require(path.is_file() and not path.is_symlink(), "profile artifact absent")
+        with path.open("rb") as artifact:
+            require(hashlib.file_digest(artifact, "sha256").hexdigest() == digest, "profile mismatch")
+    for module, reference in ((FAST_DEC, DEC), (FAST_ENC, ENC)):
+        for field in ("name", "vermagic", "depends", "firmware"):
+            require(command("modinfo", "-F", field, module) == command("modinfo", "-F", field, reference),
+                    "profile ABI mismatch")
+    require("mjpeg_pscale_filter:" in command("modinfo", "-F", "parm", FAST_DEC)
+            and "n1_stream_fps:" in command("modinfo", "-F", "parm", FAST_ENC), "missing profile")
+    require(not any(Path("/sys/module/amvenc_avc", name).exists() for name in ("refcnt", "parameters")),
+            "encoder already loaded")
+
+
+def memory_ready():
+    # Free CMA alone understates reclaimable pages. Reject low total memory
+    # or an undersized CMA reservation, never force compaction or drop caches.
+    mem = {k: int(v.split()[0]) for k, v in
+           (line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())}
+    return mem.get("MemAvailable", 0) >= 128 * 1024 and mem.get("CmaTotal", 0) >= 64 * 1024
 
 
 def command(*args):
@@ -115,6 +152,13 @@ def reserve_camera(shared=False):
 
 def lease(peer, mode):
     original = preflight()
+    tuned = mode in (b"P", b"T")
+    rate = "30" if mode == b"P" else "60"
+    if tuned:
+        check_profile()
+        if not memory_ready():
+            peer.sendall(b"C")
+            return
     params = PARAMS.read_text().split()
     decoder = encoder = removed = False
     handles = []
@@ -127,10 +171,20 @@ def lease(peer, mode):
                 return
         command("rmmod", "meson_vdec")
         removed = True
-        command("insmod", DEC, "mjpeg_test_422=1")
+        if tuned:
+            command("insmod", FAST_DEC, "mjpeg_test_422=1", "mjpeg_pscale_filter=3")
+        else:
+            command("insmod", DEC, "mjpeg_test_422=1")
         decoder = True
-        command("insmod", ENC, *params)
+        if tuned:
+            command("insmod", FAST_ENC, *params, f"n1_stream_fps={rate}")
+        else:
+            command("insmod", ENC, *params)
         encoder = True
+        if tuned:
+            require(Path("/sys/module/meson_vdec/parameters/mjpeg_pscale_filter").read_text().strip() == "3"
+                    and Path("/sys/module/amvenc_avc/parameters/n1_stream_fps").read_text().strip() == rate,
+                    "profile readback mismatch")
         command("udevadm", "settle", "--timeout=2")
         require(name(0) == "meson-video-decoder" and name(3) == "meson-venc-h264", "node mismatch")
         require("MJPG" in command("v4l2-ctl", "-d", D, "--list-formats-out")
@@ -179,8 +233,11 @@ def stop(*_):
 
 
 def main():
-    if sys.argv[1:] == ["--check"]:
+    if sys.argv[1:] in (["--check"], ["--check-profile"]):
         preflight()
+        if sys.argv[1:] == ["--check-profile"]:
+            check_profile()
+            require(memory_ready(), "not enough available memory")
         print("Baseline and hashes verified")
         return
     signal.signal(signal.SIGTERM, stop)
@@ -195,7 +252,17 @@ def main():
         require(mode in NODES, "bad mode")
         with open("/run/n1-codec-hardware.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            lease(peer, mode)
+            try:
+                lease(peer, mode)
+            except Exception:
+                # An allocation failure and a failed handback need different
+                # actions. Only acknowledge a failed start if stock is verified.
+                try:
+                    require("MJPG" not in baseline(), "stock formats missing")
+                    peer.sendall(b"F")
+                except Exception:
+                    pass
+                raise
             try:
                 peer.sendall(b"R")
             except OSError:

@@ -3,7 +3,7 @@ from pathlib import Path
 import sys, subprocess, tempfile, shutil
 
 stub = """
-const fixture = {state:'idle', enabled:true, direct_enabled:true, direct_active:false,
+const fixture = {state:'idle', generation:0,hardware30_enabled:true,hybrid60_enabled:true, enabled:true, direct_enabled:true, direct_active:false,
   engine:{},host:{},process:{},transport:{},capture:{width:1920,height:1080,fps:60}};
 const requests = [];
 window.fetch = async (url,opts) => {
@@ -14,13 +14,22 @@ window.fetch = async (url,opts) => {
 };
 """
 checks = """
-window.addEventListener('load', () => {
-  const check = (ok) => { if(!ok) throw Error("fixture check failed") };
+window.addEventListener('load', async () => {
+  let step = 0;
+  const check = (ok) => {
+    document.body.dataset.step = ++step;
+    if (!ok) throw Error("fixture check failed at " + step)
+  };
+  const done = () => new Promise(resolve => setTimeout(resolve,0));
   const card = byId('direct');
   const share = byId("shared");
   const modes = byId('controls').elements.mode;
   check(!card.disabled && !card.checked && !byId("direct-row").hidden);
+  check(!byId("watch").disabled && !tuned.checked && !tuned.disabled && !byId("tuned-row").hidden);
+  tuned.click();
+  check(tuned.checked);
   card.click();
+  check(tuned.disabled && !tuned.checked);
   check(card.checked && byId("capture").textContent.endsWith("30 fps"));
   check(byId("shared-row").hidden && share.disabled);
   check(byId("fixed-trial").hidden);
@@ -41,6 +50,9 @@ window.addEventListener('load', () => {
   check(byId("fixed-trial").textContent.includes("45 秒"));
   share.click();
   byId('start').click();
+  check(commandBusy && byId("watch").disabled);
+  await done();
+  check(!commandBusy && !pendingWatch);
   check(requests.length===1 && requests[0].shared===true && requests[0].direct===true && requests[0].mode==='hardware');
   const running = {...fixture,state:'running',mode:'hardware',direct_active:true,shared_active:true,
     hcodec_imports:{hcodec_indices:4,binds:4,changes:0,reuses:26,qbuf_ns:6000000},
@@ -69,6 +81,13 @@ window.addEventListener('load', () => {
   render(fixture);
   check(!card.checked && !card.disabled);
   check(!share.checked && byId("shared-row").hidden && byId("jpeg-input").hidden);
+  tuned.click();
+  byId("watch").click();
+  await done();
+  check(requests.length===2 && requests[1].hardware30 && requests[1].mode==="hardware" && !requests[1].direct);
+  check(pendingWatch.generation===1);
+  window.dispatchEvent(new Event("pagehide"));
+  check(!pendingWatch);
   render({...fixture,direct_enabled:false});
   check(byId('direct-row').hidden);
   render(fixture);
@@ -105,5 +124,6 @@ if __name__ == "__main__":
                  (d/('index.html' if width>390 else 'mobile.html')).as_uri()]
             r=subprocess.run(cmd,capture_output=True,timeout=25,check=True)
             if b'data-passed="yes"' not in r.stdout:
-                raise RuntimeError(f"UI assertions failed at {width}")
+                import re
+                raise RuntimeError(f"UI assertions failed at {width} {re.findall(b'data-step=.([0-9]+)',r.stdout)}")
             print("UI checks passed",width,height)

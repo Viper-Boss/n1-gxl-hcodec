@@ -90,15 +90,151 @@ const readings = [
 ];
 
 let lastStatus;
+let inputInfo;
+const tuned = byId("enhanced");
+const watch = byId("watch");
+let pendingWatch = null;
+let commandBusy = false;
+const mib = bytes => Number.isFinite(bytes) ? format(bytes / 1048576, "MiB", 1) : "—";
+const ms = us => us > 0 ? format(us / 1000, "ms", 2) : "—";
+function inputPoint() {
+  if (!inputInfo || inputInfo.switching || inputInfo.stream_mode !== "mjpeg"
+      || inputInfo.input?.state === "no_signal") return null;
+  const point = inputInfo.input?.state === "locked" ? inputInfo.input : inputInfo.configured;
+  return point && ["MJPEG", "MJPG"].includes(point.format) && point.width && point.height && point.fps
+    ? point : null;
+}
+
+function updateTuned(status) {
+  const busy = active.includes(status.state);
+  const mode = busy ? status.mode : byId("controls").elements.mode.value;
+  const hardware = mode === "hardware";
+  const supported = hardware ? status.hardware30_enabled : mode === "hybrid" && status.hybrid60_enabled;
+  const rate = hardware ? 30 : 60;
+  const point = inputPoint();
+  const available = point && point.width === 1920 && point.height === 1080 &&
+    point.fps >= rate * .9985 && point.fps <= rate;
+  const enabled = status.hardware30_active || status.hybrid60_active;
+  const exclusive = hardware && direct.checked;
+  byId("tuned-row").hidden = !supported;
+  byId("tuned-name").textContent = hardware ? "1080p30 硬解增强" : "1080p60 混合增强";
+  tuned.disabled = busy || exclusive || !supported || !available;
+  if (busy) tuned.checked = !!enabled;
+  else if (tuned.disabled || lastStatus?.hybrid60_active || lastStatus?.hardware30_active ||
+           tuned.dataset.mode !== mode) tuned.checked = false;
+  tuned.dataset.mode = mode;
+  const need = hardware ? "29.97 或 30" : "59.94 或 60";
+  byId("tuned-note").textContent = exclusive
+    ? "直采使用原有驱动路径。取消直连后可选择增强档。"
+    : !available && !enabled ? "需已登录并使用 1920 × 1080、" + need + " fps 的纯 MJPEG 输入。控制台不会修改 OneKVM。"
+    : (hardware ? "全硬件编解码，按实际帧数分配码率。"
+                : "VDEC 与两路 CPU 共享工作，使用三槽软解缓冲。") +
+      (enabled ? "增强驱动使用中，停止后恢复原驱动。" : "仅本次启用，停止后恢复原驱动。");
+}
+
+function value(id, text, alert = false) {
+  const el = byId(id);
+  el.textContent = text ?? "—";
+  el.dataset.alert = String(alert);
+}
+
+function drawParts(t) {
+  const values = [t.submit_us, t.capture_us, t.output_us, t.finish_us];
+  const sum = values.reduce((a,b) => a + b, 0);
+  const area = byId("split-chart");
+  area.hidden = !(t.p_frames && Number.isFinite(sum) && sum > 0);
+  if (area.hidden) return;
+  const canvas = byId("part-bar");
+  const colors = ["#74ebc2","#7cbeff","#ccb0ff","#ffc583"];
+  const names = ["提交输入", "等待编码结果", "OUTPUT 出队", "复制与归还"];
+  const legend = byId("part-legend");
+  legend.replaceChildren();
+  canvas.width = Math.round(canvas.clientWidth * (window.devicePixelRatio || 1));
+  canvas.height = 12;
+  const ctx = canvas.getContext("2d");
+  let x = 0;
+  values.forEach((n, i) => {
+    const part = document.createElement("span");
+    part.textContent = names[i] + " " + format(n / 1000, "ms", 3);
+    legend.append(part);
+    const width = canvas.width * n / sum;
+    ctx.fillStyle = colors[i];
+    ctx.fillRect(x, 0, width, canvas.height);
+    x += width;
+  });
+}
+
+function diagnostics(status) {
+  const host = status.host || {}, t = status.timing || {}, totals = status.summary || {};
+  const s = status.transport || {}, last = status.last_run;
+  const labels = {idle:"未申请", pending:"正在申请", active:"使用中", restoring:"恢复中",
+    restored:"原驱动已恢复", unconfirmed:"恢复未确认", external:"外部管理"};
+  value("version", status.version ? "· v" + status.version : "");
+  value("lease-state", labels[status.lease] ?? "—", status.lease === "unconfirmed");
+  value("profile", status.hardware30_active ? "硬解增强 · 30 fps 目标" : status.hybrid60_active ? "混合增强 · 60 fps 目标" :
+    (status.direct_active ? "USB 直采" : "独立按需转码"));
+  value("temperature", format(host.temperature_c, "°C", 1), host.temperature_c >= 70);
+  value("hot", totals.temperature_max_c != null
+    ? "本次最高 " + format(totals.temperature_max_c, "°C", 1) : "系统温度传感器");
+  value("cma", mib(host.cma_free_bytes));
+  value("cma-total", host.cma_total_bytes ? "预留 " + mib(host.cma_total_bytes) : "连续内存");
+  value("rate-mean", format(totals.mean_mbps, "Mbps", 2), totals.mean_mbps > status.kbps / 1000);
+  value("rate-target", status.kbps ? "目标 " + format(status.kbps / 1000, "Mbps", 1) : "H.264 净码率");
+  const budget = 1000 / t.fps;
+  value("deadline", t.fps ? "最近采样窗 · 每帧预算 " + format(budget, "ms", 2) : "等待编码数据");
+  value("p95", ms(t.p95_us), t.p95_us > budget * 1000);
+  value("pmax", ms(t.p_max_us), t.p_late > 0);
+  value("p1max", ms(t.p1_max_us), t.p1_late > 0);
+  value("imax", ms(t.idr_max_us));
+  value("plimit", totals.p_frames ? totals.p_late + " / " + totals.p_frames : "—", totals.p_late > 0);
+  value("p1limit", totals.p1_frames ? totals.p1_late + " / " + totals.p1_frames : "—", totals.p1_late > 0);
+  drawParts(t);
+  value("health-note", t.p_frames ? "色条对应本采样窗最慢的 P 帧。等待编码结果包含驱动调度和硬件执行。"
+    : "首张 P 帧指紧随关键帧的第一张预测帧。没有样本时显示横线。");
+  byId("path-note").hidden = !t.p_frames;
+  value("path-note", "按输入来源统计 P 帧平均编码耗时 · VDEC " + ms(t.p_hw_us / t.p_hw)
+    + " · CPU " + ms(t.p_cpu_us / t.p_cpu) + " · 本窗 IDR " + (t.idr_frames || 0) + " 帧");
+  value("queue", s.rtp_queue_limit ? s.rtp_queue_peak + " / " + s.rtp_queue_limit : "—");
+  value("send-peak", ms(s.rtp_send_max_us));
+  value("send-errors", s.rtp_timeouts == null ? "—" : s.rtp_timeouts + " / " + s.rtp_recoveries,
+    s.rtp_timeouts > 0 || s.rtp_write_errors > 0);
+  value("cma-min", mib(totals.cma_min_bytes));
+  value("errors", totals.errors, totals.errors > 0);
+  value("rate-peak", format(totals.peak_mbps, "Mbps", 2));
+  const rates = status.engine?.drop_rates;
+  value("drop-detail", rates ? "每秒丢帧 · 输入覆盖 " + format(rates.mailbox_drops,"")
+    + " · 解码器忙 " + format(rates.scheduler_drops,"") + " · 解码失败 " + format(rates.decode_drops,"")
+    + " · 等待编码 " + format(rates.ready_drops,"") : "");
+  byId("recap").hidden = !last || active.includes(status.state);
+  if (last) {
+    value("recap-text", [last.tuned ? (last.mode === "hardware" ? "硬解增强" : "混合增强") : modeLabels[last.mode],
+      format(last.elapsed_ms / 1000, "秒"), last.frames + " 帧", format(last.mean_fps,"fps",2),
+      format(last.mean_mbps,"Mbps",2), "P 帧超时 " + last.p_late + "/" + last.p_frames,
+      "编码失败 " + last.errors, "最低空闲 CMA " + mib(last.cma_min_bytes), labels[last.lease]
+    ].join(" · "));
+  }
+}
+
+function exportSummary() {
+  if (!lastStatus?.last_run) return;
+  const payload = {version:lastStatus.version, target_kbps:lastStatus.kbps, ...lastStatus.last_run};
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)], {type:"application/json"}));
+  link.download = "n1-codec-summary.json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
 const direct = byId("direct");
 const shared = byId("shared");
 function updateRoute(status) {
   const busy = active.includes(status.state);
-  const hardware = byId("controls").elements.mode.value === "hardware";
+  const hardware = (busy ? status.mode : byId("controls").elements.mode.value) === "hardware";
   byId("direct-row").hidden = !status.direct_enabled;
   direct.disabled = busy || !hardware || !status.direct_enabled;
   if (busy) direct.checked = !!status.direct_active;
   else if (direct.disabled || lastStatus?.direct_active) direct.checked = false;
+  updateTuned(status);
   const selected = busy ? status.direct_active : direct.checked;
   const allowShared = selected && status.shared_trial_seconds > 0;
   byId("shared-row").hidden = !allowShared;
@@ -154,11 +290,14 @@ function updateRoute(status) {
   byId("route").textContent = selected ? (useShared ? "共享输入" : "MMAP 输入") : "经 OneKVM";
   byId("source-summary").textContent = status.source_label ||
     (selected ? "USB 直采 → VDEC → DMA-BUF → HCODEC → WebRTC" : "OneKVM 采集 → MJPEG 解码 → H.264 硬编码");
-  const target = status.active_capture || (selected ? {width:1920, height:1080, fps:30} : status.capture);
+  const src = inputPoint() || status.capture;
+  const maxFps = hardware ? 30 : 60;
+  const target = status.active_capture || (selected ? {width:1920, height:1080, fps:30} :
+    {width:src.width, height:src.height, fps:Math.min(maxFps, Math.ceil(src.fps))});
   byId("capture-label").textContent = status.active_capture ? "本次转码参数" : "转码预设";
   byId("capture").textContent = `${target.width} × ${target.height} / ${target.fps} fps`;
   if (status.state === "idle" && !status.source_label && status.enabled && message.dataset.action !== "error")
-    message.textContent = selected ? "手动启动 · 采集卡忙时不会抢占或自动切换输入。" : "按需启动 · 硬解档最高 30 fps，60 fps 输入会抽帧。";
+    message.textContent = selected ? "手动启动 · 采集卡忙时不会抢占或自动切换输入。" : hardware ? "硬解最高 30 fps，60 fps 输入会抽帧。" : "仅在手动启动后取流，帧率取决于输入与系统负载。";
   for (const radio of byId("controls").elements.mode) {
     if (busy) radio.checked = radio.value === status.mode;
     radio.disabled = busy;
@@ -172,6 +311,7 @@ function render(status) {
   connection.textContent = "控制服务在线";
   connection.classList.add("online");
   const target = updateRoute(status);
+  diagnostics(status);
   const proc = status.process || {};
   byId("process-cpu").textContent = format(proc.cpu_percent, "%");
   byId("process-pss").textContent = format(proc.pss_bytes == null ? NaN : proc.pss_bytes / 1048576, "MiB", 2);
@@ -180,11 +320,15 @@ function render(status) {
     ? format(100 * (1 - engine.h264_mbps / engine.source_mbps), "%") : "—";
   byId("arrivals").textContent = format(engine.arrival_fps ?? engine.source_fps, "fps");
   byId("run-state").textContent = sourceLabel ?? (stateLabels[state] + (active.includes(state) ? ` · ${modeLabels[mode]}` : ""));
-  start.disabled = !status.enabled || active.includes(state);
-  stop.disabled = !status.enabled || !["running", "starting"].includes(state);
+  start.disabled = watch.disabled = commandBusy || !status.enabled || active.includes(state) || status.lease === "unconfirmed";
+  stop.disabled = commandBusy || !status.enabled || !["running", "starting"].includes(state);
   if (peer && state !== "running") closePlayback("独立转码已停止");
   play.disabled = state !== "running";
-  if (status.error) message.textContent = status.error;
+  if (status.error) {
+    message.dataset.action = "error";
+    message.textContent = status.error;
+  }
+  else if (state === "starting") message.textContent = "等待 H.264 首帧与播放服务就绪…";
   else if (sourceLabel) message.textContent = "当前仅回放编码样本。";
   else if (!status.enabled) message.textContent = "监控已开启，独立转码尚未启用。";
   else if (state === "running" && status.direct_active && status.viewer_trial_seconds) {
@@ -197,7 +341,8 @@ function render(status) {
     message.textContent = "固定索引试验中，点击「连接播放」查看画面。可随时停止。";
   else if (state === "running" && status.shared_active)
     message.textContent = "共享输入试验中，点击「连接播放」查看画面。到时自动停止，也可手动停止。";
-  else if (state === "running") message.textContent = "转码中，点击「连接播放」查看画面。离开控制页约 90 秒后自动停止。";
+  else if (state === "running") message.textContent = peer ? "独立转码中 · 停止转码将释放硬件。" :
+    "转码中，点击「连接播放」查看画面。离开控制页约 90 秒后自动停止。";
   else if (state === "stopping") message.textContent = "正在释放设备并检查原驱动。";
   byId("cpu").textContent = format(host.cpu_percent, "%", 0);
   byId("memory").textContent = format(host.memory_bytes / 1073741824, "GiB", 2);
@@ -241,6 +386,7 @@ async function refreshSource() {
     const response = await fetch("/api/source", {cache: "no-store", signal: AbortSignal.timeout(3800)});
     const info = await response.json();
     if (!response.ok) throw new Error(info.message);
+    inputInfo = info;
     const {configured, input, switching, stream_mode: mode} = info;
     byId("configured").textContent = describeSource(configured);
     byId("reported").textContent = lastStatus?.direct_active ? "直采期间暂停回读" : input.state === "locked" ? describeSource(input)
@@ -256,11 +402,13 @@ async function refreshSource() {
     note.textContent = notes.join("。") + "。";
     note.classList.toggle("warn", differs || input.state === "no_signal");
   } catch (error) {
+    inputInfo = null;
     byId("configured").textContent = byId("reported").textContent = "—";
     note.classList.remove("warn");
     note.textContent = error.message?.startsWith("请先") ? error.message + "登录后可查看采集参数。"
       : "暂时无法读取 OneKVM 参数，系统监控仍可使用。";
   } finally {
+    if (lastStatus) updateRoute(lastStatus);
     setTimeout(refreshSource, 15000);
   }
 }
@@ -429,20 +577,34 @@ async function refresh() {
   try {
     const response = await fetch("/api/status", {cache: "no-store", signal: AbortSignal.timeout(2500)});
     if (!response.ok) throw new Error();
-    render(await response.json());
+    const status = await response.json();
+    render(status);
+    if (pendingWatch) {
+      const same = status.generation === pendingWatch.generation;
+      if (performance.now() > pendingWatch.expires || status.generation > pendingWatch.generation ||
+          (same && (status.mode !== pendingWatch.mode || !["starting","running"].includes(status.state)))) {
+        pendingWatch = null;
+      } else if (same && status.state === "running") {
+        pendingWatch = null;
+        if (!peer) connectPlayback();
+      }
+    }
     await refreshPlayback().catch(() => {});
   } catch {
     connection.textContent = "控制服务断开";
     connection.classList.remove("online");
-    start.disabled = stop.disabled = true;
+    start.disabled = watch.disabled = stop.disabled = true;
+    if (!peer) play.disabled = true;
     byId("run-state").textContent = "数据已暂停更新";
   } finally {
-    setTimeout(refresh, 1000);
+    setTimeout(refresh, pendingWatch || lastStatus?.state === "starting" ? 200 : 1000);
   }
 }
 
 async function submit(action, data) {
-  start.disabled = stop.disabled = true;
+  if (commandBusy) return false;
+  commandBusy = true;
+  start.disabled = watch.disabled = stop.disabled = true;
   try {
     const response = await fetch(`/api/${action}`, {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data),
@@ -450,21 +612,33 @@ async function submit(action, data) {
     });
     message.textContent = (await response.json()).message;
     message.dataset.action = response.ok ? "ok" : "error";
+    return response.ok;
   } catch {
     message.textContent = "控制请求未完成，请查看服务状态。";
+    message.dataset.action = "error";
+    return false;
+  } finally {
+    commandBusy = false;
   }
 }
 
-byId("controls").addEventListener("submit", (event) => {
+byId("controls").addEventListener("submit", async (event) => {
   event.preventDefault();
   const mode = new FormData(event.currentTarget).get("mode");
-  submit("start", {mode, direct: !direct.disabled && direct.checked,
-    shared: !shared.disabled && shared.checked});
+  if (commandBusy || start.disabled) return;
+  const intent = event.submitter === watch && Number.isSafeInteger(lastStatus?.generation)
+    ? {generation:lastStatus.generation + 1, mode, expires:performance.now() + 15000} : null;
+  pendingWatch = null;
+  const accepted = await submit("start", {mode, direct: !direct.disabled && direct.checked,
+    shared: !shared.disabled && shared.checked,
+    ...(!tuned.disabled && tuned.checked ? {[mode === "hardware" ? "hardware30" : "hybrid60"]:true} : {})});
+  if (accepted && !peer) pendingWatch = intent;
 });
 byId("controls").addEventListener("change", () => { if (lastStatus) updateRoute(lastStatus); });
-stop.addEventListener("click", () => submit("stop", {}));
-play.addEventListener("click", connectPlayback);
+byId("export").addEventListener("click", exportSummary);
+stop.addEventListener("click", () => { pendingWatch = null; submit("stop", {}); });
+play.addEventListener("click", () => { pendingWatch = null; connectPlayback(); });
 refresh();
 refreshSource();
 
-window.addEventListener("pagehide", () => { if (peer) closePlayback(""); });
+window.addEventListener("pagehide", () => { pendingWatch = null; if (peer) closePlayback(""); });

@@ -18,6 +18,10 @@ mod parallel;
 #[cfg(target_os = "linux")]
 mod refresh;
 #[cfg(target_os = "linux")]
+mod timing;
+#[cfg(target_os = "linux")]
+mod scheduling;
+#[cfg(target_os = "linux")]
 mod shared_input;
 #[cfg(target_os = "linux")]
 mod software;
@@ -144,6 +148,7 @@ mod linux {
         pub(super) camera: Option<PathBuf>,
         pub(super) stop_on_eof: bool,
         pub(super) fixed_imports: bool,
+        pub(super) tuned: bool,
         pub(super) capture_limit: u64,
         pub(super) mmap_test: Option<crate::direct::MmapTest>,
         pub(super) shared_input: bool,
@@ -181,6 +186,9 @@ mod linux {
         pub decode: Stage,
         pub cpu_decode: Stage,
         pub encode: Stage,
+        pub fps: u32,
+        pub tuned: bool,
+        pub timings: std::sync::Mutex<crate::timing::Timings>,
         pub submitted: AtomicU64,
         pub received: AtomicU64,
         pub received_bytes: AtomicU64,
@@ -202,6 +210,13 @@ mod linux {
     }
 
     fn report(metrics: &Metrics, frames: &Mailbox, elapsed: Duration) {
+        #[cfg(feature = "webrtc-output")]
+        {
+            let window = metrics.timings.lock().unwrap().take();
+            if let Some(w) = window {
+                w.report();
+            }
+        }
         if let Some(d) = metrics.refresh.as_ref().and_then(|g| g.demand.as_ref()) {
             eprintln!(
                 r#"{{"viewer_connected":{},"idle_omitted":{},"idle_bytes":{}}}"#,
@@ -283,7 +298,7 @@ mod linux {
     }
 
     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin] [--fixed-imports] [--uvc-viewer-gate]";
+        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin] [--fixed-imports] [--uvc-viewer-gate] [--hybrid-60|--hardware-30]";
         let args: Vec<_> = std::env::args_os().skip(1).collect();
         if args.len() == 5 && args[0] == "--probe" {
             return probe(&args[1..]);
@@ -336,6 +351,7 @@ mod linux {
             camera: None,
             stop_on_eof: false,
             fixed_imports: false,
+            tuned: false,
             capture_limit: 0,
             mmap_test: None,
             shared_input: false,
@@ -346,6 +362,7 @@ mod linux {
         let mut socket = None::<PathBuf>;
         let mut interval = None;
         let mut viewer_gate = false;
+        let mut tuned_hardware = false;
         for flag in &args[6..] {
             let flag = flag.to_str().ok_or(USAGE)?;
             #[cfg(feature = "webrtc-output")]
@@ -408,10 +425,28 @@ mod linux {
                 options.cpu_workers = value.parse()?;
             } else if let Some(value) = flag.strip_prefix("--dma-heap=") {
                 options.heap = value.into();
+            } else if matches!(flag, "--hybrid-60" | "--hardware-30") && !options.tuned {
+                tuned_hardware = flag == "--hardware-30";
+                options.tuned = true;
             } else if flag == "--jpeg-bt601-full-range" {
                 options.full_range = true;
             } else {
                 return Err(USAGE.into());
+            }
+        }
+        if options.tuned {
+            #[cfg(not(feature = "webrtc-output"))]
+            return Err("enhanced profiles need WebRTC".into());
+            #[cfg(feature = "webrtc-output")]
+            if (options.mode, fps) != (if tuned_hardware { (Mode::Hardware, 30) } else { (Mode::Hybrid, 60) })
+                || options.cpu_workers != 2 || !options.full_range
+                || (size.width, size.height, kbps) != (1920, 1080, 3000)
+                || options.camera.is_some() || options.fixed_imports || options.shared_input
+                || options.stop_on_eof || viewer_gate || interval.is_some() || socket.is_none()
+                || (!tuned_hardware && !options.heap.to_str().is_some_and(|v| v.starts_with("fd:")))
+                || ![&options.decoder, &options.encoder].iter()
+                    .all(|p| p.to_str().is_some_and(|v| v.starts_with("fd:"))) {
+                return Err("enhanced profiles require managed 1080p hardware 30 or hybrid 60, 3000 kbps and WebRTC".into());
             }
         }
         if interval.is_some()
@@ -527,7 +562,11 @@ mod linux {
 
         let mailbox = Arc::new(Mailbox::default());
         let metrics = Arc::new(Metrics {
-            refresh: if viewer_gate {
+            fps,
+            tuned: options.tuned,
+            refresh: if options.tuned {
+                Some(Arc::new(crate::refresh::Refresh::new(4)))
+            } else if viewer_gate {
                 Some(Arc::new(crate::refresh::Refresh::viewer_trial()))
             } else {
                 interval.map(|s| Arc::new(crate::refresh::Refresh::new(s)))
@@ -540,7 +579,7 @@ mod linux {
         #[cfg(feature = "webrtc-output")]
         let mut transport = socket
             .as_deref()
-            .map(|path| Transport::with_refresh(path, metrics.refresh.clone()))
+            .map(|path| Transport::with_refresh(path, metrics.refresh.clone(), options.full_range))
             .transpose()?;
         if options.camera.is_none() {
             let read_mailbox = mailbox.clone();
@@ -573,6 +612,10 @@ mod linux {
 
         let started = Instant::now();
         let mut last_report = started;
+        // The non-UVC controller can start signaling as soon as the first
+        // IDR is queued. Never reset the one-second metrics window early.
+        #[cfg(feature = "webrtc-output")]
+        let mut waiting_for_key = options.camera.is_none();
         let mut stdout = io::stdout().lock();
         loop {
             let job = mailbox.work(codec.has_pending())?;
@@ -590,7 +633,12 @@ mod linux {
                     .fetch_add(packet.data.len() as u64, Ordering::Relaxed);
                 #[cfg(feature = "webrtc-output")]
                 if let Some(output) = transport.as_mut() {
+                    let key = packet.key != 0;
                     output.push(packet);
+                    if waiting_for_key && key {
+                        waiting_for_key = false;
+                        eprintln!(r#"{{"first_h264":true}}"#);
+                    }
                     continue;
                 }
                 write_h264(&mut stdout, packet.pts, packet.key != 0, &packet.data)?;

@@ -66,6 +66,7 @@ pathlib.Path(sys.argv[1]).touch()
 reader = sys.stdin.buffer
 pts, size = struct.unpack('<qI', reader.read(12))
 number, = struct.unpack('<I', reader.read(size)[-4:])
+print('{"sample_ms":1000,"h264_frames":1}', file=sys.stderr, flush=True)
 pathlib.Path(sys.argv[2]).write_text(str(number))
 while reader.read(8192): pass
 """
@@ -79,7 +80,8 @@ while reader.read(8192): pass
                     self.assertEqual(run.start("hardware", "test-session")[0], 202)
                     until = monotonic() + 4
                     try:
-                        while (not received.exists() or not received.stat().st_size) and monotonic() < until:
+                        while (not received.exists() or not received.stat().st_size
+                               or run.status()["state"] != "running") and monotonic() < until:
                             sleep(.01)
                         self.assertEqual(run.status()["state"], "running")
                         self.assertGreater(int(received.read_text()), 5)

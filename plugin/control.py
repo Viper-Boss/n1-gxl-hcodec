@@ -20,14 +20,17 @@ from time import monotonic, sleep
 
 from mjpeg_source import (SESSION, SourceAuthError, SourceError, capture_source_info,
                           checked_frames, drain_startup, feed_engine, one_kvm_source, operating_point)
-from monitor import engine_rates, host_rates, host_sample, process_rates, process_sample, transport_rates
+from monitor import RunSummary, engine_rates, host_rates, host_sample, process_rates, process_sample, transport_rates
 
 
 MODES = ("software", "hardware", "hybrid")
 ROOT = Path(__file__).resolve().parent
 MAX_SIGNAL = 65536
+PROGRESS_TIMEOUT = 5
+HEARTBEAT_TIMEOUT = 90
+VERSION = "2026.12.27"
 LEASE_PATH = "/run/n1-codec-hardware.sock"
-REQUESTS = {"shared": (b"D", (3, 0, 1)), "uvc": (b"U", (3, 0, 1)), "hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
+REQUESTS = {"hardware30": (b"P", (0, 1)), "hybrid60": (b"T", (0, 1, 2)), "shared": (b"D", (3, 0, 1)), "uvc": (b"U", (3, 0, 1)), "hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -46,18 +49,40 @@ def handshake():
         return False
 
 
+class LeaseUnknown(SourceError):
+    """The broker may have begun a transition and no baseline reply arrived."""
+
+
+def validate_profile(info, mode):
+    point = operating_point(info, mode)
+    rate = 30 if mode == "hardware" else 60
+    if (mode not in ("hardware", "hybrid")
+            or (point["width"], point["height"], point["fps"]) != (1920, 1080, rate)
+            or not rate * .9985 <= point["source_fps"] <= rate):
+        choices = "29.97 或 30" if rate == 30 else "59.94 或 60"
+        raise SourceError(f"增强档需要 1920×1080、{choices} fps 的 MJPEG 输入。可取消增强继续使用普通档。")
+    return point
+
+
 def acquire(peer, mode, nodes):
     code, indexes = REQUESTS[mode]
     peer.settimeout(10)
     peer.connect(LEASE_PATH)
     peer.sendall(code)
-    reply, handles, flags, _ = socket.recv_fds(peer, 1, 3, socket.MSG_CMSG_CLOEXEC)
+    try:
+        reply, handles, flags, _ = socket.recv_fds(peer, 1, 3, socket.MSG_CMSG_CLOEXEC)
+    except OSError as cause:
+        raise LeaseUnknown("硬件服务未返回驱动状态。") from cause
     if reply != b"K" or flags & socket.MSG_CTRUNC or len(handles) != len(indexes):
         for fd in handles:
             os.close(fd)
         if reply == b"B":
             raise SourceError("采集卡忙或格式不符。请关闭其他预览，确认设备为 1080p30 MJPEG。")
-        raise SourceError("硬件申请失败。请检查驱动版本、设备占用和温度。")
+        if reply == b"C":
+            raise SourceError("系统可用内存或 CMA 预留不足，未切换驱动。")
+        if reply == b"F":
+            raise SourceError("未能取得硬件，原驱动已就绪。请检查设备、温度和驱动版本。")
+        raise LeaseUnknown("硬件申请失败，无法确认驱动状态。")
     for index, fd in zip(indexes, handles):
         nodes[index] = f"fd:{fd}"
     return handles
@@ -84,11 +109,23 @@ class EngineRun:
         self.lock = threading.Lock()
         self.sample = host_sample()
         self.sample_at = 0
+        self.summary = None
+        self.last_run = None
+        self.lease = "idle"
+        self.feed_ready = False
         self.host = {}
         self.process_sample = None
         self.usage = {}
         self.mode = None
+        self.generation = 0
         self.session = None
+        self.tuned = False
+        capable = bool(args.enable_engine and getattr(args, "on_demand", False)
+                       and args.workers == 2 and args.kbps == 3000)
+        self.profiles = {
+            "hardware": capable and bool(getattr(args, "hardware_30", False)),
+            "hybrid": capable and bool(getattr(args, "hybrid_60", False)),
+        }
         self.direct_enabled = bool(args.enable_engine and getattr(args, "on_demand", False)
                                    and getattr(args, "direct_uvc", False))
         seconds = getattr(args, "shared_trial_seconds", 0)
@@ -132,10 +169,21 @@ class EngineRun:
                 self.host = host_rates(self.sample, sample)
                 self.sample = sample
                 self.sample_at = now
+                if self.summary is not None:
+                    self.summary.host(self.host)
                 current = process_sample(self.process.pid, now) if self.process else None
                 self.usage = process_rates(self.process_sample, current)
                 self.process_sample = current
             return {
+                "version": VERSION, "lease": self.lease, "generation": self.generation,
+                "hybrid60_enabled": self.profiles["hybrid"],
+                "hardware30_enabled": self.profiles["hardware"],
+                "hybrid60_active": self.tuned and self.mode == "hybrid",
+                "hardware30_active": self.tuned and self.mode == "hardware",
+                "summary": self.summary.snapshot() if self.summary else None,
+                "last_run": self.last_run,
+                "timing": self.summary.last if self.summary else {},
+                "kbps": getattr(self.args, "kbps", None),
                 "state": self.state, "mode": self.mode, "error": self.error,
                 "enabled": self.args.enable_engine, "host": self.host, "process": self.usage,
                 "engine": {**self.metrics, **self.arrival},
@@ -156,12 +204,16 @@ class EngineRun:
             direct = self.direct
         return capture_source_info(self.args.one_kvm_port, session, direct=direct)
 
-    def start(self, mode, session, direct=False, shared=False):
+    def start(self, mode, session, direct=False, shared=False, tuned=False):
+        if tuned and (not self.profiles.get(mode) or shared or direct):
+            return 409, "此增强档需要匹配的驱动和经 OneKVM 提供的 MJPEG 输入。"
         if shared and (not direct or not self.shared_seconds):
             return 409, "共享缓冲试验需要启用限时测试与采集卡直连。"
         if direct and (not self.direct_enabled or mode != "hardware"):
             return 409, "直采仅在启用独立硬件服务的硬件解码档可用。"
         with self.lock:
+            if self.lease == "unconfirmed":
+                return 503, "上次驱动恢复尚未确认。请先核查硬件服务与原驱动。"
             if self.session is not None:
                 return 409, "已有转码任务。请先停止该任务，再切换模式。"
         if self.args.enable_engine:
@@ -173,12 +225,24 @@ class EngineRun:
                 return 503, str(exc)
             if info["switching"] or info["stream_mode"] != "mjpeg":
                 return 409, "请先将 OneKVM 切换到纯 MJPEG。"
+            if tuned:
+                try:
+                    validate_profile(info, mode)
+                except SourceError as exc:
+                    return 409, str(exc)
         with self.lock:
             if not self.args.enable_engine:
                 return 503, "当前仅开放监控，独立转码尚未开启。"
+            if self.lease == "unconfirmed":
+                return 503, "上次驱动恢复尚未确认。请先核查硬件服务与原驱动。"
             if self.session is not None:
                 return 409, "已有转码任务。请先停止该任务，再切换模式。"
             self.session = session
+            self.generation += 1
+            self.summary = RunSummary()
+            self.feed_ready = False
+            self.lease = "pending" if getattr(self.args, "on_demand", False) else "external"
+            self.tuned = tuned
             self.direct = direct
             self.shared = shared
             self.imports = {}
@@ -212,7 +276,7 @@ class EngineRun:
             with self.lock:
                 if self.stop_requested:
                     return
-                if now - self.owner_seen > 90:
+                if now - self.owner_seen > HEARTBEAT_TIMEOUT:
                     raise SourceError("控制页已离线或登录已过期，转码已停止。")
                 if now - sampled >= 1:
                     self.arrival = {"arrival_fps": count / (now - sampled),
@@ -236,7 +300,7 @@ class EngineRun:
 
     def offer(self, session, description):
         with self.lock:
-            if self.session is None or self.transport_path is None or self.stop_requested:
+            if self.session is None or self.transport_path is None or self.stop_requested or self.state != "running":
                 return 409, {"message": "请先开启独立转码。"}
             if not hmac.compare_digest(self.session, session):
                 return 403, {"message": "请使用启动任务时的登录会话。"}
@@ -251,8 +315,7 @@ class EngineRun:
 
     def disconnect(self, session, playback_id):
         with self.lock:
-            if not (self.viewer_seconds and self.direct and self.transport_path and
-                    self.session and not self.stop_requested):
+            if not (self.transport_path and self.session and not self.stop_requested):
                 return 409, {"disconnected": False}
             if not hmac.compare_digest(self.session, session):
                 return 403, {"disconnected": False}
@@ -263,6 +326,51 @@ class EngineRun:
             return 503, {"disconnected": False}
         return 200, {"disconnected": isinstance(reply, dict) and reply.get("disconnected") is True}
 
+    def _watch_feed(self, process, peer, done, faults):
+        # The producer can be blocked in a pipe write. The reader of encoder
+        # progress therefore runs independently of both producer and browser.
+        began = monotonic()
+        while not done.wait(.20):
+            if process.poll() is not None:
+                return
+            with self.lock:
+                if self.process is not process:
+                    return
+                now = monotonic()
+                if self.stop_requested:
+                    reason = ""
+                elif now - self.owner_seen > HEARTBEAT_TIMEOUT:
+                    reason = "控制页已离线或登录已过期，转码已停止。"
+                elif now - (self.last_encoded or began) > PROGRESS_TIMEOUT:
+                    reason = ("H.264 输出已停滞，已停止转码。" if self.last_encoded
+                              else "等待 H.264 首帧超时，已停止转码。")
+                else:
+                    reason = None
+            if reason is None and peer is not None:
+                try:
+                    if select.select([peer], [], [], 0)[0]:
+                        reason = "硬件服务连接已断开。"
+                except (OSError, ValueError):
+                    reason = "无法确认硬件服务连接。"
+            if reason is None:
+                continue
+            if done.is_set():
+                return
+            if reason:
+                faults.append(reason)
+            with self.lock:
+                if self.process is not process:
+                    return
+                self.state = "stopping"
+            try:
+                process.terminate()
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            return
+
     def _watch_direct(self, process, peer, session):
         # No stdin feed in this path. Supervise the lease and the session here.
         recheck = monotonic() + 15
@@ -271,9 +379,9 @@ class EngineRun:
             with self.lock:
                 if self.stop_requested:
                     return
-                if now - self.owner_seen > 90:
+                if now - self.owner_seen > HEARTBEAT_TIMEOUT:
                     raise SourceError("控制页已离线，直采已停止。")
-                if now - self.last_encoded > 5:
+                if now - self.last_encoded > PROGRESS_TIMEOUT:
                     raise SourceError("未收到新的 H.264 帧，直采已停止。")
             if select.select([peer], [], [], 0.25)[0]:
                 raise SourceError("硬件服务连接已断开。")
@@ -320,6 +428,9 @@ class EngineRun:
         peer = None
         handles = []
         acquired = False
+        done = threading.Event()
+        faults = []
+        guard = None
         restore_error = False
         drain_error = False
         try:
@@ -340,8 +451,9 @@ class EngineRun:
                     first = next(frames, None)
                     if not first:
                         raise SourceError("没有收到 MJPEG 帧。")
-                    point = operating_point(capture_source_info(args.one_kvm_port, session), mode)
-                    verified = checked_frames(chain([first], frames), point)
+                    info = capture_source_info(args.one_kvm_port, session)
+                    point = validate_profile(info, mode) if self.tuned else operating_point(info, mode)
+                    verified = checked_frames(chain([first], frames), point, require_422=self.tuned)
                     next(verified)
                     del first
                 runtime = TemporaryDirectory(prefix="n1rtc-")
@@ -353,11 +465,17 @@ class EngineRun:
                                 return
                         peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                         request = "shared" if shared else "uvc" if direct else mode
+                        if self.tuned:
+                            request = "hybrid60" if mode == "hybrid" else "hardware30"
                         handles = acquire(peer, request, nodes)
                         acquired = True
+                        with self.lock:
+                            self.lease = "active"
                     inputs = ([f"--uvc={nodes[3]}", "--uvc-stop-stdin"] if direct else
                               [f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}"])
                     inputs.extend(trial_flags)
+                    if self.tuned:
+                        inputs.append("--hybrid-60" if mode == "hybrid" else "--hardware-30")
                     command = [str(args.engine), *nodes[:2], str(point["width"]),
                                str(point["height"]), str(point["fps"]), str(args.kbps), f"--mode={mode}",
                                *inputs,
@@ -406,20 +524,40 @@ class EngineRun:
                     self.startup_skipped = skipped
                     self.transport_path = path
                     self.active_capture = point
-                    self.state = "running"
+                    self.feed_ready = True
+                    if self.last_encoded:
+                        self.state = "running"
                 if direct:
                     self._watch_direct(process, peer, session)
                     return
+                guard = threading.Thread(target=self._watch_feed, args=(process, peer, done, faults),
+                                         daemon=True, name="n1-output-guard")
+                guard.start()
                 feed_engine(self._frames(verified), process.stdin,
                             point["fps"] if point["source_fps"] > point["fps"] else None)
                 process.stdin.close()
-                if process.wait(timeout=5):
-                    error = "独立编码进程已退出。请检查硬件节点和驱动版本。"
+                process.wait(timeout=5)
+                error = "MJPEG 输入已结束，独立转码已停止。"
+        except LeaseUnknown as exc:
+            error = str(exc)
+            restore_error = True
         except SourceError as exc:
             error = str(exc)
         except (OSError, HTTPException, subprocess.TimeoutExpired):
             error = "独立转码连接已关闭。请检查采集源、硬件节点和进程权限。"
+        except Exception:
+            # No HTTP data, command lines or session identifiers in responses.
+            error = "转码运行异常，已进入资源回收流程。"
         finally:
+            done.set()
+            if guard:
+                guard.join(timeout=2)
+            if faults:
+                error = faults[0]
+            with self.lock:
+                self.state = "stopping"
+                if acquired:
+                    self.lease = "restoring"
             if timer:
                 timer.cancel()
             if process:
@@ -452,6 +590,7 @@ class EngineRun:
             if peer:
                 try:
                     if acquired:
+                        peer.settimeout(18)
                         peer.shutdown(socket.SHUT_WR)
                         restore_error = peer.recv(1) != b"R"
                 except OSError:
@@ -461,11 +600,21 @@ class EngineRun:
             if runtime:
                 runtime.cleanup()
             with self.lock:
+                if acquired or restore_error:
+                    self.lease = "unconfirmed" if restore_error else "restored"
+                elif self.lease == "pending":
+                    self.lease = "idle"
+                if self.summary is not None:
+                    self.last_run = dict(self.summary.snapshot(), mode=mode, direct=direct, tuned=self.tuned,
+                                         capture=self.active_capture, lease=self.lease)
+                self.summary = None
+                self.feed_ready = False
                 self.process = None
                 self.usage = {}
                 self.process_sample = None
                 self.direct = False
                 self.shared = False
+                self.tuned = False
                 self.imports = {}
                 self.jpeg_input = {}
                 self.viewer_stats = {}
@@ -489,7 +638,19 @@ class EngineRun:
         for line in stderr:
             try:
                 current = json.loads(line)
-                if current == {"uvc_stopped": True} and current["uvc_stopped"] is True:
+                if not isinstance(current, dict):
+                    continue
+                if current == {"first_h264": True} and current["first_h264"] is True:
+                    with self.lock:
+                        if not self.direct and not self.last_encoded and self.state == "starting":
+                            self.last_encoded = monotonic()
+                            if self.feed_ready and not self.stop_requested:
+                                self.state = "running"
+                elif "hcodec_window" in current:
+                    with self.lock:
+                        if self.summary is not None:
+                            self.summary.window(current)
+                elif current == {"uvc_stopped": True} and current["uvc_stopped"] is True:
                     with self.lock:
                         self.direct_stopped = True
                 elif isinstance(current, dict) and type(current.get("viewer_connected")) is bool:
@@ -517,15 +678,28 @@ class EngineRun:
                     last_transport_sample = current
                     with self.lock:
                         self.transport = rates
+                        if self.summary is not None:
+                            self.summary.rtp_drops = rates.get("rtp_queue_drops", self.summary.rtp_drops)
+                            self.summary.rtp_timeouts = rates.get("rtp_timeouts", self.summary.rtp_timeouts)
                 elif "sample_ms" in current:
+                    if (type(current["sample_ms"]) is not int or current["sample_ms"] < 0
+                            or type(current.get("h264_frames")) is not int or current["h264_frames"] < 0):
+                        continue
                     rates = engine_rates(last_engine_sample, current) if last_engine_sample else {}
                     last_engine_sample = current
                     with self.lock:
                         if current.get("h264_frames", 0) > self.encoded_count:
                             self.last_encoded = monotonic()
                             self.encoded_count = current["h264_frames"]
+                            if self.feed_ready and not self.stop_requested and self.state == "starting":
+                                self.state = "running"
+                        if self.summary is not None:
+                            self.summary.observe(current, rates)
+                            sample = host_sample()
+                            if sample is not None:
+                                self.summary.host(host_rates(None, sample))
                         self.metrics = rates
-            except (ValueError, TypeError, KeyError):
+            except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
                 continue
 
 
@@ -620,15 +794,26 @@ class Handler(BaseHTTPRequestHandler):
             status, message = self.server.engine.stop(session)
         else:
             try:
-                request = self._read_json(64)
+                request = self._read_json(128)
+                if not isinstance(request, dict) or set(request) - {"mode", "direct", "shared", "hybrid60", "hardware30"}:
+                    raise ValueError
                 mode = request["mode"]
+                hybrid = request.get("hybrid60", False)
+                hardware = request.get("hardware30", False)
+                if (type(hybrid) is not bool or type(hardware) is not bool
+                        or (hybrid and mode != "hybrid") or (hardware and mode != "hardware")):
+                    raise ValueError
+                tuned = hybrid or hardware
                 direct = request.get("direct", False)
                 shared = request.get("shared", False)
                 if mode not in MODES or type(direct) is not bool or type(shared) is not bool:
                     raise ValueError
             except (ValueError, KeyError, TypeError, OSError):
                 return self._json(400, {"message": "请选择有效的解码模式。"})
-            status, message = self.server.engine.start(mode, session, direct, shared)
+            if tuned:
+                status, message = self.server.engine.start(mode, session, direct, shared, tuned=True)
+            else:
+                status, message = self.server.engine.start(mode, session, direct, shared)
         self._json(status, {"message": message})
 
     def _read_json(self, max_length):
@@ -679,6 +864,10 @@ def main():
     cli.add_argument("--one-kvm-port", type=int, default=3389)
     cli.add_argument("--enable-engine", action="store_true")
     cli.add_argument("--on-demand", action="store_true")
+    cli.add_argument("--hardware-30", action="store_true",
+                     help="Offer a manual 1080p30 profile with separately verified hardware")
+    cli.add_argument("--hybrid-60", action="store_true",
+                     help="Offer a manual 1080p60 profile with separately verified hardware")
     cli.add_argument("--viewer-trial-seconds", type=int, default=0,
                      help="Sample idle direct sessions at about 5 fps for 5..90 seconds (off by default)")
     cli.add_argument("--fixed-import-seconds", type=int, default=0,
@@ -696,6 +885,9 @@ def main():
     cli.add_argument("--kbps", type=int, default=5000)
     cli.add_argument("--workers", type=int, choices=range(1, 5), default=2)
     args = cli.parse_args()
+    if (args.hybrid_60 or args.hardware_30) and not (args.enable_engine and args.on_demand and args.workers == 2
+                               and args.kbps == 3000):
+        cli.error("enhanced profiles require on-demand engine, --workers 2 and --kbps 3000")
     if args.direct_uvc and not (args.enable_engine and args.on_demand):
         cli.error("--direct-uvc requires --enable-engine --on-demand")
     if args.shared_trial_seconds and (not args.direct_uvc or not 5 <= args.shared_trial_seconds <= 90):

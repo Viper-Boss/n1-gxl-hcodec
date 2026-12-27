@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10171c">
-  <title>N1 视频控制台</title>
+  <title>N1 · H.264 编码控制台</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
 </head>
@@ -12,16 +12,24 @@
   <header class="top">
     <div class="shell brandbar">
       <a href="/" class="brand"><span class="logo" aria-hidden="true">N1</span> 视频控制台</a>
+      <nav aria-label="快速跳转"><a href="#modes-title">转码</a><a href="#player-title">播放</a><a href="#monitor-title">性能</a></nav>
       <span id="connection" role="status" class="connection">正在连接</span>
     </div>
   </header>
   <main class="shell">
     <section class="hero" aria-labelledby="title">
       <div>
-        <h1 id="title">视频转码</h1>
+        <p class="eyebrow">AMLOGIC GXL <span> / </span> HCODEC <span id="version"></span></p>
+        <h1 id="title">H.264 编码控制台</h1>
         <p class="details" id="source-summary">OneKVM 采集 <span class="sep">→</span> MJPEG 解码 <span class="sep">→</span> H.264 硬编码</p>
       </div>
       <div class="capture"><span id="capture-label">转码预设</span><strong id="capture">—</strong></div>
+    </section>
+    <section class="overview" aria-label="设备和本次转码">
+      <div><span>驱动状态</span><strong id="lease-state">—</strong><small id="profile">等待服务</small></div>
+      <div><span>芯片温度</span><strong id="temperature">—</strong><small id="hot">系统温度传感器</small></div>
+      <div><span>空闲 CMA</span><strong id="cma">—</strong><small id="cma-total">连续内存</small></div>
+      <div><span>平均视频码率</span><strong id="rate-mean">—</strong><small id="rate-target">H.264 净码率</small></div>
     </section>
     <section class="panel source" aria-label="输入与串流状态">
       <div><span>OneKVM 保存设置</span><strong id="configured">—</strong></div>
@@ -38,17 +46,22 @@
         <div class="options" role="group" aria-labelledby="modes-title">
           <label>
             <input name="mode" type="radio" value="software">
-            <span class="choice"><strong>CPU 软解</strong><small>由 CPU 处理 JPEG 解码，解码结果交给 H.264 硬编码器。</small></span>
+            <span class="choice"><strong>CPU 软解</strong><small>由 CPU 解码 JPEG，交给 HCODEC 硬编码。适合排查硬解兼容性。</small></span>
           </label>
           <label>
             <input name="mode" type="radio" value="hardware" checked>
-            <span class="choice"><strong>硬件解码</strong><small>VDEC 直连 H.264 硬编码器。当前档位支持 1080p 最高 30 fps。</small></span>
+            <span class="choice"><strong>硬件解码</strong><small>VDEC 直连 HCODEC，减少 CPU 负担。1080p 上限 30 fps。</small></span>
           </label>
           <label>
             <input name="mode" type="radio" value="hybrid">
-            <span class="choice"><strong>硬解优先 ＋ CPU 补帧</strong><small>硬件优先，空闲 CPU 线程并行解码其他原始帧。实际帧率以下方数据为准。</small></span>
+            <span class="choice"><strong>硬解优先 ＋ CPU 协同</strong><small>VDEC 和 CPU 并行解码不同原始帧。目标最高 60 fps，不插帧。</small></span>
           </label>
         </div>
+        <label class="direct" id="tuned-row" hidden>
+          <input type="checkbox" id="enhanced" autocomplete="off" disabled>
+          <span><strong><b id="tuned-name">1080p 增强</b> <em>可选</em></strong><small id="tuned-note">仅适用于 60 fps MJPEG。按需切换已校验的驱动，停止后恢复原驱动。</small></span>
+          <span class="route">3 Mbps</span>
+        </label>
         <label class="direct" id="direct-row" hidden>
           <input type="checkbox" id="direct" autocomplete="off">
           <span><strong>采集卡直连</strong><small>仅限硬件解码 · 1080p30 MJPEG。请先关闭 OneKVM 画面预览。直连期间独占采集卡，停止后释放。</small></span>
@@ -62,7 +75,8 @@
         <p id="fixed-trial" hidden></p>
         <div id="jpeg-input" hidden></div>
         <div class="actions">
-          <button id="start" disabled type="submit">启动转码</button>
+          <button id="watch" disabled type="submit">启动并播放</button>
+          <button id="start" disabled type="submit">仅启动转码</button>
           <button id="stop" disabled type="button">停止</button>
           <span id="message" role="status"></span>
         </div>
@@ -106,6 +120,25 @@
           <p id="encoded-bitrate">滑动窗口数据</p>
         </article>
       </div>
+      <section class="panel quality" aria-labelledby="quality-title">
+        <div class="section-heading">
+          <h3 id="quality-title">编码时限</h3><span id="deadline">等待启动</span>
+        </div>
+        <div class="health-grid">
+          <div><span>P 帧 P95</span><strong id="p95">—</strong></div>
+          <div><span>P 帧最大耗时</span><strong id="pmax">—</strong></div>
+          <div><span>首张 P 帧最大耗时</span><strong id="p1max">—</strong></div>
+          <div><span>IDR 最大耗时</span><strong id="imax">—</strong></div>
+          <div><span>累计超时 / P 帧</span><strong id="plimit">—</strong></div>
+          <div><span>累计超时 / 首张 P 帧</span><strong id="p1limit">—</strong></div>
+        </div>
+        <div class="split-timing" hidden id="split-chart">
+          <canvas class="bar" id="part-bar" aria-hidden="true"></canvas>
+          <div id="part-legend"></div>
+        </div>
+        <p id="health-note">每秒更新。首张 P 帧指紧随关键帧的第一张预测帧。等待阶段包含驱动调度和硬件执行。</p>
+        <p id="path-note" hidden></p>
+      </section>
       <section class="panel pipeline" aria-labelledby="pipeline-title">
         <div class="process" aria-label="引擎资源">
           <span>引擎 CPU · 单核基准 <strong id="process-cpu">—</strong></span>
@@ -128,8 +161,23 @@
           </table>
         </div>
         <p id="drops">丢帧速率 —</p>
+        <div class="health-grid send">
+          <div><span>RTP 队列峰值</span><strong id="queue">—</strong></div>
+          <div><span>整帧发送峰值</span><strong id="send-peak">—</strong></div>
+          <div><span>发送超时 / 恢复</span><strong id="send-errors">—</strong></div>
+          <div><span>本次最低空闲 CMA</span><strong id="cma-min">—</strong></div>
+          <div><span>累计编码失败</span><strong id="errors">—</strong></div>
+          <div><span>视频码率峰值</span><strong id="rate-peak">—</strong></div>
+        </div>
+        <p id="drop-detail"></p>
+      </section>
+      <section class="panel recap" id="recap" hidden aria-labelledby="recap-label">
+        <div class="section-heading"><h3 id="recap-label">上次转码</h3><button id="export" type="button">导出性能摘要</button></div>
+        <p id="recap-text"></p>
+        <p id="recap-note">仅保留最近一次的汇总数字，服务重启即清除。导出不含画面、地址或登录信息。</p>
       </section>
     </section>
+    <footer><span>N1 · 独立视频服务</span><a href="#title">返回顶部 ↑</a></footer>
   </main>
 </body>
 </html>

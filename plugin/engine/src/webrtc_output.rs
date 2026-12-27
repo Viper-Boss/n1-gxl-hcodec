@@ -22,7 +22,7 @@ use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
 use webrtc::peer_connection::RTCPeerConnection;
 use webrtc::rtp_transceiver::rtp_codec::{
-    RTCRtpCodecCapability, RTCRtpCodecParameters, RTPCodecType,
+    RTCRtpCodecCapability, RTCRtpCodecParameters, RTCRtpHeaderExtensionCapability, RTPCodecType,
 };
 use webrtc::track::track_local::track_local_static_rtp::TrackLocalStaticRTP;
 use webrtc::track::track_local::TrackLocalWriter;
@@ -35,7 +35,87 @@ use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndicat
 
 const MAX_SIGNAL: u64 = 65536;
 const RTP_PAYLOAD: usize = 1150;
+const COLOR_URI: &str = "http://www.webrtc.org/experiments/rtp-hdrext/color-space";
+// Match the H.264 VUI. Unspecified primaries/transfer, BT.601 matrix,
+// full range in bits 5..4, unspecified chroma siting. No HDR metadata.
+const JPEG_COLOR: &[u8] = &[2, 2, 6, 2 << 4];
+
+fn register_color(media: &mut MediaEngine) -> TransportResult<()> {
+    media.register_header_extension(
+        RTCRtpHeaderExtensionCapability {
+            uri: COLOR_URI.to_owned(),
+        },
+        RTPCodecType::Video,
+        None,
+    )?;
+    Ok(())
+}
+
+// Use the local answer and the sender's negotiated ID, never the offer's
+// fixed ordering. An unsupported or receive-only extension is safe to omit.
+fn color_id(sdp: &str, id: isize) -> Option<u8> {
+    if !(1..=14).contains(&id) {
+        return None;
+    }
+    let mut video = false;
+    for line in sdp.lines() {
+        if let Some(kind) = line.strip_prefix("m=") {
+            let mut fields = kind.split_ascii_whitespace();
+            video = fields.next() == Some("video")
+                && fields
+                    .next()
+                    .and_then(|v| v.parse::<u16>().ok())
+                    .is_some_and(|port| port != 0);
+        }
+        if !video {
+            continue;
+        }
+        if let Some(v) = line.strip_prefix("a=extmap:") {
+            let mut fields = v.split_ascii_whitespace();
+            let field = fields.next().unwrap_or("");
+            let (n, direction) = field.split_once('/').unwrap_or((field, "sendrecv"));
+            if n.parse::<isize>().ok() == Some(id)
+                && matches!(direction, "sendrecv" | "sendonly")
+                && fields.next() == Some(COLOR_URI)
+            {
+                return Some(id as u8);
+            }
+        }
+    }
+    None
+}
+
+fn tag_color(packet: &mut Packet, id: Option<u8>) -> usize {
+    if let Some(id @ 1..=14) = id {
+        if packet.header.marker
+            && packet
+                .header
+                .set_extension(id, bytes::Bytes::from_static(JPEG_COLOR))
+                .is_ok()
+        {
+            // One-byte RTP extension header + 4 bytes + padding + 4-byte preamble.
+            return 12;
+        }
+    }
+    0
+}
 const SIGNAL_TIMEOUT: Duration = Duration::from_secs(4);
+// One deadline per picture, not a fresh allowance per NAL fragment.
+const FRAME_SEND_LIMIT: Duration = Duration::from_millis(120);
+
+async fn write_before<F, E>(deadline: tokio::time::Instant, write: F) -> Result<(), bool>
+where
+    F: std::future::Future<Output = Result<usize, E>>,
+{
+    if tokio::time::Instant::now() >= deadline {
+        return Err(true);
+    }
+    match tokio::time::timeout_at(deadline, write).await {
+        Err(_) => Err(true),
+        Ok(Ok(n)) if n > 0 => Ok(()),
+        _ => Err(false),
+    }
+}
 
 type TransportResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -83,17 +163,26 @@ impl VideoConfig {
 
 impl Transport {
     pub(crate) fn bind(path: &Path) -> io::Result<Self> {
-        Self::with_refresh(path, None)
+        Self::with_refresh(path, None, false)
     }
 
-    pub(crate) fn with_refresh(path: &Path, refresh: Option<Arc<Refresh>>) -> io::Result<Self> {
+    pub(crate) fn with_refresh(
+        path: &Path,
+        refresh: Option<Arc<Refresh>>,
+        full_range: bool,
+    ) -> io::Result<Self> {
         let receiver_refresh = refresh.clone();
         let socket = std::os::unix::net::UnixListener::bind(path)?;
         socket.set_nonblocking(true)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
-        let (frames, encoded) = mpsc::channel(4);
+        let depth = if refresh.as_ref().is_some_and(|g| g.seconds == 4) {
+            8
+        } else {
+            4
+        };
+        let (frames, encoded) = mpsc::channel(depth);
         let (config, config_rx) = watch::channel(None);
         let skipped = Arc::new(AtomicU64::new(0));
         let receiver_skipped = skipped.clone();
@@ -109,6 +198,7 @@ impl Transport {
                                 encoded,
                                 receiver_skipped,
                                 receiver_refresh,
+                                full_range,
                             )
                             .await
                         }
@@ -163,6 +253,7 @@ fn accepts_pli(packet: &dyn webrtc::rtcp::packet::Packet, ssrc: u32) -> bool {
 }
 
 struct Viewer {
+    color_id: Option<u8>,
     playback_id: String,
     pli: Arc<AtomicBool>,
     connection: RTCPeerConnection,
@@ -173,6 +264,7 @@ async fn create_viewer(
     config: VideoConfig,
     offer: RTCSessionDescription,
     feedback: bool,
+    full_range: bool,
 ) -> TransportResult<(Viewer, RTCSessionDescription)> {
     let capability = config.rtp_capability();
     let mut media = MediaEngine::default();
@@ -184,6 +276,9 @@ async fn create_viewer(
         },
         RTPCodecType::Video,
     )?;
+    if full_range {
+        register_color(&mut media)?;
+    }
     let registry = register_default_interceptors(Registry::new(), &mut media)?;
     let mut settings = SettingEngine::default();
     settings.set_include_loopback_candidate(true);
@@ -201,6 +296,7 @@ async fn create_viewer(
     let pli = Arc::new(AtomicBool::new(false));
     let result = async {
         let sender = connection.add_track(track.clone()).await?;
+        let params_sender = sender.clone();
         let notice = pli.clone();
         tokio::spawn(async move {
             while let Ok((packets, _)) = sender.read_rtcp().await {
@@ -237,12 +333,25 @@ async fn create_viewer(
         {
             return Err("browser did not negotiate this H.264 profile".into());
         }
-        Ok(local)
+        let extension = if full_range {
+            params_sender
+                .get_parameters()
+                .await
+                .rtp_parameters
+                .header_extensions
+                .into_iter()
+                .find(|e| e.uri == COLOR_URI)
+                .and_then(|e| color_id(&local.sdp, e.id))
+        } else {
+            None
+        };
+        Ok((local, extension))
     }
     .await;
     match result {
-        Ok(local) => Ok((
+        Ok((local, color_id)) => Ok((
             Viewer {
+                color_id,
                 playback_id: format!("{:032x}", rand::random::<u128>()),
                 connection,
                 track,
@@ -262,6 +371,7 @@ async fn signal(
     mut config: watch::Receiver<Option<VideoConfig>>,
     viewer: Arc<Mutex<Option<Arc<Viewer>>>>,
     refresh: Option<Arc<Refresh>>,
+    full_range: bool,
 ) -> TransportResult<()> {
     let mut request = Vec::new();
     timeout(
@@ -276,8 +386,10 @@ async fn signal(
     }
     let message: serde_json::Value = serde_json::from_slice(&request)?;
     let demand = refresh.as_ref().and_then(|g| g.demand.as_ref());
-    if let Some(d) = demand {
-        if let Some(id) = message.get("disconnect").and_then(|v| v.as_str())
+    {
+        if let Some(id) = message
+            .get("disconnect")
+            .and_then(|v| v.as_str())
             .filter(|_| message.as_object().is_some_and(|m| m.len() == 1))
         {
             let old = {
@@ -286,8 +398,10 @@ async fn signal(
             };
             let removed = old.is_some();
             if let Some(old) = old {
-                d.detach();
-                let _ = old.connection.close().await;
+                if let Some(d) = demand {
+                    d.detach();
+                }
+                let _ = timeout(SIGNAL_TIMEOUT, old.connection.close()).await;
             }
             let reply = json!({"disconnected": removed});
             socket.write_all(reply.to_string().as_bytes()).await?;
@@ -302,7 +416,7 @@ async fn signal(
         .and_then(Result::ok)
         .and_then(|value| value.clone());
     let reply = if let Some(settings) = settings {
-        match create_viewer(settings, offer, refresh.is_some()).await {
+        match create_viewer(settings, offer, refresh.is_some(), full_range).await {
             Ok((candidate, answer)) => {
                 let id = candidate.playback_id.clone();
                 let previous = viewer.lock().await.replace(Arc::new(candidate));
@@ -311,13 +425,9 @@ async fn signal(
                     d.wake();
                 }
                 if let Some(previous) = previous {
-                    let _ = previous.connection.close().await;
+                    let _ = timeout(SIGNAL_TIMEOUT, previous.connection.close()).await;
                 }
-                if demand.is_some() {
-                    json!({"answer": answer, "playback_id": id})
-                } else {
-                    json!({"answer": answer})
-                }
+                json!({"answer": answer, "playback_id": id})
             }
             Err(error) => json!({"error": error.to_string()}),
         }
@@ -493,10 +603,11 @@ mod tests {
 
         let path =
             std::env::temp_dir().join(format!("n1-webrtc-{:016x}.sock", rand::random::<u64>()));
-        let mut output = Transport::bind(&path)?;
+        let mut output = Transport::with_refresh(&path, None, true)?;
         output.push(frame(1));
         let mut media = MediaEngine::default();
         media.register_default_codecs()?;
+        register_color(&mut media)?;
         let mut settings = SettingEngine::default();
         settings.set_include_loopback_candidate(true);
         let api = APIBuilder::new()
@@ -543,6 +654,10 @@ mod tests {
         .await??;
         let answer: serde_json::Value = serde_json::from_str(&response)?;
         assert!(answer["answer"].is_object(), "{answer}");
+        let local = answer["answer"]["sdp"].as_str().unwrap();
+        let id = (1..=14)
+            .find_map(|id| color_id(local, id))
+            .expect("negotiated color");
         client
             .set_remote_description(serde_json::from_value(answer["answer"].clone())?)
             .await?;
@@ -555,6 +670,10 @@ mod tests {
                     if let Ok(packet) = timeout(Duration::from_millis(33), packets.recv()).await {
                         if let Some(packet) = packet {
                             if packet.header.marker {
+                                assert_eq!(
+                                    packet.header.get_extension(id).unwrap().as_ref(),
+                                    JPEG_COLOR
+                                );
                                 break packet.payload[0] & 31;
                             }
                         }
@@ -577,14 +696,21 @@ async fn run(
     mut frames: mpsc::Receiver<EncodedFrame>,
     skipped: Arc<AtomicU64>,
     refresh: Option<Arc<Refresh>>,
+    full_range: bool,
 ) {
     let signal_refresh = refresh.clone();
     let viewer = Arc::new(Mutex::new(None::<Arc<Viewer>>));
     let signal_viewer = viewer.clone();
     let signaling = tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
-            if let Err(error) =
-                signal(socket, config.clone(), signal_viewer.clone(), signal_refresh.clone()).await
+            if let Err(error) = signal(
+                socket,
+                config.clone(),
+                signal_viewer.clone(),
+                signal_refresh.clone(),
+                full_range,
+            )
+            .await
             {
                 eprintln!("WebRTC signaling failed: {error}");
             }
@@ -593,6 +719,9 @@ async fn run(
     let mut packetizer = Packetizer::new();
     let mut active_viewer: Option<Arc<Viewer>> = None;
     let mut await_idr = true;
+    let (mut timeouts, mut errors, mut waiting, mut recoveries) = (0u64, 0u64, 0u64, 0u64);
+    let (mut peak, mut max_send) = (0usize, 0u64);
+    let mut interrupted = false;
     let mut asked = false;
     let mut counters = Counters::default();
     let started = Instant::now();
@@ -601,6 +730,7 @@ async fn run(
         tokio::select! {
             frame = frames.recv() => {
                 let Some(frame) = frame else { break };
+                peak = peak.max(1 + frames.len());
                 let current = viewer.lock().await.clone();
                 let connected = current.as_ref().is_some_and(|peer| {
                     peer.connection.connection_state() == RTCPeerConnectionState::Connected
@@ -620,6 +750,7 @@ async fn run(
                     continue;
                 }
                 if !active_viewer.as_ref().is_some_and(|old| Arc::ptr_eq(old, &current)) {
+                    interrupted = false;
                     active_viewer = Some(current.clone());
                     packetizer = Packetizer::new();
                     await_idr = true;
@@ -633,6 +764,7 @@ async fn run(
                     }
                 }
                 if await_idr && frame.key == 0 {
+                    waiting += 1;
                     continue;
                 }
                 let time = Instant::now();
@@ -641,16 +773,20 @@ async fn run(
                 #[cfg(not(feature = "rtp-stream"))]
                 let prepared = packetizer.packets(&frame);
                 let Ok(packets) = prepared else {
+                    await_idr = true;
+                    interrupted = true;
+                    errors += 1;
                     if let Some(g) = &refresh {
-                        await_idr = true;
                         asked = true;
                         g.request();
                     }
                     continue;
                 };
                 if packets.is_empty() {
+                    await_idr = true;
+                    interrupted = true;
+                    errors += 1;
                     if let Some(g) = &refresh {
-                        await_idr = true;
                         asked = true;
                         g.request();
                     }
@@ -671,17 +807,26 @@ async fn run(
                         result
                     })
                 };
-                for packet in packets {
-                    let sent = current.track.write_rtp(&packet).await;
-                    if !matches!(sent, Ok(n) if n > 0) {
+                let send_start = Instant::now();
+                let deadline = tokio::time::Instant::now() + FRAME_SEND_LIMIT;
+                for mut packet in packets {
+                    let extension_bytes = tag_color(&mut packet, current.color_id);
+                    if let Err(timed_out) = write_before(deadline, current.track.write_rtp(&packet)).await {
+                        if timed_out { timeouts += 1; } else { errors += 1; }
+                        interrupted = true;
                         await_idr = true;
                         if let Some(g) = &refresh { g.request(); asked = true; }
                         break;
                     }
                     counters.packets += 1;
-                    counters.bytes += (12 + packet.payload.len()) as u64;
+                    counters.bytes += (12 + extension_bytes + packet.payload.len()) as u64;
                     counters.completed += u64::from(packet.header.marker);
+                    if packet.header.marker && interrupted && frame.key != 0 {
+                        recoveries += 1;
+                        interrupted = false;
+                    }
                 }
+                max_send = max_send.max(send_start.elapsed().as_micros() as u64);
             }
             _ = report.tick() => {
                 eprintln!("{}", json!({
@@ -692,7 +837,16 @@ async fn run(
                     "rtp_packets": counters.packets,
                     "rtp_payload_us": counters.total_payload_us(),
                     "rtp_queue_drops": skipped.load(Relaxed),
+                    "rtp_queue_peak": peak.min(frames.max_capacity()),
+                    "rtp_queue_limit": frames.max_capacity(),
+                    "rtp_timeouts": timeouts,
+                    "rtp_write_errors": errors,
+                    "rtp_recoveries": recoveries,
+                    "rtp_waiting": waiting,
+                    "rtp_send_max_us": max_send,
                 }));
+                peak = 0;
+                max_send = 0;
             }
         }
     }
@@ -701,4 +855,50 @@ async fn run(
     if let Some(viewer) = final_viewer {
         let _ = viewer.connection.close().await;
     }
+}
+
+#[cfg(test)]
+#[tokio::test(flavor = "current_thread")]
+async fn rtp_writes_respect_a_shared_frame_deadline() {
+    let limit = tokio::time::Instant::now() + Duration::from_millis(15);
+    assert_eq!(write_before(limit, async { Ok::<_, ()>(7) }).await, Ok(()));
+    assert_eq!(
+        write_before(limit, async { Ok::<_, ()>(0) }).await,
+        Err(false)
+    );
+    assert_eq!(
+        write_before(limit, async { Err::<usize, _>(()) }).await,
+        Err(false)
+    );
+    let stuck = std::future::pending::<Result<usize, ()>>();
+    assert_eq!(write_before(limit, stuck).await, Err(true));
+    assert_eq!(
+        write_before(limit, async { Ok::<_, ()>(1) }).await,
+        Err(true)
+    );
+}
+
+#[test]
+fn color_is_optional_and_only_on_the_marker() {
+    for bad in ["m=audio 9", "m=video 0"] {
+        assert_eq!(
+            color_id(&format!("{bad}\r\na=extmap:5 {COLOR_URI}"), 5),
+            None
+        );
+    }
+    let sdp = format!("m=video 9\r\na=extmap:5/sendonly {COLOR_URI}\r\n");
+    assert_eq!(color_id(&sdp, 5), Some(5));
+    assert_eq!(color_id(&sdp, 8), None);
+    assert_eq!(color_id(&sdp.replace("sendonly", "recvonly"), 5), None);
+    assert_eq!(color_id(&sdp.replace("5/", "15/"), 15), None);
+    let mut packet = Packet::default();
+    assert_eq!(tag_color(&mut packet, Some(5)), 0);
+    packet.header.marker = true;
+    assert_eq!(tag_color(&mut packet, None), 0);
+    assert!(!packet.header.extension);
+    assert_eq!(tag_color(&mut packet, Some(5)), 12);
+    assert_eq!(
+        packet.header.get_extension(5).unwrap().as_ref(),
+        &[2, 2, 6, 0x20]
+    );
 }

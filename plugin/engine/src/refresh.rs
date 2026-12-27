@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Explicit, short direct-camera sessions only. Keep recovery IDRs independent
+//! Recovery IDRs are independent
 //! from the rate limiter for optional receiver requests.
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};
@@ -18,6 +18,51 @@ pub(crate) struct Refresh {
 pub(crate) struct Gate {
     last: Option<Instant>,
     count: u64,
+    // Q8 exponentially smoothed bytes per encoded P and per actual IDR.
+    p_q8: u64,
+    key_q8: u64,
+    budget_fps: u64,
+}
+
+impl Gate {
+    pub fn enable_budget(&mut self, fps: u32) {
+        self.budget_fps = match fps {
+            30 | 60 => u64::from(fps),
+            _ => 0,
+        };
+    }
+
+    pub fn observe(&mut self, key: bool, size: usize) {
+        let avg = if key {
+            &mut self.key_q8
+        } else {
+            &mut self.p_q8
+        };
+        let n = (size.min(1 << 20) as u64) << 8;
+        let weight = if key { 4 } else { self.budget_fps.max(1) };
+        *avg = if *avg == 0 {
+            n
+        } else {
+            (*avg * (weight - 1) + n) / weight
+        };
+    }
+
+    // Only enabled for guarded 30 or 60 fps / 3 Mbps profiles. Reserve 10% headroom for variability.
+    // An IDR replaces a P. Coalesce optional refreshes for at most 1.5 s.
+    pub fn cooldown(&self) -> u64 {
+        if self.count == 1 {
+            return 120;
+        }
+        if self.budget_fps == 0 || self.count < 2 || self.key_q8 == 0 {
+            return 500;
+        }
+        let residual = (337500u64 * 256).saturating_sub(self.p_q8 * self.budget_fps);
+        if residual == 0 {
+            return 1500;
+        }
+        let extra = self.key_q8.saturating_sub(self.p_q8);
+        (extra * 1000).div_ceil(residual).clamp(500, 1500)
+    }
 }
 
 impl Refresh {
@@ -45,7 +90,7 @@ impl Refresh {
 
     // A single encoder owns last. Preserve one pending request during cooldown.
     pub fn take(&self, gate: &mut Gate, now: Instant) -> bool {
-        let minimum = if gate.count == 1 { 120 } else { 500 };
+        let minimum = gate.cooldown();
         if gate
             .last
             .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(minimum))
@@ -201,4 +246,48 @@ mod viewer_tests {
         assert!(!s.omit(&d, 38, 236, false, 10));
         assert!(!s.omit(&d, 39, 800, false, 10));
     }
+}
+
+#[test]
+fn adaptive_refresh_is_bounded_and_pending_survives() {
+    let mut g = Gate::default();
+    let r = Refresh::new(4);
+    g.enable_budget(60);
+    g.observe(true, 90000);
+    g.observe(false, 4500);
+    let t = Instant::now();
+    r.request();
+    assert!(r.take(&mut g, t));
+    assert_eq!(g.cooldown(), 120);
+    r.request();
+    assert!(r.take(&mut g, t + Duration::from_millis(120)));
+    assert_eq!(g.cooldown(), 1267);
+    for _ in 0..20 {
+        r.request();
+    }
+    assert!(!r.take(&mut g, t + Duration::from_millis(1386)));
+    assert!(r.take(&mut g, t + Duration::from_millis(1387)));
+    for _ in 0..120 {
+        g.observe(false, 9000);
+    }
+    assert_eq!(g.cooldown(), 1500);
+    for _ in 0..500 {
+        g.observe(false, 1000);
+    }
+    assert_eq!(g.cooldown(), 500);
+    g.enable_budget(0);
+    g.observe(false, usize::MAX);
+    assert_eq!(g.cooldown(), 500);
+}
+
+#[test]
+fn hardware_refresh_charges_thirty_p_frames_per_second() {
+    let mut g = Gate::default();
+    g.enable_budget(30);
+    g.count = 2;
+    g.observe(true, 90000);
+    g.observe(false, 7500);
+    assert_eq!(g.cooldown(), 734);
+    g.enable_budget(60);
+    assert_eq!(g.cooldown(), 1500);
 }
