@@ -1,34 +1,75 @@
-"""Materialize a fresh out-of-tree source directory. Never loads a module."""
+"""Materialize verified out-of-tree sources in a NEW directory. No module is loaded."""
 import argparse
 import hashlib
 from pathlib import Path
+import re
 import subprocess
 
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parent.parent
 
-def apply(root):
-    here = Path(__file__).resolve().parent
-    project = here.parent.parent
-    root = root.resolve()
-    root.mkdir(parents=True, exist_ok=False)
-    (root / "venc-h264").mkdir()
-    hashes = {}
-    for line in (here / "source.sha256").read_text(encoding="ascii").splitlines():
+
+def records(filename, directory):
+    entries = {}
+    for line in (HERE / filename).read_text(encoding="ascii").splitlines():
         digest, name = line.split()
-        if not name.startswith("venc-h264/") or Path(name).parent != Path("venc-h264"):
-            raise ValueError("bad source path")
-        hashes[name] = digest
-        (root / name).write_bytes((project / name).read_bytes().replace(b"\r\n", b"\n"))
-    patch = (here / "n1-hybrid60.patch").read_bytes().replace(b"\r\n", b"\n")
+        path = Path(name)
+        if (not re.fullmatch("[0-9a-f]{64}", digest) or path.parent != Path(directory)
+                or name != directory + "/" + path.name or name in entries
+                or not re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]*", path.name)):
+            raise ValueError("bad source record")
+        entries[name] = digest
+    if not entries:
+        raise ValueError("empty input")
+    return entries
+
+
+def copy_source(root, directory, source, entries, verify):
+    (root / directory).mkdir()
+    for name, digest in entries.items():
+        src = source / Path(name).name
+        if src.is_symlink() or not src.is_file():
+            raise ValueError("missing source file " + name)
+        data = src.read_bytes().replace(b"\r\n", b"\n")
+        if verify and hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("unmatched upstream file " + name)
+        (root / name).write_bytes(data)
+
+
+def patch(root, path, strip):
+    data = path.read_bytes().replace(b"\r\n", b"\n")
     for extra in (["--check"], []):
-        subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--no-index", *extra, "-"],
-                       cwd=root, input=patch, check=True)
-    for name, digest in hashes.items():
+        subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--no-index",
+                        f"-p{strip}", *extra, "-"], cwd=root, input=data, check=True)
+
+
+def verify(root, directory, entries):
+    for name, digest in entries.items():
         if hashlib.sha256((root / name).read_bytes()).hexdigest() != digest:
             raise ValueError("source mismatch in " + name)
-    print("Verified", len(hashes), "files in", root / "venc-h264")
+    if {p.name for p in (root / directory).iterdir()} != {Path(n).name for n in entries}:
+        raise ValueError("unexpected output files")
+    print("Verified", len(entries), "files in", root / directory)
+
+
+def apply(root, vdec_source=None):
+    root = root.resolve()
+    root.mkdir(parents=True, exist_ok=False)
+    enc = records("source.sha256", "venc-h264")
+    copy_source(root, "venc-h264", PROJECT / "venc-h264", enc, False)
+    patch(root, HERE / "n1-gxl-stream.patch", 1)
+    verify(root, "venc-h264", enc)
+    if vdec_source is not None:
+        base = records("vdec-base.sha256", "vdec")
+        copy_source(root, "vdec", vdec_source, base, True)
+        patch(root, PROJECT / "docs/n1-codec/n1-gxl-mjpeg-decoder-experimental.patch", 5)
+        patch(root, HERE / "vdec-pscale-sharp-luma.patch", 5)
+        verify(root, "vdec", records("vdec-patched.sha256", "vdec"))
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("destination", type=Path, help="new, non-existent directory outside the repository")
-    apply(cli.parse_args().destination)
+    cli.add_argument("--vdec-source", type=Path, help="pristine ophub drivers/staging/media/meson/vdec directory")
+    args = cli.parse_args()
+    apply(args.destination, args.vdec_source)

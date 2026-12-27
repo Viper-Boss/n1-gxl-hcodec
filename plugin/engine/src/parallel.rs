@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{
     channel, sync_channel, Receiver, Sender, SyncSender, TryRecvError, TrySendError,
 };
-use std::sync::{Arc,Mutex};
+use std::sync::{Arc, Mutex};
 use std::thread::{Builder, JoinHandle};
 use std::time::Instant;
 
@@ -43,15 +43,33 @@ impl Drop for CaptureLease {
 
 type PlaneSlot = (u32, SoftwareBuffer);
 
-struct SoftwareLease {
-    storage: Option<PlaneSlot>,
-    pool: SyncSender<PlaneSlot>,
+// Keep three CPU surfaces in circulation, including the planes retained by
+// HCODEC. A worker may be idle before its last buffer has left the encoder.
+// The dispatcher is the only borrower in enhanced mode. Releases happen on
+// any thread. The mutex never covers JPEG decoding or a V4L2 operation.
+type SharedSlots<T> = Arc<Mutex<std::collections::VecDeque<T>>>;
+type SoftwareLease = SlotLease<PlaneSlot>;
+type DecodeJob = (Jpeg, Option<SoftwareLease>);
+
+struct SlotLease<T> {
+    storage: Option<T>,
+    pool: SharedSlots<T>,
 }
 
-impl Drop for SoftwareLease {
+impl<T> SlotLease<T> {
+    fn checkout(pool: &SharedSlots<T>) -> Option<Self> {
+        let value = pool.lock().unwrap().pop_front()?;
+        Some(Self {
+            storage: Some(value),
+            pool: Arc::clone(pool),
+        })
+    }
+}
+
+impl<T> Drop for SlotLease<T> {
     fn drop(&mut self) {
-        if let Some(buffer) = self.storage.take() {
-            let _ = self.pool.try_send(buffer);
+        if let Some(slot) = self.storage.take() {
+            self.pool.lock().unwrap().push_back(slot);
         }
     }
 }
@@ -87,8 +105,7 @@ enum Decoder {
     },
     Software {
         yuv: Arc<YuvDecoder>,
-        pool: SyncSender<PlaneSlot>,
-        available: Arc<Mutex<Receiver<PlaneSlot>>>,
+        pool: SharedSlots<PlaneSlot>,
         sizes: [usize; 3],
     },
 }
@@ -143,7 +160,7 @@ impl Decoder {
         }))
     }
 
-    fn decode(&mut self, frame: Jpeg) -> Result<Option<Decoded>> {
+    fn decode(&mut self, frame: Jpeg, reserved: Option<SoftwareLease>) -> Result<Option<Decoded>> {
         let pts = frame.pts_ms;
         match self {
             Self::Hardware {
@@ -156,18 +173,9 @@ impl Decoder {
                 };
                 Self::wrap(device, planes, pts, decoded)
             }
-            Self::Software {
-                yuv,
-                pool,
-                available,
-                sizes,
-            } => {
-                let Ok(buffer) = available.lock().map_err(|_| error("JPEG pool failed"))?.try_recv() else {
+            Self::Software { yuv, pool, sizes } => {
+                let Some(mut lease) = reserved.or_else(|| SlotLease::checkout(pool)) else {
                     return Ok(None);
-                };
-                let mut lease = SoftwareLease {
-                    storage: Some(buffer),
-                    pool: pool.clone(),
                 };
                 if !lease.storage.as_mut().unwrap().1.decode(yuv, &frame.data)? {
                     return Ok(None);
@@ -183,7 +191,7 @@ impl Decoder {
 }
 
 struct Worker {
-    jobs: Option<SyncSender<Jpeg>>,
+    jobs: Option<SyncSender<DecodeJob>>,
     busy: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
 }
@@ -311,10 +319,10 @@ impl Worker {
                     }
                 }
                 let mut rejected = 0;
-                while let Ok(frame) = pending.recv() {
+                while let Ok((frame, slot)) = pending.recv() {
                     let wall = Instant::now();
                     let cpu = if hardware { 0 } else { thread_cpu_us() };
-                    let mut result = decoder.decode(frame);
+                    let mut result = decoder.decode(frame, slot);
                     if hardware && matches!(result, Ok(None)) {
                         rejected += 1;
                         if rejected >= MAX_CONSECUTIVE_FRAME_ERRORS {
@@ -355,16 +363,25 @@ impl Worker {
         })
     }
 
-    fn dispatch(&self, frame: Jpeg) -> std::result::Result<(), Jpeg> {
+    fn dispatch(
+        &self,
+        frame: Jpeg,
+        reserve: Option<&SharedSlots<PlaneSlot>>,
+    ) -> std::result::Result<(), Jpeg> {
         let Some(jobs) = &self.jobs else {
             return Err(frame);
         };
         if self.busy.swap(true, Ordering::AcqRel) {
             return Err(frame);
         }
-        match jobs.try_send(frame) {
+        let slot = reserve.and_then(SlotLease::checkout);
+        if reserve.is_some() && slot.is_none() {
+            self.busy.store(false, Ordering::Release);
+            return Err(frame);
+        }
+        match jobs.try_send((frame, slot)) {
             Ok(()) => Ok(()),
-            Err(TrySendError::Full(frame) | TrySendError::Disconnected(frame)) => {
+            Err(TrySendError::Full((frame, _)) | TrySendError::Disconnected((frame, _))) => {
                 self.busy.store(false, Ordering::Release);
                 Err(frame)
             }
@@ -444,8 +461,9 @@ impl EncodeWorker {
                     let mut result = encoder.encode_planes(
                         match &frame.storage {
                             FrameStorage::Hardware { _lease, .. } => Some(_lease.index),
-                            FrameStorage::Software(lease) if metrics.tuned =>
-                                Some(lease.storage.as_ref().unwrap().0),
+                            FrameStorage::Software(lease) if metrics.tuned => {
+                                Some(lease.storage.as_ref().unwrap().0)
+                            }
                             FrameStorage::Software(_) => None,
                         },
                         frame.planes(),
@@ -465,9 +483,12 @@ impl EncodeWorker {
                                 last_request.observe(packet.key != 0, packet.data.len());
                             }
                             metrics.timings.lock().unwrap().add(
-                                metrics.fps, packet.key != 0,
+                                metrics.fps,
+                                packet.key != 0,
                                 matches!(&frame.storage, FrameStorage::Software(_)),
-                                packet.data.len(), elapsed, parts,
+                                packet.data.len(),
+                                elapsed,
+                                parts,
                             );
                             failures = 0;
                             want_key = false;
@@ -536,6 +557,7 @@ pub(super) struct ParallelMjpegH264 {
     results: Receiver<Result<Option<Decoded>>>,
     has_hardware: bool,
     next_cpu: usize,
+    shared_pool: Option<SharedSlots<PlaneSlot>>,
     direct: bool,
     in_flight: usize,
     encoding: usize,
@@ -576,6 +598,7 @@ impl ParallelMjpegH264 {
             results,
             has_hardware,
             next_cpu: 0,
+            shared_pool: None,
             direct: options.camera.is_some(),
             in_flight: 0,
             encoding: 0,
@@ -621,7 +644,7 @@ impl ParallelMjpegH264 {
             };
             let mut pools = Vec::with_capacity(groups);
             for group in 0..groups {
-                let (pool, available) = sync_channel(count);
+                let mut slots = std::collections::VecDeque::with_capacity(count);
                 for i in 0..count {
                     let buffer = SoftwareBuffer::allocate(
                         &heap,
@@ -630,17 +653,18 @@ impl ParallelMjpegH264 {
                         options.size,
                     )?;
                     let slot = (encoder.sources.len() + group * count + i) as u32;
-                    pool.send((slot, buffer))
-                        .map_err(|_| error("software plane pool closed"))?;
+                    slots.push_back((slot, buffer));
                 }
-                pools.push((pool, Arc::new(Mutex::new(available))));
+                pools.push(Arc::new(Mutex::new(slots)));
+            }
+            if options.tuned {
+                pipeline.shared_pool = Some(pools[0].clone());
             }
             for id in 0..options.cpu_count() {
-                let (pool,available) = pools[if options.tuned { 0 } else { id }].clone();
+                let pool = pools[if options.tuned { 0 } else { id }].clone();
                 let worker = Decoder::Software {
                     yuv: yuv.clone(),
                     pool,
-                    available,
                     sizes: encoder.sizes,
                 };
                 pipeline.workers.push(Worker::start(
@@ -662,7 +686,7 @@ impl ParallelMjpegH264 {
             // Keep one compressed frame pending to absorb small UVC timing
             // variations. Encoder completions can now drain while VDEC runs.
             let jobs = self.workers[0].jobs.as_ref().unwrap();
-            if jobs.try_send(frame).is_ok() {
+            if jobs.try_send((frame, None)).is_ok() {
                 self.in_flight += 1;
             } else {
                 self.metrics.scheduler_drops.fetch_add(1, Ordering::Relaxed);
@@ -670,7 +694,7 @@ impl ParallelMjpegH264 {
             return;
         }
         if self.has_hardware {
-            match self.workers[0].dispatch(frame) {
+            match self.workers[0].dispatch(frame, None) {
                 Ok(()) => {
                     self.in_flight += 1;
                     return;
@@ -681,7 +705,7 @@ impl ParallelMjpegH264 {
         let cpus = &self.workers[first_cpu..];
         for offset in 0..cpus.len() {
             let index = (self.next_cpu + offset) % cpus.len();
-            match cpus[index].dispatch(frame) {
+            match cpus[index].dispatch(frame, self.shared_pool.as_ref()) {
                 Ok(()) => {
                     self.next_cpu = (index + 1) % cpus.len();
                     self.in_flight += 1;
@@ -696,9 +720,18 @@ impl ParallelMjpegH264 {
     pub(super) fn accepts_input(&self) -> bool {
         // Limit the event-driven defer to managed 1080p60. Keep the normal
         // hardware, software and direct-capture behaviors intact.
-        !self.metrics.tuned || self.metrics.fps != 60 || !self.has_hardware
-            || self.workers.len() != 3 || self.in_flight < self.workers.len()
-            || self.workers.iter().any(|worker| !worker.busy.load(Ordering::Acquire))
+        !self.metrics.tuned
+            || self.metrics.fps != 60
+            || !self.has_hardware
+            || self.workers.len() != 3
+            || !self.workers[0].busy.load(Ordering::Acquire)
+            || (self.workers[1..]
+                .iter()
+                .any(|w| !w.busy.load(Ordering::Acquire))
+                && self
+                    .shared_pool
+                    .as_ref()
+                    .is_none_or(|p| !p.lock().unwrap().is_empty()))
     }
 
     pub(super) fn has_pending(&self) -> bool {
@@ -813,6 +846,7 @@ mod tests {
             results,
             has_hardware: true,
             next_cpu: 0,
+            shared_pool: None,
             direct: false,
             in_flight: 1,
             encoding: 0,
@@ -826,7 +860,7 @@ mod tests {
                 data: vec![],
             });
         }
-        assert_eq!(input.try_recv().unwrap().pts_ms, 1);
+        assert_eq!(input.try_recv().unwrap().0.pts_ms, 1);
         assert_eq!(pipeline.in_flight, 2);
         assert_eq!(pipeline.metrics.scheduler_drops.load(Ordering::Relaxed), 1);
         assert_eq!(pipeline.workers.len() - 1, 0);
@@ -853,6 +887,7 @@ mod tests {
             results,
             has_hardware: true,
             next_cpu: 0,
+            shared_pool: None,
             direct: false,
             in_flight: 0,
             encoding: 0,
@@ -867,7 +902,7 @@ mod tests {
             });
         }
         for (index, input) in receivers.iter().enumerate() {
-            assert_eq!(input.try_recv().unwrap().pts_ms, index as i64 + 1);
+            assert_eq!(input.try_recv().unwrap().0.pts_ms, index as i64 + 1);
         }
         assert_eq!(pipeline.in_flight, 3);
         assert!(pipeline.accepts_input());
@@ -875,6 +910,12 @@ mod tests {
         metrics.fps = 60;
         metrics.tuned = true;
         assert!(!pipeline.accepts_input());
+        pipeline.shared_pool = Some(Arc::new(Mutex::new(std::collections::VecDeque::new())));
+        pipeline.workers[1].busy.store(false, Ordering::Release);
+        assert!(
+            !pipeline.accepts_input(),
+            "a worker without a free surface cannot decode"
+        );
         assert_eq!(pipeline.metrics.scheduler_drops.load(Ordering::Relaxed), 1);
         pipeline.workers[0].busy.store(false, Ordering::Release);
         assert!(pipeline.accepts_input());
@@ -882,6 +923,25 @@ mod tests {
             pts_ms: 5,
             data: vec![],
         });
-        assert_eq!(receivers[0].try_recv().unwrap().pts_ms, 5);
+        assert_eq!(receivers[0].try_recv().unwrap().0.pts_ms, 5);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn shared_slots_return_once_even_on_worker_failure() {
+    let pool = Arc::new(Mutex::new(std::collections::VecDeque::from([4, 5, 6])));
+    let first = SlotLease::checkout(&pool).unwrap();
+    let second = SlotLease::checkout(&pool).unwrap();
+    let third = SlotLease::checkout(&pool).unwrap();
+    assert!(SlotLease::checkout(&pool).is_none());
+    std::thread::spawn(move || drop(second)).join().unwrap();
+    let again = SlotLease::checkout(&pool).unwrap();
+    assert_eq!(again.storage, Some(5));
+    assert!(SlotLease::checkout(&pool).is_none());
+    drop((first, third, again));
+    assert_eq!(
+        *pool.lock().unwrap(),
+        std::collections::VecDeque::from([4, 6, 5])
+    );
 }
