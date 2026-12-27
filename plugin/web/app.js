@@ -194,6 +194,24 @@ function diagnostics(status) {
   byId("path-note").hidden = !t.p_frames;
   value("path-note", "按输入来源统计 P 帧平均编码耗时 · VDEC " + ms(t.p_hw_us / t.p_hw)
     + " · CPU " + ms(t.p_cpu_us / t.p_cpu) + " · 本窗 IDR " + (t.idr_frames || 0) + " 帧");
+  // Keep the last run inspectable after releasing the driver.
+  const summary = status.summary || last || {};
+  const worst = summary.p_worst_window;
+  byId("slow-detail").hidden = !worst;
+  if (worst) {
+    value("run-p95", ms(summary.p95_upper_us));
+    value("run-p99", ms(summary.p99_upper_us));
+    value("run-worst", ms(summary.p_max_us));
+    for (const [id, n] of [["run-qbuf", worst.qbuf_us], ["run-poll", worst.poll_us], ["run-dq", worst.capture_dq_us]]) {
+      value(id, n == null ? "—" : format(n / 1000,"ms",3));
+    }
+    const where = worst.slow_cpu ? "CPU 软解" : "VDEC 硬解";
+    value("slow-note", (status.summary ? "本次" : "上次") + "最慢帧来自" + where +
+      (worst.slow_p1 ? " · 关键帧后首帧" : " · 普通 P 帧") + "。QBUF 属于提交阶段，poll 和码流出队属于等待阶段。整场分位数向上取整至 0.01 ms。");
+    byId("hold-note").hidden = !summary.held;
+    value("hold-note", "解码忙时暂存 " + summary.held + " 帧 · 恢复送解 " + summary.resumed +
+      " 帧 · 最长暂存 " + ms(summary.max_hold_us) + "。只保留最新一帧，送解后仍可能丢帧。");
+  }
   value("queue", s.rtp_queue_limit ? s.rtp_queue_peak + " / " + s.rtp_queue_limit : "—");
   value("send-peak", ms(s.rtp_send_max_us));
   value("send-errors", s.rtp_timeouts == null ? "—" : s.rtp_timeouts + " / " + s.rtp_recoveries,
@@ -210,7 +228,8 @@ function diagnostics(status) {
     value("recap-text", [last.tuned ? (last.mode === "hardware" ? "硬解增强" : "混合增强") : modeLabels[last.mode],
       format(last.elapsed_ms / 1000, "秒"), last.frames + " 帧", format(last.mean_fps,"fps",2),
       format(last.mean_mbps,"Mbps",2), "P 帧超时 " + last.p_late + "/" + last.p_frames,
-      "编码失败 " + last.errors, "最低空闲 CMA " + mib(last.cma_min_bytes), labels[last.lease]
+      "整场 P95 " + ms(last.p95_upper_us), "丢帧 " + last.drops, "编码失败 " + last.errors,
+      "最低空闲 CMA " + mib(last.cma_min_bytes), labels[last.lease]
     ].join(" · "));
   }
 }

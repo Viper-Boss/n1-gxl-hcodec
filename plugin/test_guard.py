@@ -60,6 +60,48 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual((out["mean_fps"], out["mean_mbps"], out["peak_mbps"]), (60, 3, 3.2))
         self.assertEqual((out["p_frames"], out["p_late"], out["p_max_us"]), (118, 2, 18110))
 
+    def test_whole_run_quantiles_and_nested_timings(self):
+        s = RunSummary()
+        def add(seq, values):
+            n = len(values)
+            s.window(dict(hcodec_window=seq, fps=60, p_frames=n, p_late=0, p1_frames=0,
+                          p1_late=0, p_max_us=max(values), p95_us=min(values), p1_max_us=0,
+                          idr_frames=0, idr_max_us=0, p_cpu=0, p_hw=n, p_cpu_us=0, p_hw_us=sum(values),
+                          idr_bytes=0, p_bytes=100, p_us=values, submit_us=300, capture_us=9500,
+                          qbuf_us=150, poll_us=9300, capture_dq_us=130, held=2, resumed=1,
+                          max_hold_us=1250, slow_cpu=False, slow_p1=False, address="discard"))
+        add(1, [12003]*96 + [12998]*3)
+        add(2, [16002])
+        out = s.snapshot()
+        self.assertEqual((out["p95_upper_us"],out["p99_upper_us"]), (12010,13000))
+        self.assertEqual(out["p_worst_window"]["capture_dq_us"], 130)
+        self.assertEqual(out["p_worst_window"]["hcodec_window"], 2)
+        self.assertEqual((out["held"],out["resumed"],out["max_hold_us"]), (2,1,1250))
+        self.assertNotIn("address", json.dumps(out))
+        self.assertNotIn("p_us", s.last)
+        add(3, [11000]*257)
+        self.assertIsNone(s.snapshot()["p95_upper_us"])
+        self.assertEqual(s.snapshot()["p_worst_window"]["hcodec_window"], 2)
+
+    def test_partial_window_keeps_totals_but_does_not_inflate_peak(self):
+        s = RunSummary()
+        s.observe(dict(sample_ms=1000, h264_frames=60, h264_bytes=250000), {})
+        s.observe(dict(sample_ms=1012, h264_frames=61, h264_bytes=300000, ready_drops=1),
+                  {"h264_mbps":33.33})
+        self.assertEqual(s.snapshot()["peak_mbps"], 2)
+        self.assertAlmostEqual(s.snapshot()["mean_mbps"], 2400 / 1012)
+        self.assertEqual(s.snapshot()["drops"], 1)
+
+    def test_first_key_must_not_skip_setup_or_direct_checks(self):
+        for ready, direct, state in ((False, False, "starting"), (True, True, "starting"),
+                                      (True, False, "running")):
+            e = engine()
+            e.state, e.feed_ready, e.direct = "starting", ready, direct
+            e._read_statistics([b'{"first_h264":1}', b'{"first_h264":true,"payload":"extra"}'])
+            self.assertEqual(e.state, "starting")
+            e._read_statistics([b'{"first_h264":true}'])
+            self.assertEqual(e.state, state)
+
     def test_malformed_stats_do_not_claim_ready(self):
         e = engine()
         e.state = "starting"

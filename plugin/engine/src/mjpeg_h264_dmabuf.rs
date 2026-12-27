@@ -6,7 +6,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use nix::poll::PollFlags;
 use v4l2r::bindings::{
     v4l2_control, v4l2_fract, v4l2_streamparm, V4L2_CID_MPEG_VIDEO_BITRATE,
     V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME, V4L2_CID_MPEG_VIDEO_GOP_SIZE,
@@ -18,7 +17,7 @@ use v4l2r::ioctl::{
 use v4l2r::memory::{DmaBufHandle, MemoryType};
 
 use super::mjpeg_v4l2::{
-    dequeue, map_buffer, queue_buffer, set_format, V4l2MjpegDecoder, CAPTURE, INPUT,
+    dequeue_encoded, WaitParts, map_buffer, queue_buffer, set_format, V4l2MjpegDecoder, CAPTURE, INPUT,
 };
 use crate::mailbox::Mailbox;
 use crate::{AppError, EncodedFrame, Resolution, Result};
@@ -246,7 +245,9 @@ impl DmaH264Encoder {
                 .push(QBufPlane::new_from_handle(source, bytes_used));
         }
         let before = self.managed.as_ref().map(|_| Instant::now());
+        let qbuf_start = Instant::now();
         ioctl::qbuf::<_, ()>(&self.device, input).map_err(video_error)?;
+        let qbuf = qbuf_start.elapsed();
         if let (Some(start), Some(slot)) = (before, slot) {
             self.imports.record(index, slot, start.elapsed());
             let frames = self.imports.bound + self.imports.changed + self.imports.reused;
@@ -259,12 +260,8 @@ impl DmaH264Encoder {
             self.output_streaming = true;
         }
         let start_capture = Instant::now();
-        let encoded = dequeue(
-            &self.device,
-            CAPTURE,
-            PollFlags::POLLIN,
-            Instant::now() + ENCODE_TIMEOUT,
-        )?;
+        let mut split = WaitParts::default();
+        let encoded = dequeue_encoded(&self.device, Instant::now() + ENCODE_TIMEOUT, &mut split)?;
         let start_output = Instant::now();
         let consumed = ioctl::dqbuf::<V4l2Buffer>(&self.device, INPUT, MemoryType::DmaBuf)
             .map_err(video_error)?;
@@ -300,6 +297,9 @@ impl DmaH264Encoder {
         let data = tagged.map_or_else(|| Bytes::copy_from_slice(packet), Bytes::from);
         queue_buffer(&self.device, CAPTURE, encoded.index(), &[0])?;
         *parts = crate::timing::Parts {
+            qbuf_us: crate::timing::us(qbuf),
+            poll_us: crate::timing::us(split.poll),
+            capture_dq_us: crate::timing::us(split.capture_dq),
             submit_us: crate::timing::us(start_capture.duration_since(start_submit)),
             capture_us: crate::timing::us(start_output.duration_since(start_capture)),
             output_us: crate::timing::us(start_finish.duration_since(start_output)),

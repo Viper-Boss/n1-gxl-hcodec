@@ -78,6 +78,14 @@ window.addEventListener('load', async () => {
   gated.viewer_stats.viewer_connected = true;
   render(gated);
   check(message.textContent.includes("全速转码"));
+  const detailRun = {p95_upper_us:15100,p99_upper_us:15760,p_max_us:17991,held:3,resumed:2,
+    max_hold_us:1000,p_worst_window:{qbuf_us:125,poll_us:17000,capture_dq_us:16,slow_cpu:true}};
+  render({...running,summary:detailRun});
+  check(!byId("slow-detail").hidden && byId("run-poll").textContent.includes("17.000"));
+  check(byId("slow-note").textContent.includes("CPU") && !byId("hold-note").hidden);
+  render({...fixture,last_run:detailRun});
+  check(byId("slow-note").textContent.includes("上次"));
+  check(byId("run-p95").textContent.includes("15.10"));
   render(fixture);
   check(!card.checked && !card.disabled);
   check(!share.checked && byId("shared-row").hidden && byId("jpeg-input").hidden);

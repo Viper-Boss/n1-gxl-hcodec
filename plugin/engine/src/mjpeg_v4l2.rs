@@ -405,8 +405,38 @@ pub(super) fn dequeue_with_memory(
     deadline: Instant,
     memory: MemoryType,
 ) -> Result<V4l2Buffer> {
+    dequeue_impl::<false>(device, queue, events, deadline, memory, &mut WaitParts::default())
+}
+
+#[derive(Default)]
+pub(super) struct WaitParts {
+    pub poll: Duration,
+    pub capture_dq: Duration,
+}
+
+pub(super) fn dequeue_encoded(
+    device: &File,
+    deadline: Instant,
+    split: &mut WaitParts,
+) -> Result<V4l2Buffer> {
+    dequeue_impl::<true>(device, CAPTURE, PollFlags::POLLIN, deadline, MemoryType::Mmap, split)
+}
+
+fn dequeue_impl<const MEASURE: bool>(
+    device: &File,
+    queue: QueueType,
+    events: PollFlags,
+    deadline: Instant,
+    memory: MemoryType,
+    split: &mut WaitParts,
+) -> Result<V4l2Buffer> {
     loop {
-        match ioctl::dqbuf::<V4l2Buffer>(device, queue, memory) {
+        let stamp = MEASURE.then(Instant::now);
+        let result = ioctl::dqbuf::<V4l2Buffer>(device, queue, memory);
+        if let Some(start) = stamp {
+            split.capture_dq += start.elapsed();
+        }
+        match result {
             Ok(buffer) => return Ok(buffer),
             Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
             Err(error) => return Err(video_error(error)),
@@ -417,7 +447,12 @@ pub(super) fn dequeue_with_memory(
         }
         let wait = PollTimeout::try_from(time_left).map_err(video_error)?;
         let mut fds = [PollFd::new(device.as_fd(), events)];
-        match poll(&mut fds, wait) {
+        let stamp = MEASURE.then(Instant::now);
+        let result = poll(&mut fds, wait);
+        if let Some(start) = stamp {
+            split.poll += start.elapsed();
+        }
+        match result {
             Ok(0) => return Err(video_error("V4L2 MJPEG frame timed out")),
             Ok(_)
                 if fds[0].revents().is_some_and(|flags| {

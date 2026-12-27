@@ -139,6 +139,14 @@ class RunSummary:
         self.cma_min = self.hot = None
         self.frames = self.errors = self.elapsed = self.size = self.dropped = 0
         self.rtp_drops = self.rtp_timeouts = 0
+        self.drop_stages = {}
+        self.held = self.resumed = self.max_hold_us = 0
+        self.worst_path = None
+        self.p_hist = {}
+        self.p_hist_count = 0
+        self.p95 = self.p99 = None
+        self.max_idr_us = self.max_p1_us = 0
+        self.idrs = self.p_cpu = 0
 
     def host(self, info):
         free = info.get("cma_free_bytes")
@@ -155,13 +163,50 @@ class RunSummary:
             return
         if sample["sample_ms"] < self.elapsed or sample.get("h264_frames", 0) < self.frames:
             return
+        window = sample["sample_ms"] - self.elapsed
         self.elapsed = sample["sample_ms"]
         self.frames = sample.get("h264_frames", 0)
         self.size = sample.get("h264_bytes", 0)
         self.errors = sample.get("encode_errors", 0)
-        self.dropped = sum(sample.get(k, 0) for k in keys[4:])
-        if rates.get("h264_mbps") is not None:
-            self.peak = max(self.peak, rates["h264_mbps"])
+        self.drop_stages = {k: sample.get(k, 0) for k in keys[4:]}
+        self.dropped = sum(self.drop_stages.values())
+        # Only compare approximately one-second windows. A 12 ms final
+        # sample may hold a whole keyframe. Include the first full second.
+        if 900 <= window <= 1500:
+            mbps = rates.get("h264_mbps")
+            if mbps is None and window == self.elapsed:
+                mbps = .008 * self.size / self.elapsed
+            if mbps is not None:
+                self.peak = max(self.peak, mbps)
+
+    def distribution(self, data):
+        # 10 us upper bounds, one overflow bucket. No frame series or
+        # client identifiers survive in the controller. Never average P95s.
+        samples = data.get("p_us")
+        count = data["p_frames"]
+        if (type(samples) is list and len(samples) == count <= 256
+                and all(type(v) is int and 0 < v <= data["p_max_us"] for v in samples)
+                and max(samples, default=0) == data["p_max_us"]):
+            for v in samples:
+                upper = min((v + 9) // 10 * 10, 200010)
+                self.p_hist[upper] = self.p_hist.get(upper, 0) + 1
+            self.p_hist_count += count
+        if not self.total_p or self.p_hist_count != self.total_p:
+            self.p95 = self.p99 = None
+            return
+        n95 = (self.total_p * 95 + 99) // 100
+        n99 = (self.total_p * 99 + 99) // 100
+        self.p95 = self.p99 = None
+        n = 0
+        for bound in sorted(self.p_hist):
+            n += self.p_hist[bound]
+            if bound > 200000:
+                break
+            if n >= n95 and self.p95 is None:
+                self.p95 = bound
+            if n >= n99:
+                self.p99 = bound
+                break
 
     def window(self, data):
         keys = ("hcodec_window", "fps", "p_frames", "p_late", "p1_frames", "p1_late",
@@ -180,11 +225,30 @@ class RunSummary:
         for part in ("submit_us", "capture_us", "output_us", "finish_us"):
             if type(data.get(part)) is int and 0 <= data[part] <= data["p_max_us"]:
                 self.last[part] = data[part]
-        self.worst = max(self.worst, data["p_max_us"])
+        for part, parent in (("qbuf_us", "submit_us"), ("poll_us", "capture_us"),
+                             ("capture_dq_us", "capture_us")):
+            if type(data.get(part)) is int and 0 <= data[part] <= self.last.get(parent, -1):
+                self.last[part] = data[part]
+        for part in ("slow_cpu", "slow_p1"):
+            if type(data.get(part)) is bool:
+                self.last[part] = data[part]
+        if (all(type(data.get(k)) is int and 0 <= data[k] < 2**53
+                for k in ("held", "resumed", "max_hold_us"))
+                and self.resumed <= data["resumed"] <= data["held"]
+                and self.held <= data["held"] and self.max_hold_us <= data["max_hold_us"]):
+            self.held, self.resumed, self.max_hold_us = data["held"], data["resumed"], data["max_hold_us"]
+        if data["p_max_us"] > self.worst:
+            self.worst = data["p_max_us"]
+            self.worst_path = dict(self.last)
+        self.max_idr_us = max(self.max_idr_us, data["idr_max_us"])
+        self.max_p1_us = max(self.max_p1_us, data["p1_max_us"])
+        self.idrs += data["idr_frames"]
+        self.p_cpu += data["p_cpu"]
         self.total_p += data["p_frames"]
         self.late_p += data["p_late"]
         self.total_p1 += data["p1_frames"]
         self.late_p1 += data["p1_late"]
+        self.distribution(data)
 
     def snapshot(self):
         return {
@@ -194,6 +258,11 @@ class RunSummary:
             "peak_mbps": self.peak or None, "errors": self.errors, "drops": self.dropped,
             "p_frames": self.total_p, "p_late": self.late_p, "p1_frames": self.total_p1,
             "p1_late": self.late_p1, "p_max_us": self.worst or None,
+            "p95_upper_us": self.p95, "p99_upper_us": self.p99, "p_worst_window": self.worst_path,
+            "p1_max_us": self.max_p1_us or None, "idr_max_us": self.max_idr_us or None,
+            "p_cpu": self.p_cpu, "p_hw": self.total_p - self.p_cpu, "idr_frames": self.idrs,
+            "held": self.held, "resumed": self.resumed, "max_hold_us": self.max_hold_us,
+            "drop_stages": self.drop_stages,
             "cma_min_bytes": self.cma_min, "temperature_max_c": self.hot,
             "rtp_drops": self.rtp_drops, "rtp_timeouts": self.rtp_timeouts,
         }

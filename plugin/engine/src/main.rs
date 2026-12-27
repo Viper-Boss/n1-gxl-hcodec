@@ -214,7 +214,7 @@ mod linux {
         {
             let window = metrics.timings.lock().unwrap().take();
             if let Some(w) = window {
-                w.report();
+                w.report(frames.deferred());
             }
         }
         if let Some(d) = metrics.refresh.as_ref().and_then(|g| g.demand.as_ref()) {
@@ -618,7 +618,7 @@ mod linux {
         let mut waiting_for_key = options.camera.is_none();
         let mut stdout = io::stdout().lock();
         loop {
-            let job = mailbox.work(codec.has_pending())?;
+            let job = mailbox.work_if(codec.has_pending(), codec.accepts_input())?;
             let packets = match job {
                 Work::Input(frame) => {
                     codec.submit(frame);

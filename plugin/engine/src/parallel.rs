@@ -693,6 +693,14 @@ impl ParallelMjpegH264 {
         self.metrics.scheduler_drops.fetch_add(1, Ordering::Relaxed);
     }
 
+    pub(super) fn accepts_input(&self) -> bool {
+        // Limit the event-driven defer to managed 1080p60. Keep the normal
+        // hardware, software and direct-capture behaviors intact.
+        !self.metrics.tuned || self.metrics.fps != 60 || !self.has_hardware
+            || self.workers.len() != 3 || self.in_flight < self.workers.len()
+            || self.workers.iter().any(|worker| !worker.busy.load(Ordering::Acquire))
+    }
+
     pub(super) fn has_pending(&self) -> bool {
         self.in_flight != 0 || self.encoding != 0 || self.ready.is_some()
     }
@@ -862,8 +870,14 @@ mod tests {
             assert_eq!(input.try_recv().unwrap().pts_ms, index as i64 + 1);
         }
         assert_eq!(pipeline.in_flight, 3);
+        assert!(pipeline.accepts_input());
+        let metrics = Arc::get_mut(&mut pipeline.metrics).unwrap();
+        metrics.fps = 60;
+        metrics.tuned = true;
+        assert!(!pipeline.accepts_input());
         assert_eq!(pipeline.metrics.scheduler_drops.load(Ordering::Relaxed), 1);
         pipeline.workers[0].busy.store(false, Ordering::Release);
+        assert!(pipeline.accepts_input());
         pipeline.submit(Jpeg {
             pts_ms: 5,
             data: vec![],

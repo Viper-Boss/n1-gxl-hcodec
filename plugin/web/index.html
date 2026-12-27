@@ -138,6 +138,19 @@
         </div>
         <p id="health-note">每秒更新。首张 P 帧指紧随关键帧的第一张预测帧。等待阶段包含驱动调度和硬件执行。</p>
         <p id="path-note" hidden></p>
+        <details class="trace" id="slow-detail" hidden>
+          <summary>整场分位数与最慢帧诊断</summary>
+          <div class="health-grid">
+            <div><span>整场 P95</span><strong id="run-p95">—</strong></div>
+            <div><span>整场 P99</span><strong id="run-p99">—</strong></div>
+            <div><span>整场最慢 P 帧</span><strong id="run-worst">—</strong></div>
+            <div><span>输入 QBUF</span><strong id="run-qbuf">—</strong></div>
+            <div><span>等待 poll</span><strong id="run-poll">—</strong></div>
+            <div><span>码流 DQBUF</span><strong id="run-dq">—</strong></div>
+          </div>
+          <p id="slow-note"></p>
+          <p id="hold-note" hidden></p>
+        </details>
       </section>
       <section class="panel pipeline" aria-labelledby="pipeline-title">
         <div class="process" aria-label="引擎资源">

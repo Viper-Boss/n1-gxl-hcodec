@@ -1,5 +1,6 @@
 use std::io;
 use std::sync::{Condvar, Mutex};
+use std::time::Instant;
 
 use crate::protocol::Jpeg;
 
@@ -11,6 +12,10 @@ struct State {
     failure: Option<io::Error>,
     drain_error: Option<io::Error>,
     dropped: u64,
+    held_since: Option<Instant>,
+    held: u64,
+    resumed: u64,
+    max_hold_us: u64,
 }
 
 #[derive(Default)]
@@ -30,6 +35,7 @@ impl Mailbox {
         let mut state = self.state.lock().unwrap();
         if state.latest.replace(frame).is_some() {
             state.dropped += 1;
+            state.held_since = None;
         }
         self.changed.notify_one();
     }
@@ -60,6 +66,13 @@ impl Mailbox {
     }
 
     pub fn work(&self, pending_outputs: bool) -> io::Result<Work> {
+        self.work_if(pending_outputs, true)
+    }
+
+    // If all hybrid workers are busy we can keep the newest JPEG in
+    // the existing overwrite slot. A worker clears busy *before* setting
+    // encoder_ready under this mutex. No new DMA lease is acquired while waiting.
+    pub fn work_if(&self, pending_outputs: bool, can_decode: bool) -> io::Result<Work> {
         let mut state = self.state.lock().unwrap();
         loop {
             if let Some(error) = state.failure.take() {
@@ -68,8 +81,18 @@ impl Mailbox {
             if std::mem::take(&mut state.encoder_ready) {
                 return Ok(Work::Output);
             }
-            if let Some(frame) = state.latest.take() {
-                return Ok(Work::Input(frame));
+            if can_decode || !pending_outputs {
+                if let Some(frame) = state.latest.take() {
+                    if let Some(start) = state.held_since.take() {
+                        state.resumed += 1;
+                        state.max_hold_us =
+                            state.max_hold_us.max(crate::timing::us(start.elapsed()));
+                    }
+                    return Ok(Work::Input(frame));
+                }
+            } else if state.latest.is_some() && state.held_since.is_none() {
+                state.held_since = Some(Instant::now());
+                state.held += 1;
             }
             if state.closed && !pending_outputs {
                 if let Some(error) = state.drain_error.take() {
@@ -79,6 +102,11 @@ impl Mailbox {
             }
             state = self.changed.wait(state).unwrap();
         }
+    }
+
+    pub fn deferred(&self) -> (u64, u64, u64) {
+        let state = self.state.lock().unwrap();
+        (state.held, state.resumed, state.max_hold_us)
     }
 
     pub fn dropped(&self) -> u64 {
@@ -129,4 +157,55 @@ fn normal_finish_preserves_a_pending_return_error() {
     mailbox.finish(Some(io::Error::other("return failed")));
     mailbox.finish(None);
     assert!(mailbox.work(false).is_err());
+}
+
+#[cfg(test)]
+#[test]
+fn busy_decoder_preserves_newest_until_completion_without_a_second_queue() {
+    use std::sync::Arc;
+    use std::time::Duration;
+    let frames = Arc::new(Mailbox::default());
+    frames.push(Jpeg {
+        pts_ms: 101,
+        data: vec![],
+    });
+    let consumer = Arc::clone(&frames);
+    let job = std::thread::spawn(move || consumer.work_if(true, false));
+    let wait_for_defer = |expected| {
+        let until = Instant::now() + Duration::from_secs(3);
+        while frames.deferred().0 < expected {
+            assert!(Instant::now() < until);
+            std::thread::yield_now();
+        }
+    };
+    wait_for_defer(1);
+    frames.push(Jpeg {
+        pts_ms: 102,
+        data: vec![],
+    });
+    wait_for_defer(2);
+    frames.output_ready();
+    assert!(matches!(job.join().unwrap(), Ok(Work::Output)));
+    frames.finish(None);
+    assert!(matches!(
+        frames.work_if(false, false),
+        Ok(Work::Input(Jpeg { pts_ms: 102, .. }))
+    ));
+    assert!(matches!(frames.work_if(false, true), Ok(Work::End)));
+    assert_eq!(frames.dropped(), 1);
+    assert_eq!(frames.deferred().1, 1);
+}
+
+#[cfg(test)]
+#[test]
+fn deferred_wait_never_misses_prior_wakeup_or_failure() {
+    let frames = Mailbox::default();
+    frames.push(Jpeg {
+        pts_ms: 1,
+        data: vec![],
+    });
+    frames.output_ready();
+    assert!(matches!(frames.work_if(true, false), Ok(Work::Output)));
+    frames.finish(Some(io::Error::other("codec failed")));
+    assert!(matches!(frames.work_if(true, false), Err(e) if e.to_string() == "codec failed"));
 }

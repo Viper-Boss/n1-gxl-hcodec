@@ -218,3 +218,8 @@ footer { display:flex; justify-content:space-between; color:var(--muted); font-s
   .reading { font-size:1.32rem; }
   .health-grid span { font-size:.74rem; }
 }
+
+.trace { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
+.trace summary { cursor: pointer; color: var(--accent); font-size: .85rem; font-weight: 600; }
+.trace summary:focus-visible { outline: 2px solid #9acfff; outline-offset: 4px; }
+.trace .health-grid { margin-top: 14px; }

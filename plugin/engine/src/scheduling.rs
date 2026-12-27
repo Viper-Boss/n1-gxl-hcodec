@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Linux fair scheduling for the optional N1 1080p60 path. No CPU pinning,
+//! Linux fair scheduling for the optional N1 1080p30 and 1080p60 profiles. No CPU pinning,
 //! real-time policy or CAP_SYS_NICE. Only the encoder spends the nice allowance.
 use std::io;
 

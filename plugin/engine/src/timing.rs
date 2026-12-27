@@ -5,6 +5,10 @@ use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Parts {
+    // Nested intervals. Do not add these to submit_us or capture_us.
+    pub qbuf_us: u64,
+    pub poll_us: u64,
+    pub capture_dq_us: u64,
     pub submit_us: u64,
     pub capture_us: u64,
     pub output_us: u64,
@@ -34,6 +38,8 @@ pub(crate) struct Window {
     peak: u64,
     peak1: u64,
     slow: Parts,
+    slow_cpu: bool,
+    slow_p1: bool,
     cpu: u64,
     cpu_us: u64,
     hw_us: u64,
@@ -82,6 +88,8 @@ impl Timings {
             if elapsed > w.peak {
                 w.peak = elapsed;
                 w.slow = parts;
+                w.slow_cpu = cpu;
+                w.slow_p1 = self.after_key;
             }
         }
         self.after_key = idr;
@@ -109,7 +117,7 @@ impl Window {
     }
 
     #[cfg(feature = "webrtc-output")]
-    pub fn report(mut self) {
+    pub fn report(mut self, deferred: (u64, u64, u64)) {
         let p95 = self.percentile();
         eprintln!(
             "{}",
@@ -120,6 +128,9 @@ impl Window {
                 "p_cpu":self.cpu, "p_cpu_us":self.cpu_us, "p_hw":self.count - self.cpu,
                 "p_hw_us":self.hw_us, "p_bytes":self.p_bytes,
                 "idr_frames":self.idrs, "idr_max_us":self.idr_max, "idr_bytes":self.idr_bytes,
+                "p_us":self.p, "slow_cpu":self.slow_cpu, "slow_p1":self.slow_p1,
+                "qbuf_us":self.slow.qbuf_us, "poll_us":self.slow.poll_us, "capture_dq_us":self.slow.capture_dq_us,
+                "held":deferred.0, "resumed":deferred.1, "max_hold_us":deferred.2,
                 "submit_us":self.slow.submit_us, "capture_us":self.slow.capture_us,
                 "output_us":self.slow.output_us, "finish_us":self.slow.finish_us
             })

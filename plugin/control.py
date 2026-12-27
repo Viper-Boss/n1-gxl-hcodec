@@ -294,7 +294,7 @@ class EngineRun:
                 return 403, "请使用启动任务时的登录会话。"
             self.stop_requested = True
             self.state = "stopping"
-            if not self.direct and self.process and self.process.poll() is None:
+            if not self.direct and not self.feed_ready and self.process and self.process.poll() is None:
                 self.process.terminate()
             return 202, "正在停止独立转码。"
 
@@ -358,6 +358,10 @@ class EngineRun:
                 return
             if reason:
                 faults.append(reason)
+            elif done.wait(.45) or process.poll() is not None:
+                # A normal MJPEG stop closes stdin, drains remaining input and
+                # reports final totals. Still kill a producer blocked in write().
+                return
             with self.lock:
                 if self.process is not process:
                     return
