@@ -66,15 +66,18 @@ def handshake():
 
 
 def confirm_baseline():
-    """Ask the broker to verify, and after a crash to restore, the stock driver."""
+    """Ask the broker to verify, and after a crash to restore, the stock driver.
+
+    b"R" confirms it. b"L" means that another task holds the hardware lock.
+    """
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as peer:
             peer.settimeout(20)
             peer.connect(LEASE_PATH)
             peer.sendall(b"X")
-            return peer.recv(1) == b"R"
+            return peer.recv(1)
     except OSError:
-        return False
+        return b""
 
 
 class LeaseUnknown(SourceError):
@@ -417,7 +420,7 @@ class EngineRun:
     def _confirm(self):
         try:
             for delay in CONFIRM_DELAYS:
-                if confirm_baseline():
+                if confirm_baseline() == b"R":
                     with self.lock:
                         if self.lease == "unconfirmed":
                             self.lease = "restored"
@@ -1165,7 +1168,8 @@ def main():
     with ControlServer((args.bind, args.port), Handler, args.allow_cidr) as http:
         http.origin = args.origin or f"http://{args.bind}:{http.server_port}"
         http.engine = EngineRun(args)
-        if args.on_demand and not confirm_baseline():
+        # An upgrade in progress holds the lock and has checked the driver.
+        if args.on_demand and confirm_baseline() not in (b"R", b"L"):
             # A crash of this service and the broker can leave test modules.
             http.engine.lease = "unconfirmed"
             http.engine.confirm_later()

@@ -16,7 +16,11 @@ from time import monotonic, sleep
 sys.path.append(str(Path(__file__).resolve().parent))
 import devices  # noqa: E402
 
-RELEASE = Path("/opt/one-kvm/releases/gxl-dma-preview-6.18.65-20261203")
+# Modules of the standard modes. A bundle may carry its own copy. Both places
+# hold the same pinned files.
+RELEASE = Path(__file__).resolve().parent / "reference"
+if not RELEASE.is_dir():
+    RELEASE = Path("/opt/one-kvm/releases/gxl-dma-preview-6.18.65-20261203")
 STOCK = Path("/lib/modules/6.18.65-ophub/kernel/drivers/staging/media/meson/vdec/meson-vdec.ko")
 DEC, ENC = RELEASE / "meson-vdec.ko", RELEASE / "amvenc_avc.ko"
 PARAMS = RELEASE / "encoder.parameters"
