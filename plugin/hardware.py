@@ -1,6 +1,7 @@
 """Local socket-activated GXL driver lease. No HTTP, media or session secrets."""
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import signal
@@ -8,15 +9,23 @@ import socket
 import struct
 import subprocess
 import sys
-from time import sleep
+from time import monotonic, sleep
+
+# Python runs this file isolated (-I), without the script folder on the path.
+# Append only this verified, root-owned release.
+sys.path.append(str(Path(__file__).resolve().parent))
+import devices  # noqa: E402
 
 RELEASE = Path("/opt/one-kvm/releases/gxl-dma-preview-6.18.65-20261203")
 STOCK = Path("/lib/modules/6.18.65-ophub/kernel/drivers/staging/media/meson/vdec/meson-vdec.ko")
 DEC, ENC = RELEASE / "meson-vdec.ko", RELEASE / "amvenc_avc.ko"
 PARAMS = RELEASE / "encoder.parameters"
-D, E, H = "/dev/video0", "/dev/video3", "/dev/dma_heap/linux,cma"
-UVC = "/dev/video1"
-NODES = {b"P": (D, E), b"T": (D, E, H), b"D": (D, E), b"U": (D, E), b"H": (D, E), b"S": (E, H), b"M": (D, E, H)}
+# Descriptors handed over per request, in this order. A direct mode sends the
+# camera first. Device numbers are looked up by identity on every lease.
+D, E, H = "decoder", "encoder", "heap"
+HEAP = "/dev/dma_heap/linux,cma"
+NODES = {b"P": (D, E), b"T": (D, E, H), b"D": (D, E), b"U": (D, E), b"H": (D, E), b"S": (E, H), b"M": (D, E, H),
+         b"A": (D, E, H)}
 HASHES = {
     DEC: "736a83bf918f053efdfafe58e86b4798093f7314a4e9013486bf3af2bb54b4c2",
     ENC: "f7bfb85aec40bb744b5c74101a4dc541f1605fa2baa4dec1f048edef522b442c",
@@ -41,11 +50,45 @@ PROFILE_HASHES = {
 }
 
 
+# Optional encoder build with the adaptive IDR guard. package.py records its
+# digest in this root-owned release. Without it, assist uses FAST_ENC.
+GUARD_ENC = PROFILE / "amvenc_avc-guard.ko"
+ARTIFACTS = PROFILE / "artifacts.json"
+GUARD_FLAGS = "15"
+
+
+def guard_digest():
+    if not os.path.lexists(GUARD_ENC):
+        return None
+    value = json.loads(ARTIFACTS.read_text(encoding="ascii"))[GUARD_ENC.name]["sha256"]
+    require(isinstance(value, str) and len(value) == 64, "guard digest missing")
+    return value
+
+
+def check_guard():
+    """True when the guarded encoder is installed and intact."""
+    expected = guard_digest()
+    if expected is None:
+        return False
+    require(GUARD_ENC.is_file() and not GUARD_ENC.is_symlink() and digest(GUARD_ENC) == expected,
+            "guard module mismatch")
+    for field in ("name", "vermagic", "depends", "firmware"):
+        require(command("modinfo", "-F", field, GUARD_ENC) == command("modinfo", "-F", field, ENC),
+                "guard ABI mismatch")
+    params = command("modinfo", "-F", "parm", GUARD_ENC)
+    require("n1_stream_fps:" in params and "n1_risk_flags:" in params, "guard parameters missing")
+    return True
+
+
+def digest(path):
+    with path.open("rb") as artifact:
+        return hashlib.file_digest(artifact, "sha256").hexdigest()
+
+
 def check_profile():
-    for path, digest in PROFILE_HASHES.items():
+    for path, expected in PROFILE_HASHES.items():
         require(path.is_file() and not path.is_symlink(), "profile artifact absent")
-        with path.open("rb") as artifact:
-            require(hashlib.file_digest(artifact, "sha256").hexdigest() == digest, "profile mismatch")
+        require(digest(path) == expected, "profile mismatch")
     for module, reference in ((FAST_DEC, DEC), (FAST_ENC, ENC)):
         for field in ("name", "vermagic", "depends", "firmware"):
             require(command("modinfo", "-F", field, module) == command("modinfo", "-F", field, reference),
@@ -73,27 +116,59 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def name(index):
-    return Path(f"/sys/class/video4linux/video{index}/name").read_text().strip()
+def loaded(module):
+    return Path("/sys/module", module).exists()
 
 
 def baseline():
-    require(not Path("/sys/module/amvenc_avc").exists() and not Path(E).exists(), "encoder already present")
-    require(name(0) == "meson-video-decoder" and
-            not Path("/sys/module/meson_vdec/parameters/mjpeg_test_422").exists(), "unexpected decoder")
-    return command("v4l2-ctl", "-d", D, "--list-formats-out")
+    require(not loaded("amvenc_avc"), "encoder already present")
+    require(not Path("/sys/module/meson_vdec/parameters/mjpeg_test_422").exists(), "unexpected decoder")
+    # The settled stock driver can have any free number.
+    return command("v4l2-ctl", "-d", devices.codec(devices.DECODER).path, "--list-formats-out")
+
+
+def built_from(module, path):
+    """Compare the running module's GNU build ID with a verified file."""
+    try:
+        note = Path("/sys/module", module, "notes/.note.gnu.build-id").read_bytes()
+    except OSError:
+        return False
+    return len(note) >= 32 and note in path.read_bytes()
+
+
+def recover():
+    """Return a stock decoder after a broker died in the middle of a lease.
+
+    Call only with the lease lock held. Touches nothing except modules that
+    provably came from this release, are unused, and the pinned stock driver.
+    """
+    if loaded("meson_vdec") and not loaded("amvenc_avc") and \
+            not Path("/sys/module/meson_vdec/parameters/mjpeg_test_422").exists():
+        return False
+    for path, expected in HASHES.items():
+        require(digest(path) == expected, "checksum mismatch")
+    encoders, decoders = [ENC, FAST_ENC], [DEC, FAST_DEC]
+    if guard_digest() is not None:
+        encoders.append(GUARD_ENC)
+    for module, files in (("amvenc_avc", encoders), ("meson_vdec", decoders)):
+        if loaded(module):
+            require(any(built_from(module, f) for f in files if f.is_file()),
+                    "unknown " + module + " build is loaded")
+            unload(module)
+    command("insmod", STOCK)
+    command("udevadm", "settle", "--timeout=2")
+    require("MJPG" not in baseline(), "stock formats missing")
+    print("Stock decoder recovered after an interrupted lease", flush=True)
+    return True
 
 
 def preflight():
     require(os.uname().release == "6.18.65-ophub" and os.uname().machine == "aarch64"
             and Path("/proc/device-tree/model").read_bytes().rstrip(b"\0") == b"Phicomm N1", "wrong target")
-    usb = Path("/sys/class/video4linux/video1/device/..")
-    require([(usb / f).read_text().strip() for f in ("idVendor", "idProduct")] == ["345f", "2109"],
-            "unexpected USB device")
+    devices.camera()
     require(int(Path("/sys/class/thermal/thermal_zone0/temp").read_text()) < 70000, "hot")
-    for path, digest in HASHES.items():
-        with path.open("rb") as artifact:
-            require(hashlib.file_digest(artifact, "sha256").hexdigest() == digest, "checksum mismatch")
+    for path, expected in HASHES.items():
+        require(digest(path) == expected, "checksum mismatch")
     require(len({command("modinfo", "-F", "vermagic", p) for p in (STOCK, DEC, ENC)}) == 1, "ABI mismatch")
     formats = baseline()
     require("MJPG" not in formats and int(Path("/sys/module/meson_vdec/refcnt").read_text()) == 0,
@@ -113,18 +188,34 @@ def unload(module):
     raise RuntimeError("codec still busy")
 
 
+def open_node(node):
+    """Open a sysfs-identified node and prove that the descriptor is that device."""
+    fd = os.open(node.path, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
+    try:
+        device = os.fstat(fd).st_rdev
+        require((node.sysfs / "dev").read_text().strip() == node.dev
+                == f"{os.major(device)}:{os.minor(device)}", "device node was renumbered")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def reserve_camera(shared=False):
     # Fixed aarch64 Linux UAPI. No VIDIOC_S_FMT, S_PARM or STREAMON here.
-    check = subprocess.run(["fuser", UVC, "/dev/video2"], capture_output=True, timeout=3)
+    card = devices.camera()
+    check = subprocess.run(["fuser", *card.paths], capture_output=True, timeout=3)
     require(check.returncode == 1 and not check.stderr and not check.stdout, "camera busy or unknown")
-    fd = os.open(UVC, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW)
+    fd = open_node(card)
     try:
         # Pin the verified node and get exclusive buffer ownership on this open
         # file description. Engine REQBUFS on the same fd replaces unmapped slots.
-        sysfs = Path("/sys/class/video4linux/video1")
-        device = os.fstat(fd).st_rdev
-        require((sysfs / "dev").read_text().strip() == f"{os.major(device)}:{os.minor(device)}"
-                and (sysfs / "device/driver").resolve(strict=True).name == "uvcvideo", "unexpected camera")
+        cap = bytearray(104)
+        fcntl.ioctl(fd, 0x80685600, cap)  # VIDIOC_QUERYCAP
+        caps = struct.unpack_from("I", cap, 88)[0]
+        # Capture plus streaming. The metadata node lacks VIDEO_CAPTURE.
+        require(cap[:16].rstrip(b"\0") == b"uvcvideo" and caps & 0x04000001 == 0x04000001,
+                "unexpected camera")
         fmt = bytearray(208)
         struct.pack_into("I", fmt, 0, 1)
         fcntl.ioctl(fd, 0xc0d05604, fmt)  # VIDIOC_G_FMT
@@ -150,12 +241,35 @@ def reserve_camera(shared=False):
         raise
 
 
+def restore(original, decoder, encoder):
+    """Undo every step even if an earlier one fails. Report the first failure."""
+    first = None
+    steps = [(unload, "amvenc_avc")] if encoder else []
+    steps += [(unload, "meson_vdec")] if decoder else []
+    for step, module in steps:
+        try:
+            step(module)
+        except Exception as exc:
+            first = first or exc
+    try:
+        command("insmod", STOCK)
+    except Exception as exc:
+        first = first or exc
+    if first:
+        raise first
+    command("udevadm", "settle", "--timeout=2")
+    require(baseline() == original, "baseline restore check failed")
+    print("GXL baseline restored", flush=True)
+
+
 def lease(peer, mode):
     original = preflight()
-    tuned = mode in (b"P", b"T")
-    rate = "30" if mode == b"P" else "60"
+    tuned = mode in (b"P", b"T", b"A")
+    rate = "60" if mode == b"T" else "30"
+    guarded = False
     if tuned:
         check_profile()
+        guarded = mode == b"A" and check_guard()
         if not memory_ready():
             peer.sendall(b"C")
             return
@@ -176,23 +290,25 @@ def lease(peer, mode):
         else:
             command("insmod", DEC, "mjpeg_test_422=1")
         decoder = True
-        if tuned:
-            command("insmod", FAST_ENC, *params, f"n1_stream_fps={rate}")
-        else:
-            command("insmod", ENC, *params)
+        extra = [f"n1_stream_fps={rate}"] if tuned else []
+        if guarded:
+            extra.append("n1_risk_flags=" + GUARD_FLAGS)
+        command("insmod", GUARD_ENC if guarded else FAST_ENC if tuned else ENC, *params, *extra)
         encoder = True
         if tuned:
+            values = Path("/sys/module/amvenc_avc/parameters")
             require(Path("/sys/module/meson_vdec/parameters/mjpeg_pscale_filter").read_text().strip() == "3"
-                    and Path("/sys/module/amvenc_avc/parameters/n1_stream_fps").read_text().strip() == rate,
+                    and (values / "n1_stream_fps").read_text().strip() == rate
+                    and (not guarded or (values / "n1_risk_flags").read_text().strip() == GUARD_FLAGS),
                     "profile readback mismatch")
         command("udevadm", "settle", "--timeout=2")
-        require(name(0) == "meson-video-decoder" and name(3) == "meson-venc-h264", "node mismatch")
-        require("MJPG" in command("v4l2-ctl", "-d", D, "--list-formats-out")
-                and "YM12" in command("v4l2-ctl", "-d", E, "--list-formats-out")
-                and "H264" in command("v4l2-ctl", "-d", E, "--list-formats"), "wrong codec formats")
-        for node in NODES[mode]:
-            handles.append(os.open(node, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW |
-                                   (0 if node == H else os.O_NONBLOCK)))
+        nodes = {D: devices.codec(devices.DECODER), E: devices.codec(devices.ENCODER)}
+        require("MJPG" in command("v4l2-ctl", "-d", nodes[D].path, "--list-formats-out")
+                and "YM12" in command("v4l2-ctl", "-d", nodes[E].path, "--list-formats-out")
+                and "H264" in command("v4l2-ctl", "-d", nodes[E].path, "--list-formats"), "wrong codec formats")
+        for role in NODES[mode]:
+            handles.append(os.open(HEAP, os.O_RDWR | os.O_CLOEXEC | os.O_NOFOLLOW) if role == H
+                           else open_node(nodes[role]))
         socket.send_fds(peer, [b"K"], handles)
         for fd in handles:
             os.close(fd)
@@ -207,15 +323,8 @@ def lease(peer, mode):
     finally:
         for fd in handles:
             os.close(fd)
-        if encoder:
-            unload("amvenc_avc")
-        if decoder:
-            unload("meson_vdec")
         if removed:
-            command("insmod", STOCK)
-            command("udevadm", "settle", "--timeout=2")
-            require(baseline() == original, "baseline restore check failed")
-            print("GXL baseline restored", flush=True)
+            restore(original, decoder, encoder)
 
 
 def authorized(peer):
@@ -232,14 +341,64 @@ def stop(*_):
     stopping = True
 
 
+def locked(lock, seconds=3):
+    """A finished lease may still be in its last recovery check for a moment."""
+    deadline = monotonic() + seconds
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if monotonic() >= deadline:
+                return False
+            sleep(.1)
+
+
+def serve(peer, mode):
+    if mode == b"X":
+        recover()
+        require("MJPG" not in baseline(), "stock formats missing")
+        peer.sendall(b"R")
+        return
+    recover()
+    try:
+        lease(peer, mode)
+    except Exception as exc:
+        # An allocation failure and a failed handback need different
+        # actions. Only acknowledge a failed start if stock is verified.
+        try:
+            require("MJPG" not in baseline(), "stock formats missing")
+            missing = isinstance(exc, devices.DeviceError) and exc.code.startswith("camera_")
+            peer.sendall(b"N" if missing else b"F")
+        except Exception:
+            pass
+        raise
+    try:
+        peer.sendall(b"R")
+    except OSError:
+        pass
+
+
+LOCK = "/run/n1-codec-hardware.lock"
+
+
 def main():
     if sys.argv[1:] in (["--check"], ["--check-profile"]):
         preflight()
         if sys.argv[1:] == ["--check-profile"]:
             check_profile()
+            check_guard()
             require(memory_ready(), "not enough available memory")
         print("Baseline and hashes verified")
         return
+    if sys.argv[1:] == ["--recover"]:
+        # Runs after every broker exit. The common case must stay cheap and
+        # must not take the lock from a lease that is active or starting.
+        with open(LOCK, "a") as lock:
+            if locked(lock, 0):
+                recover()
+        return
+    require(not sys.argv[1:], "unknown argument")
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     with socket.socket(fileno=0) as peer:
@@ -249,24 +408,12 @@ def main():
         if mode == b"?":
             peer.sendall(b"Y")
             return
-        require(mode in NODES, "bad mode")
-        with open("/run/n1-codec-hardware.lock", "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            try:
-                lease(peer, mode)
-            except Exception:
-                # An allocation failure and a failed handback need different
-                # actions. Only acknowledge a failed start if stock is verified.
-                try:
-                    require("MJPG" not in baseline(), "stock formats missing")
-                    peer.sendall(b"F")
-                except Exception:
-                    pass
-                raise
-            try:
-                peer.sendall(b"R")
-            except OSError:
-                pass
+        require(mode in NODES or mode == b"X", "bad mode")
+        with open(LOCK, "a") as lock:
+            if not locked(lock):
+                peer.sendall(b"L")
+                return
+            serve(peer, mode)
 
 
 if __name__ == "__main__":

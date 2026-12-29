@@ -186,7 +186,8 @@ class GateTests(unittest.TestCase):
                 t.join(2)
 
     def test_direct_auth_reads_metadata_only(self):
-        with patch("mjpeg_source.HTTPConnection") as http:
+        with patch("mjpeg_source.HTTPConnection") as http, \
+                patch("mjpeg_source.devices.camera", return_value=SimpleNamespace(path="/dev/video1")):
             response = http.return_value.getresponse.return_value
             response.status = 200
             response.read.side_effect = [
@@ -231,10 +232,20 @@ class LinuxTests(unittest.TestCase):
         self.assertIsNone(rates["pss_bytes"])
         self.assertNotIn("cpu_percent", process_rates(a, ((0, 1), 2, 2, 1)))
 
+    def card(self):
+        """/dev/null dressed up as the identified capture node."""
+        self.sysfs = tempfile.TemporaryDirectory()
+        self.addCleanup(self.sysfs.cleanup)
+        device = os.stat("/dev/null").st_rdev
+        number = f"{os.major(device)}:{os.minor(device)}"
+        (Path(self.sysfs.name) / "dev").write_text(number)
+        return SimpleNamespace(path="/dev/null", paths=["/dev/null"], dev=number, sysfs=Path(self.sysfs.name))
+
     def test_refuse_busy_before_driver_swap(self):
         import hardware
         peer = Mock()
         with patch("hardware.preflight"), patch("hardware.PARAMS"), patch("hardware.command") as cmd, \
+                patch("hardware.devices.camera", return_value=self.card()), \
                 patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=0)):
             hardware.lease(peer, b"U")
             cmd.assert_not_called()
@@ -245,7 +256,10 @@ class LinuxTests(unittest.TestCase):
         for size, count, memory in ((1<<20, 2, 4), (0, 2, 4), (1<<23, 2, 4),
                                     (1<<20, 3, 4), (1<<20, 2, 1)):
             def ioctl(fd, op, buf):
-                if op == 0xc0d05604:
+                if op == 0x80685600:
+                    buf[:8] = b"uvcvideo"
+                    struct.pack_into("I", buf, 88, 0x04200001)
+                elif op == 0xc0d05604:
                     struct.pack_into("II4s", buf, 8, 1920, 1080, b"MJPG")
                     struct.pack_into("I", buf, 28, size)
                 elif op == 0xc0cc5615:
@@ -254,7 +268,9 @@ class LinuxTests(unittest.TestCase):
                     self.assertEqual(op, 0xc0145608)
                     self.assertEqual(struct.unpack("5I", buf), (2, 1, 4, 0, 0))
                     struct.pack_into("III", buf, 0, count, 1, memory)
-            with patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"")),                     patch("hardware.UVC", "/dev/null"), patch("hardware.fcntl.ioctl", ioctl),                     patch("hardware.Path.read_text", return_value="1:3"),                     patch("hardware.Path.resolve", return_value=Path("/uvcvideo")):
+            with patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"")),  \
+                    patch("hardware.devices.camera", return_value=self.card()), \
+                    patch("hardware.fcntl.ioctl", ioctl):
                 if size == 1<<20 and count == 2 and memory == 4:
                     os.close(hardware.reserve_camera(True))
                 else:
@@ -268,7 +284,10 @@ class LinuxTests(unittest.TestCase):
             calls = []
             def ioctl(fd, op, buf):
                 calls.append(op)
-                if op == 0xc0d05604:
+                if op == 0x80685600:
+                    buf[:8] = b"uvcvideo"
+                    struct.pack_into("I", buf, 88, 0x04200001)
+                elif op == 0xc0d05604:
                     struct.pack_into("II4s", buf, 8, 1920, 1080, fmt)
                 elif op == 0xc0cc5615:
                     struct.pack_into("II", buf, 12, 1, fps)
@@ -278,9 +297,8 @@ class LinuxTests(unittest.TestCase):
                     if busy:
                         raise OSError("busy")
             with patch("hardware.subprocess.run", return_value=SimpleNamespace(returncode=1, stdout=b"", stderr=b"")), \
-                    patch("hardware.UVC", "/dev/null"), patch("hardware.fcntl.ioctl", ioctl), \
-                    patch("hardware.Path.read_text", return_value="1:3"), \
-                    patch("hardware.Path.resolve", return_value=Path("/uvcvideo")):
+                    patch("hardware.devices.camera", return_value=self.card()), \
+                    patch("hardware.fcntl.ioctl", ioctl):
                 if fmt == b"MJPG" and fps == 30 and not busy:
                     fd = hardware.reserve_camera()
                     self.assertFalse(os.get_blocking(fd))
@@ -288,7 +306,7 @@ class LinuxTests(unittest.TestCase):
                 else:
                     with self.assertRaises((OSError, RuntimeError)):
                         hardware.reserve_camera()
-                self.assertEqual(len(calls), 1 if fmt != b"MJPG" else 2 if fps != 30 else 3)
+                self.assertEqual(len(calls), 2 if fmt != b"MJPG" else 3 if fps != 30 else 4)
 
     def test_camera_handoff_and_rollback(self):
         for mode in (b"U", b"D"):
@@ -297,8 +315,8 @@ class LinuxTests(unittest.TestCase):
     def check_handoff(self, mode):
         import hardware
         op = os.open
-        def open_node(path, flags):
-            return op("/dev/zero" if path == hardware.D else "/dev/null", flags)
+        def open_node(node):
+            return op("/dev/zero" if node.path == "meson-video-decoder" else "/dev/null", os.O_RDWR)
         calls = []
         def cmd(*args):
             calls.append(args)
@@ -306,9 +324,9 @@ class LinuxTests(unittest.TestCase):
         left, right = socket.socketpair()
         with left, right, patch("hardware.preflight", return_value="baseline"), \
                 patch("hardware.PARAMS"), patch("hardware.baseline", return_value="baseline"), \
-                patch("hardware.command", cmd), patch("hardware.os.open", side_effect=open_node), \
+                patch("hardware.command", cmd), patch("hardware.open_node", side_effect=open_node), \
                 patch("hardware.reserve_camera", side_effect=lambda shared: op("/dev/full", os.O_RDWR)) as reserve, \
-                patch("hardware.name", side_effect=lambda i: "meson-video-decoder" if i == 0 else "meson-venc-h264"), \
+                patch("hardware.devices.codec", side_effect=lambda name: SimpleNamespace(path=name)), \
                 patch("hardware.unload", side_effect=lambda mod: calls.append(("unload", mod))):
             right.shutdown(socket.SHUT_WR)
             hardware.lease(left, mode)
