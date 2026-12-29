@@ -1,0 +1,90 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -130,7 +130,7 @@
+ /* Only the isolated V4L2 build has this opt-in. Immutable while loaded. */
+ unsigned int n1_risk_flags;
+ module_param(n1_risk_flags, uint, 0444);
+-MODULE_PARM_DESC(n1_risk_flags, "Enhanced 30 only: 1 periodic QP, 2 startup QP, 4 trim DMA tail");
++MODULE_PARM_DESC(n1_risk_flags, "Enhanced 30 only: 1 periodic QP, 2 startup QP, 4 trim DMA tail, 8 adaptive refresh and burst guard");
+ unsigned int n1_stream_fps;
+ module_param(n1_stream_fps, uint, 0444);
+ MODULE_PARM_DESC(n1_stream_fps, "N1 GXL 1080p profile (0 off, 30 hardware, 60 hybrid)");
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -79,6 +79,7 @@
+ 
+ /* Experimental private integer control for the synchronous N1 submitter. */
+ #define N1_JPEG_BYTES (V4L2_CID_USER_BASE + 0x1f00)
++#define N1_BURST_GUARD BIT(3)
+ struct n1_output {
+ 	struct v4l2_m2m_buffer m2m;
+ 	u32 jpeg_bytes;
+@@ -87,6 +88,27 @@
+ static int n1_idr_target(u32 bytes)
+ {
+ 	return bytes >= 4 && bytes < 300 * 1024 ? 34 : 40;
++}
++
++/* Enhanced 1080p30 at 3 Mbps only. The 256977-byte stall fell below
++ * the original 300 KiB gate. Leave margin and also account for eight
++ * frames of outstanding RC credit (12000 bytes each). A request during
++ * the first 12 P frames can otherwise restart the transition repeatedly.
++ * The startup force flag does not represent a repeated refresh.
++ */
++static u32 n1_burst_risk(u32 bytes, s64 debt, u32 age, bool forced)
++{
++	u32 risk = 0;
++
++	if (bytes < 4)
++		risk |= BIT(0);
++	if (bytes >= 240 * 1024)
++		risk |= BIT(1);
++	if (debt >= 8 * 12000)
++		risk |= BIT(2);
++	if (forced && age && age <= 12)
++		risk |= BIT(3);
++	return risk;
+ }
+ 
+ struct venc_ctx {
+@@ -301,7 +323,7 @@
+ 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
+ 	bool idr = false, last;
+ 	bool forced, retried = false, ramp = false, periodic30;
+-	u32 age, jpeg_bytes;
++	u32 age, jpeg_bytes, risk = 0;
+ 	bool adapt;
+ 	const u8 *bits;
+ 	u32 len, y, uv, v = 0, size = 0;
+@@ -366,13 +388,17 @@
+ 		     age && !forced && idr;
+ 	adapt = n1_stream_fps == 30 && idr &&
+ 		((!age && (n1_risk_flags & N1_START)) ||
+-		 (periodic30 && (n1_risk_flags & N1_PERIODIC)));
++		 (periodic30 && (n1_risk_flags & N1_PERIODIC)) ||
++		 (age && forced && (n1_risk_flags & N1_BURST_GUARD)));
+ 	qp = venc_qp(ctx, idr);
+ 	if (ctx->wq->n1_profile) {
+ 		int ceiling = ctx->qp_max->val;
+ 
+ 		ramp = idr && forced && ctx->frame;
+-		if (adapt)
++		if (adapt && (n1_risk_flags & N1_BURST_GUARD)) {
++			risk = n1_burst_risk(jpeg_bytes, ctx->frame_debt, age, forced);
++			qp = min(ceiling, max(venc_qp_min_idr(ctx), risk ? 40 : 34));
++		} else if (adapt)
+ 			qp = min(ceiling, max(venc_qp_min_idr(ctx),
+ 					      n1_idr_target(jpeg_bytes)));
+ 		else if (idr && !ctx->frame)
+@@ -406,9 +432,9 @@
+ 	ret = avc_k_frame(ctx->wq, idr, ctx->fmt->hw_fmt, y, uv, v, qp,
+ 			  &bits, &len);
+ 	if (ctx->wq->n1_profile && n1_stream_fps == 30 && (idr || ret))
+-		pr_info("n1gop frame seq=%u age=%u forced=%d periodic=%d idr=%d qp=%d ret=%d bytes=%u stalled=%d retry=%d jpeg=%u adapt=%d\n",
++		pr_info("n1gop frame seq=%u age=%u forced=%d periodic=%d idr=%d qp=%d ret=%d bytes=%u stalled=%d retry=%d jpeg=%u adapt=%d risk=%u\n",
+ 			ctx->out_seq, age, forced, periodic30, idr, qp, ret,
+-			ret ? 0 : len, ctx->wq->stalled_idr, retried, jpeg_bytes, adapt);
++			ret ? 0 : len, ctx->wq->stalled_idr, retried, jpeg_bytes, adapt, risk);
+ 	/* One controlled retry only, with the same pinned input and no
+ 	 * duplicate RC update. Require confirmed encoder shutdown first.
+ 	 */
