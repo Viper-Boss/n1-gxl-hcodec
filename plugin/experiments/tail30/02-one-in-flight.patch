@@ -1,0 +1,77 @@
+--- a/plugin/engine/src/parallel.rs
++++ b/plugin/engine/src/parallel.rs
+@@ -590,7 +590,7 @@
+     next_cpu: usize,
+     shared_pool: Option<SharedSlots<PlaneSlot>>,
+     direct: bool,
+-    defer_vdec: bool,
++    defer_vdec: usize,
+     in_flight: usize,
+     encoding: usize,
+     ready: Option<Decoded>,
+@@ -634,8 +634,15 @@
+             next_cpu: 0,
+             shared_pool: None,
+             direct: options.camera.is_some(),
+-            defer_vdec: options.tuned && options.fps == 30 && options.camera.is_none()
+-                && std::env::var("N1_TAIL_DEFER").as_deref() == Ok("1"),
++            defer_vdec: if options.tuned && options.fps == 30 && options.camera.is_none() {
++                match std::env::var("N1_TAIL_DEFER").as_deref() {
++                    Ok("1") => 2, // one JPEG decoding, one prequeued
++                    Ok("2") => 1, // only the decoding JPEG, newest stays in the mailbox
++                    _ => 0,
++                }
++            } else {
++                0
++            },
+             in_flight: 0,
+             encoding: 0,
+             ready: None,
+@@ -754,10 +761,9 @@
+     }
+ 
+     pub(super) fn accepts_input(&self) -> bool {
+-        // One frame decoding, one waiting. Leave the next JPEG in the
+-        // bounded latest-frame mailbox until the completion notifies us.
+-        if self.defer_vdec && self.has_hardware && self.workers.len() == 1 {
+-            return self.in_flight < 2;
++        // Never hold another DMA lease while waiting for a completion.
++        if self.defer_vdec != 0 && self.has_hardware && self.workers.len() == 1 {
++            return self.in_flight < self.defer_vdec;
+         }
+         // Limit the hybrid defer to managed 1080p60. Keep the normal
+         // hardware, software and direct-capture behaviors intact.
+@@ -891,7 +897,7 @@
+             next_cpu: 0,
+             shared_pool: None,
+             direct: false,
+-            defer_vdec: false,
++            defer_vdec: 0,
+             in_flight: 1,
+             encoding: 0,
+             ready: None,
+@@ -907,6 +913,15 @@
+         }
+         assert_eq!(input.try_recv().unwrap().0.pts_ms, 1);
+         assert_eq!(pipeline.in_flight, 2);
++        assert!(pipeline.accepts_input());
++        pipeline.defer_vdec = 2;
++        assert!(!pipeline.accepts_input());
++        pipeline.in_flight = 1;
++        assert!(pipeline.accepts_input());
++        pipeline.defer_vdec = 1;
++        assert!(!pipeline.accepts_input());
++        pipeline.in_flight = 0;
++        assert!(pipeline.accepts_input());
+         assert_eq!(pipeline.metrics.scheduler_drops.load(Ordering::Relaxed), 1);
+         assert_eq!(pipeline.workers.len() - 1, 0);
+     }
+@@ -934,7 +949,7 @@
+             next_cpu: 0,
+             shared_pool: None,
+             direct: false,
+-            defer_vdec: false,
++            defer_vdec: 0,
+             in_flight: 0,
+             encoding: 0,
+             ready: None,

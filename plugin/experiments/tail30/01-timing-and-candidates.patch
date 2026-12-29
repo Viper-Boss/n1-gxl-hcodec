@@ -1,0 +1,408 @@
+--- a/plugin/engine/src/mjpeg_v4l2.rs
++++ b/plugin/engine/src/mjpeg_v4l2.rs
+@@ -3,6 +3,7 @@
+ use std::fs::File;
+ use std::os::fd::AsFd;
+ use std::path::Path;
++use std::sync::Mutex;
+ use std::time::{Duration, Instant};
+ 
+ use nix::errno::Errno;
+@@ -22,6 +23,78 @@
+ pub(super) const DECODE_TIMEOUT: Duration = Duration::from_millis(250);
+ const PARSER_MIN_BUFFER: usize = 4096 + 512;
+ const PARSER_MAX_OVERHEAD: usize = 1024 + 7 + 512;
++
++// Measurements are batched on the single decoder worker. Retain the rows so
++// the collector can recompute whole-run percentiles rather than average P95s.
++const WINDOW: usize = 30;
++
++fn quantiles(mut values: [u64; WINDOW], n: usize) -> [u64; 4] {
++    values[..n].sort_unstable();
++    [50, 95, 99, 100].map(|p| values[(n * p).div_ceil(100) - 1])
++}
++
++#[derive(Default)]
++struct DecodeWindow {
++    rows: [[u64; 7]; WINDOW],
++    n: usize,
++    misses: u32,
++}
++
++impl DecodeWindow {
++    fn record(&mut self, row: [Duration; 7], misses: u32) {
++        self.rows[self.n] = row.map(crate::timing::us);
++        self.n += 1;
++        self.misses += misses;
++        if self.n == WINDOW {
++            self.flush();
++        }
++    }
++
++    fn flush(&mut self) {
++        if self.n == 0 {
++            return;
++        }
++        let rows = &self.rows[..self.n];
++        let q = |column: usize| quantiles(self.rows.map(|r| r[column]), self.n);
++        let late = rows.iter().filter(|r| r[6] > 33_333).count();
++        eprintln!(
++            concat!(
++                "{{\"vdec_us\":{{\"n\":{},\"stage\":{:?},\"qbuf\":{:?},",
++                "\"cap_poll\":{:?},\"cap_dq\":{:?},\"in_poll\":{:?},",
++                "\"in_dq\":{:?},\"total\":{:?},\"late\":{},\"cap_eagain\":{},",
++                "\"rows\":{:?}}}}}"
++            ),
++            self.n, q(0), q(1), q(2), q(3), q(4), q(5), q(6), late, self.misses, rows
++        );
++        self.n = 0;
++        self.misses = 0;
++    }
++}
++
++// Capture leases may be dropped on the encoder or dispatch thread. One
++// decoder per process; never hold this lock during an ioctl or logging.
++static RETURNS: Mutex<([u64; WINDOW], usize)> = Mutex::new(([0; WINDOW], 0));
++
++fn report_returns(sample: Option<Duration>) {
++    let (rows, n) = {
++        let mut guard = RETURNS.lock().unwrap_or_else(|e| e.into_inner());
++        let (rows, n) = &mut *guard;
++        if let Some(elapsed) = sample {
++            rows[*n] = crate::timing::us(elapsed);
++            *n += 1;
++            if *n < WINDOW {
++                return;
++            }
++        }
++        (*rows, std::mem::take(n))
++    };
++    if n > 0 {
++        eprintln!(
++            "{{\"vdec_return_us\":{{\"n\":{},\"qbuf\":{:?},\"rows\":{:?}}}}}",
++            n, quantiles(rows, n), &rows[..n]
++        );
++    }
++}
+ 
+ pub(super) struct V4l2MjpegDecoder {
+     device: File,
+@@ -33,19 +106,22 @@
+     height: usize,
+     output_streaming: bool,
+     next_timestamp_us: u64,
++    poll_first: bool,
++    timing: DecodeWindow,
+ }
+ 
+ impl V4l2MjpegDecoder {
+     pub(super) fn open(path: &Path, resolution: Resolution) -> Result<Self> {
+-        Self::open_with_mapping(path, resolution, true, None)
++        Self::open_with_mapping(path, resolution, true, None, false)
+     }
+ 
+     pub(super) fn open_for_dma(
+         path: &Path,
+         resolution: Resolution,
+         shared: Option<Layout>,
++        tail30: bool,
+     ) -> Result<Self> {
+-        Self::open_with_mapping(path, resolution, false, shared)
++        Self::open_with_mapping(path, resolution, false, shared, tail30)
+     }
+ 
+     fn open_with_mapping(
+@@ -53,6 +129,7 @@
+         resolution: Resolution,
+         map_capture: bool,
+         shared: Option<Layout>,
++        tail30: bool,
+     ) -> Result<Self> {
+         let (width, height) = (resolution.width, resolution.height);
+         if !(256..=1920).contains(&width)
+@@ -73,7 +150,24 @@
+             return Err(video_error("expected the Meson V4L2 multiplanar decoder"));
+         }
+ 
+-        let out_format = set_format(&mut device, INPUT, resolution, b"MJPG", 1)?;
++        let compact = tail30 && shared.is_none() &&
++            std::env::var("N1_TAIL_CMA").as_deref() == Ok("1");
++        let out_format = if compact {
++            let mut requested = Format {
++                width, height, pixelformat: b"MJPG".into(),
++                plane_fmt: vec![PlaneLayout::default()],
++            };
++            requested.plane_fmt[0].sizeimage = 768 * 1024;
++            let actual: Format = ioctl::s_fmt(&mut device, (INPUT, &requested)).map_err(video_error)?;
++            if actual.width != width || actual.height != height ||
++                actual.pixelformat != requested.pixelformat || actual.plane_fmt.len() != 1 ||
++                actual.plane_fmt[0].sizeimage != 768 * 1024 {
++                return Err(video_error("compressed slot was not negotiated"));
++            }
++            actual
++        } else {
++            set_format(&mut device, INPUT, resolution, b"MJPG", 1)?
++        };
+         let cap_format = set_format(&mut device, CAPTURE, resolution, b"YM12", 3)?;
+         let stride = [0, 1, 2].map(|plane| cap_format.plane_fmt[plane].bytesperline as usize);
+         let width = width as usize;
+@@ -115,12 +209,19 @@
+                     .ok_or_else(|| video_error("missing decoder input plane"))?,
+             )
+         };
++        if let Some(slot) = input.as_ref().filter(|_| tail30) {
++            let bytes = slot.size();
++            eprintln!("{{\"input_mapping_bytes\":{bytes}}}");
++            if compact && bytes != 768 * 1024 {
++                return Err(video_error("unexpected compressed slot mapping"));
++            }
++        }
+         let mut capture = Vec::with_capacity(CAPTURE_BUFFERS as usize);
+         for index in 0..CAPTURE_BUFFERS {
+             if map_capture {
+                 capture.push(map_buffer(&device, CAPTURE, index as usize, 3)?);
+             }
+-            queue_buffer(&device, CAPTURE, index, &[0, 0, 0])?;
++            queue_raw(&device, CAPTURE, index, &[0, 0, 0])?;
+         }
+         ioctl::streamon(&device, CAPTURE).map_err(video_error)?;
+ 
+@@ -134,23 +235,46 @@
+             height: height as usize,
+             output_streaming: false,
+             next_timestamp_us: 1,
++            poll_first: tail30 && std::env::var("N1_TAIL_VDEC").as_deref() == Ok("1"),
++            timing: DecodeWindow::default(),
+         })
+     }
+ 
+     /// A rejected frame is recoverable once neither queue owns its buffers.
+     pub(super) fn decode_frame(&mut self, jpeg: &[u8]) -> Result<Option<V4l2Buffer>> {
++        let start = Instant::now();
+         if !self.stage_jpeg(jpeg)? {
+             return Ok(None);
+         }
++        let staged = Instant::now();
+         let stamp = self.submit_jpeg(0, jpeg.len())?;
+-        let deadline = Instant::now() + DECODE_TIMEOUT;
+-        let decoded = dequeue(&self.device, CAPTURE, PollFlags::POLLIN, deadline)?;
+-        let input = dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)?;
++        let submitted = Instant::now();
++        let deadline = submitted + DECODE_TIMEOUT;
++        let mut cap = WaitParts::default();
++        let mut src = WaitParts::default();
++        let decoded = dequeue_impl::<true>(
++            &self.device, CAPTURE, PollFlags::POLLIN, deadline, MemoryType::Mmap,
++            &mut cap, self.poll_first,
++        )?;
++        let input = dequeue_impl::<true>(
++            &self.device, INPUT, PollFlags::POLLOUT, deadline, MemoryType::Mmap,
++            &mut src, false,
++        )?;
+         if input.flags().contains(BufferFlags::ERROR) {
+             self.release_frame(decoded.index())?;
+             return Ok(None);
+         }
+-        self.check_picture(decoded, stamp)
++        let picture = self.check_picture(decoded, stamp)?;
++        if picture.is_some() {
++            self.timing.record(
++                [
++                    staged - start, submitted - staged,
++                    cap.poll, cap.capture_dq, src.poll, src.capture_dq, start.elapsed(),
++                ],
++                cap.not_ready,
++            );
++        }
++        Ok(picture)
+     }
+ 
+     pub(super) fn capture_file(&self) -> &File {
+@@ -332,6 +456,8 @@
+             let _ = ioctl::streamoff(&self.device, INPUT);
+         }
+         let _ = ioctl::streamoff(&self.device, CAPTURE);
++        self.timing.flush();
++        report_returns(None);
+     }
+ }
+ 
+@@ -382,6 +508,22 @@
+     index: u32,
+     sizes: &[usize],
+ ) -> Result<()> {
++    if queue == CAPTURE && sizes.len() == 3 {
++        let start = Instant::now();
++        queue_raw(device, queue, index, sizes)?;
++        report_returns(Some(start.elapsed()));
++        Ok(())
++    } else {
++        queue_raw(device, queue, index, sizes)
++    }
++}
++
++fn queue_raw(
++    device: &File,
++    queue: QueueType,
++    index: u32,
++    sizes: &[usize],
++) -> Result<()> {
+     let mut buffer = QBuffer::<MmapHandle>::new(queue, index);
+     buffer
+         .planes
+@@ -405,13 +547,14 @@
+     deadline: Instant,
+     memory: MemoryType,
+ ) -> Result<V4l2Buffer> {
+-    dequeue_impl::<false>(device, queue, events, deadline, memory, &mut WaitParts::default())
++    dequeue_impl::<false>(device, queue, events, deadline, memory, &mut WaitParts::default(), false)
+ }
+ 
+ #[derive(Default)]
+ pub(super) struct WaitParts {
+     pub poll: Duration,
+     pub capture_dq: Duration,
++    not_ready: u32,
+ }
+ 
+ pub(super) fn dequeue_encoded(
+@@ -419,7 +562,7 @@
+     deadline: Instant,
+     split: &mut WaitParts,
+ ) -> Result<V4l2Buffer> {
+-    dequeue_impl::<true>(device, CAPTURE, PollFlags::POLLIN, deadline, MemoryType::Mmap, split)
++    dequeue_impl::<true>(device, CAPTURE, PollFlags::POLLIN, deadline, MemoryType::Mmap, split, false)
+ }
+ 
+ fn dequeue_impl<const MEASURE: bool>(
+@@ -429,18 +572,28 @@
+     deadline: Instant,
+     memory: MemoryType,
+     split: &mut WaitParts,
++    mut poll_first: bool,
+ ) -> Result<V4l2Buffer> {
+     loop {
+-        let stamp = MEASURE.then(Instant::now);
+-        let result = ioctl::dqbuf::<V4l2Buffer>(device, queue, memory);
+-        if let Some(start) = stamp {
+-            split.capture_dq += start.elapsed();
+-        }
+-        match result {
+-            Ok(buffer) => return Ok(buffer),
+-            Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
+-            Err(error) => return Err(video_error(error)),
+-        }
++        // Only the first CAPTURE attempt in the VDEC experiment skips the
++        // speculative DQBUF. Spurious wakes still use the original deadline.
++        if !poll_first {
++            let stamp = MEASURE.then(Instant::now);
++            let result = ioctl::dqbuf::<V4l2Buffer>(device, queue, memory);
++            if let Some(start) = stamp {
++                split.capture_dq += start.elapsed();
++            }
++            match result {
++                Ok(buffer) => return Ok(buffer),
++                Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {
++                    if MEASURE {
++                        split.not_ready += 1;
++                    }
++                }
++                Err(error) => return Err(video_error(error)),
++            }
++        }
++        poll_first = false;
+         let time_left = deadline.saturating_duration_since(Instant::now());
+         if time_left.is_zero() {
+             return Err(video_error("V4L2 MJPEG frame timed out"));
+@@ -470,3 +623,12 @@
+ fn video_error(error: impl std::fmt::Display) -> AppError {
+     AppError::VideoError(format!("V4L2 MJPEG: {error}"))
+ }
++
++#[cfg(test)]
++#[test]
++fn vdec_window_uses_nearest_rank_and_ignores_old_tail() {
++    let rows = std::array::from_fn(|i| (WINDOW - i) as u64);
++    assert_eq!(quantiles(rows, WINDOW), [15, 29, 30, 30]);
++    assert_eq!(quantiles(rows, 3), [29, 30, 30, 30]);
++    assert_eq!(quantiles(rows, 1), [30; 4]);
++}
+--- a/plugin/engine/src/parallel.rs
++++ b/plugin/engine/src/parallel.rs
+@@ -329,10 +329,18 @@
+                     }
+                 }
+                 let mut rejected = 0;
++                let mut wait = Vec::with_capacity(30);
+                 while let Ok((frame, slot)) = pending.recv() {
+                     let wall = Instant::now();
+                     let cpu = if hardware { 0 } else { thread_cpu_us() };
+                     let received = frame.received;
++                    if hardware && metrics.tuned && metrics.fps == 30 {
++                        wait.push(crate::timing::us(wall.duration_since(received)));
++                        if wait.len() == 30 {
++                            eprintln!("{{\"dispatch_us\":{:?}}}", wait);
++                            wait.clear();
++                        }
++                    }
+                     let mut result = decoder.decode(frame, slot);
+                     if let Ok(Some(decoded)) = &mut result {
+                         decoded.received = Some(received);
+@@ -582,6 +590,7 @@
+     next_cpu: usize,
+     shared_pool: Option<SharedSlots<PlaneSlot>>,
+     direct: bool,
++    defer_vdec: bool,
+     in_flight: usize,
+     encoding: usize,
+     ready: Option<Decoded>,
+@@ -599,7 +608,9 @@
+         let latest = options.latest.then(|| Arc::new(Latest::new()));
+         let shared = crate::shared_input::Layout::probe(options)?;
+         let hardware = decoder
+-            .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size, shared))
++            .map(|path| V4l2MjpegDecoder::open_for_dma(
++                path, options.size, shared, options.tuned && options.fps == 30 && options.camera.is_none(),
++            ))
+             .transpose()?;
+         let encoder = DmaH264Encoder::open(
+             hardware.as_ref(),
+@@ -623,6 +634,8 @@
+             next_cpu: 0,
+             shared_pool: None,
+             direct: options.camera.is_some(),
++            defer_vdec: options.tuned && options.fps == 30 && options.camera.is_none()
++                && std::env::var("N1_TAIL_DEFER").as_deref() == Ok("1"),
+             in_flight: 0,
+             encoding: 0,
+             ready: None,
+@@ -741,7 +754,12 @@
+     }
+ 
+     pub(super) fn accepts_input(&self) -> bool {
+-        // Limit the event-driven defer to managed 1080p60. Keep the normal
++        // One frame decoding, one waiting. Leave the next JPEG in the
++        // bounded latest-frame mailbox until the completion notifies us.
++        if self.defer_vdec && self.has_hardware && self.workers.len() == 1 {
++            return self.in_flight < 2;
++        }
++        // Limit the hybrid defer to managed 1080p60. Keep the normal
+         // hardware, software and direct-capture behaviors intact.
+         !self.metrics.tuned
+             || self.metrics.fps != 60
+@@ -873,6 +891,7 @@
+             next_cpu: 0,
+             shared_pool: None,
+             direct: false,
++            defer_vdec: false,
+             in_flight: 1,
+             encoding: 0,
+             ready: None,
+@@ -915,6 +934,7 @@
+             next_cpu: 0,
+             shared_pool: None,
+             direct: false,
++            defer_vdec: false,
+             in_flight: 0,
+             encoding: 0,
+             ready: None,
