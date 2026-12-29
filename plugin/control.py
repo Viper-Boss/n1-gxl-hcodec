@@ -38,7 +38,7 @@ VERSION = "2026.12.29"
 BACKOFF = (1, 3, 8, 15, 30)
 STABLE_SECONDS = 60
 CAMERA_SETTLE = 2
-CONFIRM_DELAYS = (1, 3, 10, 30)
+CONFIRM_DELAYS = (1, 3, 10, 30, 60, 120, 300)
 # Faults that a restart cannot fix, or where the user must decide.
 FINAL_FAULTS = {"login", "owner_gone", "stream_mode", "profile_mismatch", "unsupported_input",
                 "device_mismatch", "camera_ambiguous", "restore_unconfirmed"}

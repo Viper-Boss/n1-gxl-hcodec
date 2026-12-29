@@ -1,6 +1,6 @@
 """Render the local UI against a mock API in a disposable Chrome profile."""
 from pathlib import Path
-import sys, subprocess, tempfile, shutil
+import os, sys, subprocess, tempfile, shutil
 
 stub = """
 const fixture = {state:'idle', generation:0,hardware30_enabled:true,hybrid60_enabled:true, enabled:true, direct_enabled:true, direct_active:false,
@@ -263,7 +263,61 @@ window.addEventListener('load', async () => {
   window.dispatchEvent(new Event("pagehide"));
   check(!pendingWatch);
   render(fixture);
+  // CPU assist stays hidden until the operator offers it, and is never implied.
+  const assisted = byId("assist");
+  check(!visible("assist-row"));
+  fixture.assist30_enabled = true;
+  fixture.auto_recover = true;
+  modes[1].click();
+  render(fixture);
+  check(tuned.checked);
+  tuned.click();
+  check(visible("assist-row") && assisted.disabled && !assisted.checked);
+  tuned.click();
+  check(!assisted.disabled && !assisted.checked);
+  assisted.click();
+  check(assisted.checked && fits());
+  start.click();
+  await done();
+  check(requests.length===3 && requests[2].assist30===true && requests[2].hardware30===true);
+  requests.pop();
+  tuned.click();
+  check(assisted.disabled && !assisted.checked);
+  const assistRun = {...fixture,state:"running",mode:"hardware",generation:1,hardware30_active:true,assist30_active:true,
+    camera:{present:true,node:"/dev/video5",losses:1,returns:1},frame_age_ms:20,recoveries:1,damaged_frames:2,
+    idr_guard:{idr_stalls:1,idr_retries:1,guarded_idrs:3},summary:{p_hw:900,p_cpu:100},
+    engine:{assist:2,oversize:4,encoded_fps:30},faults:[{at:1,code:"vdec_wait",exit_code:1,ran_s:12.3,
+      detail:"<b>completion timed out</b>",action:"restart"}]};
+  render(assistRun);
+  check(assisted.disabled && assisted.checked && byId("camera").textContent.includes("video5"));
+  check(byId("assist-state").textContent==="就绪" && byId("assist-share").textContent.includes("10.0%"));
+  check(byId("idr-guard").textContent==="1 / 1 / 3" && byId("damaged").textContent==="2 / 4");
+  check(byId("fault-list").children.length===1 && byId("fault-list").textContent.includes("硬件解码超时"));
+  check(!byId("fault-list").querySelector("b") && fits());
+  // A watched picture reconnects after a recovery, at most three times in a row.
+  let calls = 0;
+  const realConnect = connectPlayback;
+  window.connectPlayback = connectPlayback = () => { calls++; };
+  wantPlayback = true;
+  render({...assistRun,state:"recovering",lease:"restored",camera:{present:false,losses:2,returns:1},
+    recovery:{attempt:1,limit:5,waiting:"camera",fault:"camera_missing",retry_in_s:0}});
+  check(visible("stop") && !stop.disabled && !visible("start") && message.textContent.includes("重新接入"));
+  check(wantPlayback && byId("camera").dataset.alert==="true");
+  resumePlayback(lastStatus);
+  check(calls===0);
+  render({...assistRun,generation:2});
+  for (let i=0;i<9;i++) { reconnectAt = 0; resumePlayback(lastStatus); }
+  check(calls===3);
+  reconnects = 0;
+  render({...fixture,state:"stopping"});
+  reconnectAt = 0;
+  render({...assistRun,generation:3});
+  resumePlayback(lastStatus);
+  check(calls===3 && !wantPlayback);
+  window.connectPlayback = connectPlayback = realConnect;
+  render(fixture);
   modes[0].click();
+  check(!visible("assist-row"));
   check(fits() && !tuned.checked && !preview.disabled);
   preview.click();
   preview.click();
@@ -309,6 +363,8 @@ if __name__ == "__main__":
                  '--no-default-browser-check',f'--window-size={width},{height}','--force-device-scale-factor=1',
                  '--hide-scrollbars','--virtual-time-budget=500','--dump-dom','--screenshot='+str(Path(f"ui-{width}.png").resolve()),
                  page.as_uri()]
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
+                cmd.insert(1, "--no-sandbox")  # Containers. The page is local and trusted.
             r=subprocess.run(cmd,capture_output=True,timeout=25,check=True)
             if b'data-passed="yes"' not in r.stdout:
                 import re

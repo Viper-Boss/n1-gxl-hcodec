@@ -734,3 +734,13 @@ dd { font-weight: 550 }
   .direct input::before { content: none }
   .options label:has(:checked) { outline: 2px solid Highlight }
 }
+
+/* Run stability and recent faults */
+.stability .health-grid { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.stability .health-grid strong { overflow-wrap: anywhere }
+#recovery-state { font-size: 13px; color: var(--muted) }
+#recovery-state[data-alert="true"] { color: var(--ink); font-weight: 600 }
+#fault-list { list-style: none; margin: 12px 0 0; padding: 0; font-size: 13px; line-height: 1.55 }
+#fault-list li { border-bottom: 1px solid var(--edge); padding: 8px 0; overflow-wrap: anywhere }
+#fault-list li:last-child { border-bottom: 0 }
+@media (max-width: 720px) { .stability .health-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
