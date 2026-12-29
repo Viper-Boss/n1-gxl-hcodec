@@ -70,6 +70,40 @@ window.addEventListener('load', async () => {
   blocked();
   await poll(200);
   check(document.body.dataset.state === "idle" && !watch.disabled && visible("suggest"));
+  // A supported 30 fps input is preselected only once, including after login.
+  const ready = {...fixture, kbps:3000, assist30_enabled:true, lease:"restored"};
+  authCode = 401;
+  await refreshSource();
+  render(ready);
+  blocked();
+  check(!card.checked && !tuned.checked && !assist.checked);
+  authCode = 200;
+  input.configured.fps = 60;
+  await refreshSource();
+  check(!card.checked && !tuned.checked && !assist.checked);
+  input.configured.fps = 30;
+  await refreshSource();
+  check(modes.value === "hardware" && card.checked && tuned.checked && assist.checked);
+  check(!watch.disabled && !share.checked && posts.length === 0 && fits());
+  watch.click();
+  await done();
+  const defaults = requests.pop();
+  check(posts.pop() === "/api/start" && defaults.mode === "hardware" && defaults.direct &&
+        defaults.hardware30 && defaults.assist30 && !defaults.shared && !defaults.hybrid60);
+  pendingWatch = null;
+  const playing = {...ready,state:"running",mode:"hardware",direct_active:true,
+                   hardware30_active:true,assist30_active:true};
+  render(playing);
+  check(card.disabled && tuned.disabled && assist.disabled && watch.disabled);
+  render(ready);
+  check(card.checked && tuned.checked && assist.checked && !watch.disabled);
+  assist.click();
+  card.click();
+  tuned.click();
+  render(ready);
+  await refreshSource();
+  check(!card.checked && !tuned.checked && !assist.checked && posts.length === 0);
+  render(fixture);
   // Display preferences and inspection must never submit a hardware command.
   check(fits() && !preview.disabled && visible("preview-action") && !visible("stop"));
   const root = document.documentElement;

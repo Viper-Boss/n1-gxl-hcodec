@@ -305,7 +305,7 @@ function guide(status) {
   start.disabled = watch.disabled = commandBusy || !statusOnline || !status.enabled || busy || hold || !!issue || mismatch;
 }
 
-function updateTuned(status) {
+function updateTuned(status, usePreset) {
   const busy = active.includes(status.state);
   const mode = busy ? status.mode : byId("controls").elements.mode.value;
   const hardware = mode === "hardware";
@@ -317,6 +317,7 @@ function updateTuned(status) {
   byId("tuned-row").hidden = !supported;
   byId("tuned-name").textContent = hardware ? "1080p30 硬解增强" : "1080p60 混合增强";
   if (busy) tuned.checked = !!enabled;
+  else if (usePreset) tuned.checked = true;
   else if (exclusive || !supported || lastStatus?.hybrid60_active || lastStatus?.hardware30_active ||
            tuned.dataset.mode !== mode) tuned.checked = false;
   // An input change must never turn a manual enhanced start into a legacy start.
@@ -515,14 +516,28 @@ function exportSummary() {
 
 const direct = byId("direct");
 const shared = byId("shared");
+// Only preselect controls. The form submit remains the sole start action.
+let presetPending = true;
 function updateRoute(status) {
   const busy = active.includes(status.state);
-  const hardware = (busy ? status.mode : byId("controls").elements.mode.value) === "hardware";
+  const modes = byId("controls").elements.mode;
+  if (busy) presetPending = true;
+  const usePreset = presetPending && statusOnline && status.state === "idle" &&
+    status.enabled && status.lease !== "unconfirmed" && status.kbps === 3000 &&
+    status.direct_enabled && status.assist30_enabled && matchingMode(status) === "hardware" &&
+    !status.shared_trial_seconds && !status.fixed_import_seconds && !status.viewer_trial_seconds;
+  if (usePreset) {
+    presetPending = false;
+    modes.value = "hardware";
+    shared.checked = false;
+    direct.checked = assist.checked = true;
+  }
+  const hardware = (busy ? status.mode : modes.value) === "hardware";
   byId("direct-row").hidden = !status.direct_enabled;
   direct.disabled = busy || !hardware || !status.direct_enabled;
   if (busy) direct.checked = !!status.direct_active;
-  else if (direct.disabled || lastStatus?.direct_active) direct.checked = false;
-  updateTuned(status);
+  else if (!usePreset && (direct.disabled || lastStatus?.direct_active)) direct.checked = false;
+  updateTuned(status, usePreset);
   updateAssist(status);
   const selected = busy ? status.direct_active : direct.checked;
   const allowShared = selected && status.shared_trial_seconds > 0;
@@ -1043,7 +1058,10 @@ byId("controls").addEventListener("submit", async (event) => {
       byId("workspace").scrollIntoView({block:"start"});
   }
 });
-byId("controls").addEventListener("change", () => { if (lastStatus) updateRoute(lastStatus); });
+byId("controls").addEventListener("change", () => {
+  presetPending = false;
+  if (lastStatus) updateRoute(lastStatus);
+});
 const login = byId("one-login");
 if (window.location.protocol === "http:" && window.location.port === "3390") {
   const target = new URL("/", window.location.origin);
@@ -1059,6 +1077,7 @@ byId("suggest").addEventListener("click", () => {
       || lastStatus.lease === "unconfirmed" || blockedInput() || direct.checked) return;
   const mode = matchingMode(lastStatus);
   if (!mode) return;
+  presetPending = false;
   byId("controls").elements.mode.value = mode;
   updateRoute(lastStatus);
   if (!tuned.disabled) {
