@@ -10,12 +10,13 @@ use std::time::Instant;
 
 use v4l2r::memory::DmaBufHandle;
 
+use crate::assist::Tickets;
 use crate::latest::Latest;
 use crate::mailbox::Mailbox;
 use crate::mjpeg_h264_dmabuf::{
     decoder_plane_sizes, DmaH264Encoder, DmaPlanes, MAX_CONSECUTIVE_FRAME_ERRORS,
 };
-use crate::mjpeg_v4l2::{queue_buffer, V4l2MjpegDecoder, CAPTURE};
+use crate::mjpeg_v4l2::{queue_buffer, V4l2MjpegDecoder, CAPTURE, COMPACT_JPEG};
 use crate::protocol::Jpeg;
 use crate::software::{open_heap, SoftwareBuffer, YuvDecoder};
 use crate::{AppError, EncodedFrame, Metrics, Options, Result};
@@ -32,10 +33,9 @@ impl Drop for CaptureLease {
     fn drop(&mut self) {
         if let Err(err) = queue_buffer(&self.device, CAPTURE, self.index, &[0, 0, 0]) {
             if let Some(mailbox) = &self.notify {
-                mailbox.finish(Some(std::io::Error::other(format!(
-                    "VDEC return failed for slot {}: {}",
-                    self.index, err
-                ))));
+                let cause = format!("VDEC return failed for slot {}: {err}", self.index);
+                crate::fault::note("vdec_return", &cause);
+                mailbox.finish(Some(std::io::Error::other(cause)));
             }
         }
     }
@@ -83,6 +83,7 @@ enum FrameStorage {
 }
 
 struct Decoded {
+    jpeg_size: usize,
     received: Option<Instant>,
     storage: FrameStorage,
     bytes: [usize; 3],
@@ -152,6 +153,7 @@ impl Decoder {
             .ok_or_else(|| error("invalid VDEC buffer index"))?;
         let bytes = decoder_plane_sizes(&decoded)?;
         Ok(Some(Decoded {
+            jpeg_size: 0,
             received: None,
             storage: FrameStorage::Hardware {
                 planes: dma,
@@ -173,7 +175,11 @@ impl Decoder {
                 let Some(decoded) = codec.decode_frame(&frame.data)? else {
                     return Ok(None);
                 };
-                Self::wrap(device, planes, pts, decoded)
+                let mut picture = Self::wrap(device, planes, pts, decoded)?;
+                if let Some(picture) = &mut picture {
+                    picture.jpeg_size = frame.data.len();
+                }
+                Ok(picture)
             }
             Self::Software { yuv, pool, sizes } => {
                 let Some(mut lease) = reserved.or_else(|| SlotLease::checkout(pool)) else {
@@ -183,6 +189,7 @@ impl Decoder {
                     return Ok(None);
                 }
                 Ok(Some(Decoded {
+                    jpeg_size: frame.data.len(),
                     received: None,
                     storage: FrameStorage::Software(lease),
                     bytes: *sizes,
@@ -204,7 +211,7 @@ impl Worker {
         mut camera: crate::direct::Camera,
         latest: Option<Arc<Latest<Decoded>>>,
         mut decoder: Decoder,
-        output: Sender<Result<Option<Decoded>>>,
+        output: Sender<DecodeResult>,
         mailbox: Arc<Mailbox>,
         metrics: Arc<Metrics>,
     ) -> Result<Self> {
@@ -263,7 +270,7 @@ impl Worker {
                             Err(_) => {
                                 // Notify the main loop before closing the input. Otherwise
                                 // encoder EOF can beat the decoder error to the mailbox.
-                                let _ = output.send(result);
+                                let _ = output.send((true, result));
                                 mailbox.output_ready();
                                 slot.abort();
                                 break;
@@ -271,7 +278,10 @@ impl Worker {
                         }
                     }
                     let fatal = result.is_err();
-                    if output.send(result).is_err() {
+                    if let Err(cause) = &result {
+                        crate::fault::note("direct_input", cause);
+                    }
+                    if output.send((true, result)).is_err() {
                         return;
                     }
                     mailbox.output_ready();
@@ -300,7 +310,7 @@ impl Worker {
     fn start(
         mut decoder: Decoder,
         id: usize,
-        output: Sender<Result<Option<Decoded>>>,
+        output: Sender<DecodeResult>,
         mailbox: Arc<Mailbox>,
         metrics: Arc<Metrics>,
     ) -> Result<Self> {
@@ -317,6 +327,7 @@ impl Worker {
             .spawn(move || {
                 if !hardware && metrics.tuned {
                     if let Err(err) = crate::scheduling::software() {
+                        crate::fault::note("scheduling", &err);
                         mailbox.finish(Some(err));
                         return;
                     }
@@ -333,7 +344,10 @@ impl Worker {
                     if hardware && matches!(result, Ok(None)) {
                         rejected += 1;
                         if rejected >= MAX_CONSECUTIVE_FRAME_ERRORS {
-                            result = Err(error("VDEC rejected three JPEG frames"));
+                            result = Err(crate::fault::mark(
+                                "vdec_rejected",
+                                error("VDEC rejected three JPEG frames"),
+                            ));
                         }
                     } else {
                         rejected = 0;
@@ -350,7 +364,10 @@ impl Worker {
                         }
                     }
                     let failed = result.is_err();
-                    if output.send(result).is_err() {
+                    if let Err(cause) = &result {
+                        crate::fault::note("decoder", cause);
+                    }
+                    if output.send((hardware, result)).is_err() {
                         break;
                     }
                     if !failed {
@@ -444,6 +461,7 @@ impl EncodeWorker {
                 let mut last_request = crate::refresh::Gate::default();
                 if metrics.tuned {
                     if let Err(err) = crate::scheduling::encoder() {
+                        crate::fault::note("scheduling", &err);
                         mailbox.finish(Some(err));
                         return;
                     }
@@ -465,7 +483,8 @@ impl EncodeWorker {
                             .as_ref()
                             .is_some_and(|g| g.take(&mut last_request, started));
                     let mut parts = crate::timing::Parts::default();
-                    let mut result = encoder.encode_planes(
+                    let hint = encoder.set_jpeg_size(frame.jpeg_size);
+                    let mut result = hint.and_then(|()| encoder.encode_planes(
                         match &frame.storage {
                             FrameStorage::Hardware { _lease, .. } => Some(_lease.index),
                             FrameStorage::Software(lease) if metrics.tuned => {
@@ -478,7 +497,7 @@ impl EncodeWorker {
                         frame.pts,
                         want_key || refresh,
                         &mut parts,
-                    );
+                    ));
                     if refresh && matches!(&result, Ok(Some(f)) if f.key == 0) {
                         result = Err(error("HCODEC ignored requested keyframe"));
                     }
@@ -507,7 +526,10 @@ impl EncodeWorker {
                             failures += 1;
                             want_key = true;
                             if failures >= MAX_CONSECUTIVE_FRAME_ERRORS {
-                                result = Err(error("H.264 hardware rejected three frames"));
+                                result = Err(crate::fault::mark(
+                                    "hcodec_rejected",
+                                    error("H.264 hardware rejected three frames"),
+                                ));
                             } else if let Err(cause) = encoder.recover_idr() {
                                 result = Err(cause);
                             }
@@ -515,6 +537,9 @@ impl EncodeWorker {
                         Err(_) => {}
                     }
                     let failed = result.is_err();
+                    if let Err(cause) = &result {
+                        crate::fault::note("encoder", cause);
+                    }
                     if failed {
                         // Stream off before the current DMA buffer is returned to its producer.
                         drop(encoder);
@@ -560,10 +585,16 @@ impl Drop for EncodeWorker {
     }
 }
 
+/// Which decoder produced it, then the picture.
+type DecodeResult = (bool, Result<Option<Decoded>>);
+
 pub(super) struct ParallelMjpegH264 {
     encoder: Option<EncodeWorker>,
     workers: Vec<Worker>,
-    results: Receiver<Result<Option<Decoded>>>,
+    results: Receiver<DecodeResult>,
+    assist: Option<Tickets<Decoded>>,
+    /// Ends the thread that waits to allocate the assist surface.
+    surface: Option<(Sender<()>, JoinHandle<()>)>,
     has_hardware: bool,
     next_cpu: usize,
     shared_pool: Option<SharedSlots<PlaneSlot>>,
@@ -585,7 +616,7 @@ impl ParallelMjpegH264 {
         let latest = options.latest.then(|| Arc::new(Latest::new()));
         let shared = crate::shared_input::Layout::probe(options)?;
         let hardware = decoder
-            .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size, shared))
+            .map(|path| V4l2MjpegDecoder::open_for_dma(path, options.size, shared, options.assist))
             .transpose()?;
         let encoder = DmaH264Encoder::open(
             hardware.as_ref(),
@@ -597,6 +628,7 @@ impl ParallelMjpegH264 {
             options.full_range,
             options.fixed_imports,
             options.tuned,
+            options.assist,
             options.stop_on_eof.then(|| mailbox.clone()),
         )?;
         let (send, results) = channel();
@@ -605,6 +637,8 @@ impl ParallelMjpegH264 {
             encoder: None,
             workers: Vec::new(),
             results,
+            assist: options.assist.then(Tickets::new),
+            surface: None,
             has_hardware,
             next_cpu: 0,
             shared_pool: None,
@@ -641,7 +675,26 @@ impl ParallelMjpegH264 {
             };
             pipeline.workers.push(hw);
         }
-        if options.cpu_count() != 0 {
+        if options.assist {
+            let yuv = Arc::new(YuvDecoder::open()?);
+            let pool = SharedSlots::default();
+            pipeline.shared_pool = Some(pool.clone());
+            let index = encoder.sources.len() as u32;
+            pipeline.surface = Some(surface_when_encoding(
+                open_heap(&options.heap)?,
+                (encoder.sizes, encoder.strides, options.size, index),
+                pool.clone(),
+                metrics.clone(),
+            )?);
+            let worker = Decoder::Software { yuv, pool, sizes: encoder.sizes };
+            pipeline.workers.push(Worker::start(
+                worker,
+                0,
+                send.clone(),
+                mailbox.clone(),
+                metrics.clone(),
+            )?);
+        } else if options.cpu_count() != 0 {
             let heap = open_heap(&options.heap)?;
             let yuv = Arc::new(YuvDecoder::open()?);
             // A slot travels with its buffer through decode, QBUF and dequeue.
@@ -689,7 +742,51 @@ impl ParallelMjpegH264 {
         Ok(pipeline)
     }
 
+    fn submit_assisted(&mut self, frame: Jpeg) {
+        let drops = &self.metrics.scheduler_drops;
+        let tickets = self.assist.as_mut().unwrap();
+        if self.last_pts.is_some_and(|pts| frame.pts_ms <= pts) {
+            self.metrics.out_of_order.fetch_add(1, Ordering::Relaxed);
+            drops.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        // VDEC would reject such a JPEG, and three in a row end the engine.
+        let oversize = frame.data.len() > COMPACT_JPEG;
+        if oversize {
+            self.metrics.oversize.fetch_add(1, Ordering::Relaxed);
+        }
+        let route = if oversize {
+            tickets.cpu_free().then_some(false)
+        } else {
+            tickets.route()
+        };
+        let slot = match route {
+            Some(true) => None,
+            Some(false) => self.shared_pool.as_ref().and_then(SlotLease::checkout),
+            None => None,
+        };
+        let hardware = route == Some(true);
+        if !hardware && slot.is_none() {
+            drops.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let wait_us = crate::timing::us(frame.received.elapsed());
+        let pts = frame.pts_ms;
+        // The tickets, not the workers' racy busy flags, grant a worker.
+        let jobs = self.workers[usize::from(!hardware)].jobs.as_ref().unwrap();
+        if jobs.try_send((frame, slot)).is_ok() {
+            self.last_pts = Some(pts);
+            tickets.submitted(hardware, wait_us);
+            self.in_flight += 1;
+        } else {
+            drops.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     pub(super) fn submit(&mut self, mut frame: Jpeg) {
+        if self.assist.is_some() {
+            return self.submit_assisted(frame);
+        }
         let first_cpu = usize::from(self.has_hardware);
         if self.has_hardware && self.workers.len() == 1 {
             // Keep one compressed frame pending to absorb small UVC timing
@@ -727,6 +824,17 @@ impl ParallelMjpegH264 {
     }
 
     pub(super) fn accepts_input(&self) -> bool {
+        if let Some(tickets) = &self.assist {
+            // Never hold another DMA lease while waiting for a completion.
+            return match tickets.route() {
+                Some(true) => true,
+                Some(false) => self
+                    .shared_pool
+                    .as_ref()
+                    .is_some_and(|p| !p.lock().unwrap().is_empty()),
+                None => false,
+            };
+        }
         // Limit the event-driven defer to managed 1080p60. Keep the normal
         // hardware, software and direct-capture behaviors intact.
         !self.metrics.tuned
@@ -744,7 +852,10 @@ impl ParallelMjpegH264 {
     }
 
     pub(super) fn has_pending(&self) -> bool {
-        self.in_flight != 0 || self.encoding != 0 || self.ready.is_some()
+        self.in_flight != 0
+            || self.encoding != 0
+            || self.ready.is_some()
+            || self.assist.as_ref().is_some_and(|t| !t.is_empty())
     }
 
     pub(super) fn drain(&mut self) -> Result<Vec<EncodedFrame>> {
@@ -767,7 +878,25 @@ impl ParallelMjpegH264 {
                 Err(TryRecvError::Disconnected) => return Err(error("H.264 worker stopped")),
             }
         }
-        while let Ok(result) = self.results.try_recv() {
+        if let Some(tickets) = &mut self.assist {
+            while let Ok((hardware, result)) = self.results.try_recv() {
+                self.in_flight -= 1;
+                let picture = result?;
+                if picture.is_none() {
+                    self.metrics.decode_drops.fetch_add(1, Ordering::Relaxed);
+                }
+                tickets
+                    .complete(hardware, picture)
+                    .map_err(|_| error("unexpected decoder completion"))?;
+            }
+            let sent = tickets
+                .send_ready(encoder.jobs.as_ref().unwrap())
+                .map_err(|_| error("H.264 worker stopped"))?;
+            self.encoding += sent;
+            self.metrics.submitted.fetch_add(sent as u64, Ordering::Relaxed);
+            return Ok(encoded);
+        }
+        while let Ok((_, result)) = self.results.try_recv() {
             if !self.direct {
                 self.in_flight -= 1;
             }
@@ -806,6 +935,11 @@ impl Drop for ParallelMjpegH264 {
     fn drop(&mut self) {
         self.encoder.take();
         self.ready.take();
+        self.assist.take();
+        if let Some((stop, thread)) = self.surface.take() {
+            drop(stop);
+            let _ = thread.join();
+        }
         for worker in &mut self.workers {
             worker.jobs.take();
         }
@@ -821,6 +955,44 @@ impl Drop for ParallelMjpegH264 {
             }
         }
     }
+}
+
+/// Allocate the one software surface after HCODEC has produced a picture.
+///
+/// The encoder module allocates its workspace (about 17 MiB of CMA) on the
+/// first frame. Taking CMA before that could make the encoder itself fail, so
+/// the optional surface comes last. Without it the pool stays empty and the
+/// profile keeps running on VDEC alone.
+fn surface_when_encoding(
+    heap: File,
+    (sizes, strides, size, index): ([usize; 3], [usize; 3], crate::Resolution, u32),
+    pool: SharedSlots<PlaneSlot>,
+    metrics: Arc<Metrics>,
+) -> Result<(Sender<()>, JoinHandle<()>)> {
+    let (stop, stopped) = channel();
+    metrics.assist.store(1, Ordering::Relaxed);
+    let thread = Builder::new()
+        .name("assist-surface".into())
+        .spawn(move || loop {
+            let wait = std::time::Duration::from_millis(100);
+            if stopped.recv_timeout(wait) != Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                return;
+            }
+            if metrics.encode.count() == 0 {
+                continue;
+            }
+            let state = match SoftwareBuffer::allocate(&heap, sizes, strides, size) {
+                Ok(buffer) => {
+                    pool.lock().unwrap().push_back((index, buffer));
+                    2
+                }
+                Err(_) => 3,
+            };
+            metrics.assist.store(state, Ordering::Relaxed);
+            return;
+        })
+        .map_err(|cause| error(cause.to_string()))?;
+    Ok((stop, thread))
 }
 
 fn thread_cpu_us() -> u64 {
@@ -855,6 +1027,8 @@ mod tests {
             encoder: None,
             workers: vec![worker],
             results,
+            assist: None,
+            surface: None,
             has_hardware: true,
             next_cpu: 0,
             shared_pool: None,
@@ -879,6 +1053,57 @@ mod tests {
     }
 
     #[test]
+    fn assist_routes_by_backlog_and_size_and_survives_a_missing_surface() {
+        let mut inputs = Vec::new();
+        let workers = (0..2)
+            .map(|_| {
+                let (jobs, input) = sync_channel(1);
+                inputs.push(input);
+                Worker {
+                    jobs: Some(jobs),
+                    busy: Arc::new(AtomicBool::new(false)),
+                    thread: None,
+                }
+            })
+            .collect();
+        let (_send, results) = channel();
+        let mut pipeline = ParallelMjpegH264 {
+            encoder: None,
+            workers,
+            results,
+            assist: Some(Tickets::new()),
+            surface: None,
+            has_hardware: true,
+            next_cpu: 0,
+            shared_pool: Some(SharedSlots::default()),
+            direct: false,
+            in_flight: 0,
+            encoding: 0,
+            ready: None,
+            last_pts: None,
+            metrics: Arc::new(Metrics::default()),
+        };
+        let late = Instant::now() - std::time::Duration::from_millis(20);
+        let jpeg = |pts_ms, size| Jpeg { received: late, pts_ms, data: vec![0; size] };
+        let drops = |p: &ParallelMjpegH264| p.metrics.scheduler_drops.load(Ordering::Relaxed);
+        // Without a surface an oversize JPEG is dropped, never sent to VDEC.
+        for pts in 1..=5 {
+            pipeline.submit(jpeg(pts, COMPACT_JPEG + 1));
+        }
+        assert_eq!((drops(&pipeline), pipeline.in_flight), (5, 0));
+        assert_eq!(pipeline.metrics.oversize.load(Ordering::Relaxed), 5);
+        assert!(pipeline.accepts_input());
+        pipeline.submit(jpeg(6, COMPACT_JPEG));
+        assert_eq!(inputs[0].try_recv().unwrap().0.pts_ms, 6);
+        // The backlog arms the assist, but the newest JPEG waits in the mailbox.
+        assert_eq!(pipeline.assist.as_ref().unwrap().route(), Some(false));
+        assert!(!pipeline.accepts_input());
+        // A stale timestamp cannot overtake its predecessor.
+        pipeline.submit(jpeg(6, 100));
+        assert_eq!((drops(&pipeline), pipeline.in_flight), (6, 1));
+    }
+
+    #[test]
     fn hardware_is_preferred_and_busy_frames_spread_across_cpu_workers() {
         let mut receivers = Vec::new();
         let workers = (0..3)
@@ -897,6 +1122,8 @@ mod tests {
             encoder: None,
             workers,
             results,
+            assist: None,
+            surface: None,
             has_hardware: true,
             next_cpu: 0,
             shared_pool: None,
