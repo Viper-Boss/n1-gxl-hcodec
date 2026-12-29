@@ -2,7 +2,60 @@
 
 [English](BUILD.md) · [操作说明](README.zh-CN.md) · [对照报告](evidence/RESULTS.zh-CN.md)
 
-这是面向**已有独立 3390 服务**的定向升级。启动基线只接受既有 `ea3fae1`、`plugin-034fd40d155a` 或 `plugin-01e692e77660`。其他主机可以复现源代码、编译和离线测试。新机、其他内核、不同 USB 采集节点需要重新适配与验证。仓库只发布源码、补丁、页面截图和汇总数字。
+安装器只支持已锁定的 N1 环境，可从 `ea3fae1`、`plugin-034fd40d155a`、`plugin-01e692e77660` 或 `plugin-e5af184be033` 升级，也可全新安装。其他主机可以复现源代码、编译和离线测试。其他内核或采集卡需要重新适配与验证。仓库只发布源码、补丁、页面截图和汇总数字。
+
+## 2026.12.29 版 · 安装、升级与卸载
+
+> [!IMPORTANT]
+> 本版的引擎、守护模块和安装器只做过离线测试，还没有在 N1 上运行。请看[审查说明与验收顺序](../docs/n1-codec/REVIEW.zh-CN.md)。下文[针对已验证设备的打包和安装](#针对已验证设备的打包和安装)记录的是之前的 `e5af184` 版。
+
+| 命令 | 作用 |
+| --- | --- |
+| `upgrade.py check` | 只读取状态，核验安装包和回滚链，不改动系统 |
+| `upgrade.py install` | 从已安装版本升级，健康检查失败时退回原版 |
+| `upgrade.py install --new --bind … --allow …` | 全新安装，不覆盖任何已有文件 |
+| `upgrade.py rollback` | 退回一个版本 |
+| `upgrade.py status` | 输出版本、回滚链、设备和模块状态，不含地址和会话 |
+| `upgrade.py assist-on` / `assist-off` | 在控制台提供或收回 CPU 辅助开关，仍需用户自己勾选 |
+| `upgrade.py uninstall [--purge]` | 卸载服务。不加 `--purge` 时保留历史版本和本机设置 |
+
+`assist-on`、`assist-off`、`rollback` 和 `uninstall` 在 `/opt/n1-codec-service/current` 中运行。所有命令都以 root 执行，并先停止转码。
+
+**升级已部署的 `e5af184`**
+
+```sh
+# Repository root, clean checkout of the revision to install, engine already built.
+# VETTED holds the two verified modules. On the N1 they are in
+# /opt/n1-codec-service/current/profile. OUTSIDE is a directory outside the checkout.
+rev=$(git rev-parse HEAD)
+git diff --quiet HEAD -- plugin &&
+python3 -B plugin/package.py --commit "$rev" \
+  --hcodec "$VETTED/amvenc_avc.ko" --vdec "$VETTED/meson-vdec.ko" \
+  "$OUTSIDE/n1-plugin-$(echo "$rev" | cut -c1-12).tar.gz"
+```
+
+```sh
+# On the N1 as root, in the directory where the archive was unpacked
+sha256sum --quiet -c SHA256SUMS
+python3 -IB upgrade.py check --accept-unverified
+systemd-run --wait --collect --pipe -p RuntimeMaxSec=180 -p TimeoutStopSec=60 \
+  -p WorkingDirectory="$PWD" /usr/bin/python3 -IB upgrade.py install --accept-unverified
+```
+
+包内 `artifacts.json` 会把没有 N1 实测记录的引擎标为未验证，所以需要 `--accept-unverified`。两个标准模块仍按固定哈希核验，不能用这个选项放行。
+
+**全新安装**　N1 需要匹配的内核、固件和采集卡，并已运行 OneKVM 容器。如果 `/opt/one-kvm/releases` 下没有标准模块，打包时加 `--reference 目录`。请替换示例地址和网段。
+
+```sh
+python3 -IB upgrade.py install --new --bind 192.168.1.20 --allow 192.168.1.0/24 --accept-unverified
+```
+
+**可选的守护模块**　先执行下面的命令，再在 N1 上用 [build.sh](profile/build.sh) 编译，打包时加 `--guard "$OUT/guard/venc-h264/amvenc_avc.ko"`。不带它时，CPU 辅助使用已验证的编码模块。
+
+```sh
+python3 -IB plugin/profile/apply.py "$OUT" --guard \
+  --vdec-source "$OPHUB/drivers/staging/media/meson/vdec"
+```
 
 ## 离线验收
 
@@ -20,7 +73,7 @@ python3 -IB plugin/evidence/verify.py
 )
 ```
 
-在 Windows 的 `plugin` 目录执行 `python -B test_direct_ui.py`，可选参数为 Chrome 路径。使用临时浏览器配置和模拟接口测试 320、390、768、1400 像素宽的页面，覆盖主题、趋势图、输入匹配、断线重连和启停保护。本版通过 61 项离线 Python 测试及 Node 播放测试。测试期间没有连接采集卡。
+在 Windows 的 `plugin` 目录执行 `python -B test_direct_ui.py`，可选参数为 Chrome 路径。使用临时浏览器配置和模拟接口测试 320、390、768、1400 像素宽的页面，覆盖主题、趋势图、输入匹配、断线重连和启停保护。本版结果见[审查说明](../docs/n1-codec/REVIEW.zh-CN.md#离线验证)。测试期间没有连接采集卡。
 
 ## 内核模块
 
@@ -54,6 +107,17 @@ export N1_ARM64_ROOT=/path/to/bookworm-sysroot
 export N1_BOOKWORM_OPENSSL_DIR=/path/to/arm64-openssl
 export N1_CODEC_TARGET_DIR=/path/to/private-build-cache
 N1_CODEC_TEST_WEBRTC=1 sh build-engine.sh
+```
+
+在 Ubuntu 24.04 上可改用 [arm64-libs.sh](arm64-libs.sh)，从签名软件源下载 ARM64 静态库：
+
+```sh
+# Ubuntu 24.04 x86-64, no LLVM bundle or Bookworm sysroot needed
+sudo apt-get install clang libclang-dev libyuv0 gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user
+rustup target add aarch64-unknown-linux-gnu
+cd plugin
+sh arm64-libs.sh /path/to/new/arm64-libs
+N1_ARM64_LIBS=/path/to/new/arm64-libs N1_CODEC_TARGET_DIR=/path/to/private-build-cache sh build-engine.sh
 ```
 
 [build-engine.sh](build-engine.sh) 给出具体文件布局。`N1_WSL_DEPS/root/usr/lib` 提供 LLVM 与本机测试用的 libyuv。可用 `LIBCLANG_PATH`、`N1_YUV_LIBDIR`、`N1_JPEG_LIBDIR`、`N1_CPP_LIBDIR` 指定库目录。Rust 引擎保留旧接口未使用的提示，静态链接 glibc / OpenSSL 有动态加载和名称解析相关警告。测试环境为本地 IPv4 局域网，无需互联网中继。

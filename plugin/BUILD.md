@@ -2,7 +2,60 @@
 
 [中文](BUILD.zh-CN.md) · [Guide](README.md) · [Results](evidence/RESULTS.md)
 
-This is a targeted update for an **existing independent 3390 installation**. Only the known `ea3fae1`, `plugin-034fd40d155a` and `plugin-01e692e77660` baselines are supported. Other hosts can reconstruct sources and run offline tests. New installations, other kernels or different USB device layouts require separate validation. The public update includes code, patches, UI screenshots and aggregate measurements.
+The installer supports the pinned N1 host only, from the known releases `ea3fae1`, `plugin-034fd40d155a`, `plugin-01e692e77660` and `plugin-e5af184be033`, or as a first installation. Other hosts can reconstruct sources and run offline tests. Other kernels or capture cards require separate validation. The public update includes code, patches, UI screenshots and aggregate measurements.
+
+## Release 2026.12.29 · install, upgrade, remove
+
+> [!IMPORTANT]
+> The engine, the guard module and the installer of this release were tested offline only. Nothing here has run on an N1 yet. See the [review and acceptance order](../docs/n1-codec/REVIEW.md). The section [Packaging and activation on a verified target](#packaging-and-activation-on-a-verified-target) below records the earlier `e5af184` release.
+
+| Command | Effect |
+| --- | --- |
+| `upgrade.py check` | Reads state and verifies the bundle and the rollback chain. Changes nothing |
+| `upgrade.py install` | Upgrades from the installed release and returns to it if the health check fails |
+| `upgrade.py install --new --bind … --allow …` | First installation. Existing files are never replaced |
+| `upgrade.py rollback` | Returns one release |
+| `upgrade.py status` | Prints release, chain, devices and module state without addresses or sessions |
+| `upgrade.py assist-on` / `assist-off` | Offers or withdraws the CPU assist switch in the console. Users still have to select it |
+| `upgrade.py uninstall [--purge]` | Removes the service. Releases and local settings stay unless `--purge` is given |
+
+`assist-on`, `assist-off`, `rollback` and `uninstall` run from `/opt/n1-codec-service/current`. Run every command as root while transcoding is stopped.
+
+**Upgrade the deployed `e5af184`**
+
+```sh
+# Repository root, clean checkout of the revision to install, engine already built.
+# VETTED holds the two verified modules. On the N1 they are in
+# /opt/n1-codec-service/current/profile. OUTSIDE is a directory outside the checkout.
+rev=$(git rev-parse HEAD)
+git diff --quiet HEAD -- plugin &&
+python3 -B plugin/package.py --commit "$rev" \
+  --hcodec "$VETTED/amvenc_avc.ko" --vdec "$VETTED/meson-vdec.ko" \
+  "$OUTSIDE/n1-plugin-$(echo "$rev" | cut -c1-12).tar.gz"
+```
+
+```sh
+# On the N1 as root, in the directory where the archive was unpacked
+sha256sum --quiet -c SHA256SUMS
+python3 -IB upgrade.py check --accept-unverified
+systemd-run --wait --collect --pipe -p RuntimeMaxSec=180 -p TimeoutStopSec=60 \
+  -p WorkingDirectory="$PWD" /usr/bin/python3 -IB upgrade.py install --accept-unverified
+```
+
+`--accept-unverified` is needed because `artifacts.json` in the bundle marks any engine without an N1 run as unverified. The two standard modules keep their pinned hashes and cannot be accepted this way.
+
+**First installation.** The N1 needs the pinned kernel, firmware and USB card, and a running OneKVM container. If it lacks the standard modules under `/opt/one-kvm/releases`, add `--reference DIR` when packaging. Replace the example address and subnet.
+
+```sh
+python3 -IB upgrade.py install --new --bind 192.168.1.20 --allow 192.168.1.0/24 --accept-unverified
+```
+
+**Optional guard module.** Build it on the N1 with [build.sh](profile/build.sh) after the command below, then pass `--guard "$OUT/guard/venc-h264/amvenc_avc.ko"` to package.py. Without it CPU assist uses the verified encoder.
+
+```sh
+python3 -IB plugin/profile/apply.py "$OUT" --guard \
+  --vdec-source "$OPHUB/drivers/staging/media/meson/vdec"
+```
 
 ## Offline checks
 
@@ -20,7 +73,7 @@ python3 -IB plugin/evidence/verify.py
 )
 ```
 
-On Windows run `python -B test_direct_ui.py` from `plugin` with an optional Chrome executable argument. A disposable browser profile and mock API cover 320, 390, 768 and 1400 pixel widths, themes, trend inspection, input changes, reconnects and start/stop safeguards. All 61 offline Python tests and the Node playback checks passed. No capture card was accessed.
+On Windows run `python -B test_direct_ui.py` from `plugin` with an optional Chrome executable argument. A disposable browser profile and mock API cover 320, 390, 768 and 1400 pixel widths, themes, trend inspection, input changes, reconnects and start/stop safeguards. Results for this release are in the [review](../docs/n1-codec/REVIEW.md#offline-verification). No capture card was accessed.
 
 ## Kernel pair
 
@@ -54,6 +107,17 @@ export N1_ARM64_ROOT=/path/to/bookworm-sysroot
 export N1_BOOKWORM_OPENSSL_DIR=/path/to/arm64-openssl
 export N1_CODEC_TARGET_DIR=/path/to/private-build-cache
 N1_CODEC_TEST_WEBRTC=1 sh build-engine.sh
+```
+
+On Ubuntu 24.04, [arm64-libs.sh](arm64-libs.sh) downloads the static ARM64 libraries from the signed archive instead:
+
+```sh
+# Ubuntu 24.04 x86-64, no LLVM bundle or Bookworm sysroot needed
+sudo apt-get install clang libclang-dev libyuv0 gcc-aarch64-linux-gnu g++-aarch64-linux-gnu qemu-user
+rustup target add aarch64-unknown-linux-gnu
+cd plugin
+sh arm64-libs.sh /path/to/new/arm64-libs
+N1_ARM64_LIBS=/path/to/new/arm64-libs N1_CODEC_TARGET_DIR=/path/to/private-build-cache sh build-engine.sh
 ```
 
 [build-engine.sh](build-engine.sh) shows the expected layout. `N1_WSL_DEPS/root/usr/lib` supplies LLVM and the host libyuv. Use `LIBCLANG_PATH`, `N1_YUV_LIBDIR`, `N1_JPEG_LIBDIR` and `N1_CPP_LIBDIR` for library overrides. The Rust build warns about unused legacy decoder interfaces. Static glibc / OpenSSL linkage warns about dynamic loading and name resolution. The measured environment used LAN IPv4 without an internet relay.
