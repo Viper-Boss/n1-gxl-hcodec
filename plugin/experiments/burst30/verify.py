@@ -33,7 +33,7 @@ def sources():
         src = Path("plugin/engine/src")
         (root / src).mkdir(parents=True)
         for f in ("mjpeg_v4l2.rs", "parallel.rs", "main.rs", "mjpeg_h264_dmabuf.rs"):
-            data = (PLUGIN.parent / src / f).read_bytes().replace(b"\r\n", b"\n")
+            data = (HERE.parent / "engine-baseline" / f).read_bytes().replace(b"\r\n", b"\n")
             (root / src / f).write_bytes(data)
         for p, manifest in [
             (period / "01-observe.patch", None),
