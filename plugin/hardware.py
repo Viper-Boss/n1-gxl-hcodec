@@ -208,8 +208,14 @@ def open_node(node):
 def reserve_camera(shared=False):
     # Fixed aarch64 Linux UAPI. No VIDIOC_S_FMT, S_PARM or STREAMON here.
     card = devices.camera()
-    check = subprocess.run(["fuser", *card.paths], capture_output=True, timeout=3)
-    require(check.returncode == 1 and not check.stderr and not check.stdout, "camera busy or unknown")
+    check = subprocess.run(["fuser", *card.paths], capture_output=True, timeout=3,
+                           env=dict(os.environ, LC_ALL="C"))
+    # On this N1 psmisc checks network sockets even for file targets. The
+    # broker deliberately forbids INET. Match only the exact diagnostic seen
+    # in its sandbox. A PID, any other error or failed REQBUFS still vetoes use.
+    socket_notice = b"Cannot open a network socket.\n" * 3
+    require(check.returncode == 1 and not check.stdout and check.stderr in (b"", socket_notice),
+            "camera busy or unknown")
     fd = open_node(card)
     try:
         # Pin the verified node and get exclusive buffer ownership on this open

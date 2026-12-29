@@ -251,6 +251,25 @@ class LinuxTests(unittest.TestCase):
             cmd.assert_not_called()
             peer.sendall.assert_called_once_with(b"B")
 
+    def test_sandbox_fuser_is_strict_about_device_users_and_unknown_errors(self):
+        import hardware
+        msg = b"Cannot open a network socket.\n" * 3
+        for code, out, err, may_probe in (
+                (1, b"", msg, True), (1, b"", b"", True),
+                (0, b" 123", msg, False), (0, b"", msg, False),
+                (1, b" 123", msg, False), (2, b"", msg, False),
+                (1, b"", msg + b"Permission denied\n", False),
+                (1, b"", msg[:-1], False)):
+            result = SimpleNamespace(returncode=code, stdout=out, stderr=err)
+            with self.subTest(code=code, out=out, err=err), \
+                    patch("hardware.devices.camera", return_value=self.card()), \
+                    patch("hardware.subprocess.run", return_value=result) as probe, \
+                    patch("hardware.open_node", side_effect=OSError("busy")) as op:
+                with self.assertRaises(OSError if may_probe else RuntimeError):
+                    hardware.reserve_camera()
+                self.assertEqual(op.called, may_probe)
+                self.assertEqual(probe.call_args.kwargs["env"]["LC_ALL"], "C")
+
     def test_shared_reservation_rejects_mismatches(self):
         import hardware
         for size, count, memory in ((1<<20, 2, 4), (0, 2, 4), (1<<23, 2, 4),
