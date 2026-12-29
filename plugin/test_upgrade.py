@@ -4,16 +4,25 @@ from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import upgrade as u
 
 
+def expected_nodes(deps):
+    camera = SimpleNamespace(path="/dev/video1", paths=["/dev/video1", "/dev/video2"])
+    decoder = SimpleNamespace(path="/dev/video0")
+    deps.enter_context(patch.object(u.devices, "camera", return_value=camera))
+    deps.enter_context(patch.object(u.devices, "codec", return_value=decoder))
+
+
 class TransactionTests(unittest.TestCase):
     def setUp(self):
         self.deps = ExitStack()
         self.addCleanup(self.deps.close)
+        expected_nodes(self.deps)
         root = Path(self.deps.enter_context(TemporaryDirectory()))
         here = root / "candidate"
         old = root / "old"
@@ -207,6 +216,7 @@ class ReleaseTests(unittest.TestCase):
     def setUp(self):
         deps = ExitStack()
         self.addCleanup(deps.close)
+        expected_nodes(deps)
         self.temp = Path(deps.enter_context(TemporaryDirectory()))
         root, etc = self.temp / "opt", self.temp / "etc/systemd/system"
         releases = root / "releases"
@@ -344,6 +354,37 @@ class ReleaseTests(unittest.TestCase):
         u.shutil.rmtree(u.EXTRA.parent, ignore_errors=True)
         self.run_from(self.bundle(revision), u.new_installation, "192.168.9.2", "192.168.9.0/24", True)
 
+    def test_competing_installation_keeps_winner(self):
+        # Inject a second install between the existence checks and mkdir.
+        marker = u.ROOT / "releases" / "existing"
+        def competitor():
+            marker.parent.mkdir(parents=True)
+            marker.write_bytes(b"keep")
+            return "stock"
+
+        self.stock.side_effect = competitor
+        with self.assertRaises(FileExistsError):
+            self.install_new()
+        self.assertTrue(marker.exists(), "the competing release was deleted")
+        u.subprocess.run.assert_not_called()
+
+    def test_studio_rollback_refuses_renumbered_capture(self):
+        self.existing()
+        self.run_from(self.bundle(b"a"), u.upgrade, "install", True)
+        with patch.object(u.devices, "camera") as camera, patch.object(u.devices, "codec") as codec:
+            camera.return_value.paths = ["/dev/video0", "/dev/video1"]
+            codec.return_value.path = "/dev/video2"
+            with self.assertRaisesRegex(RuntimeError, "fixed video nodes"):
+                self.run_from(self.release(b"a"), u.upgrade, "rollback")
+        self.assertEqual(u.CURRENT.resolve(), self.release(b"a"))
+        with patch.object(u.devices, "codec", return_value=SimpleNamespace(path="/dev/video3")):
+            with self.assertRaisesRegex(RuntimeError, "fixed video nodes"):
+                self.run_from(self.release(b"a"), u.upgrade, "rollback")
+        self.assertEqual(u.CURRENT.resolve(), self.release(b"a"))
+        self.run_from(self.release(b"a"), u.upgrade, "rollback")
+        self.assertEqual(u.CURRENT.resolve(), u.STUDIO)
+        self.assertTrue(self.idle.call_args.kwargs["maintenance"])
+
     def test_first_installation_and_uninstall(self):
         self.install_new()
         release = self.release(b"a")
@@ -459,6 +500,31 @@ class PackageTests(unittest.TestCase):
 
 
 class IdleTests(unittest.TestCase):
+    def test_terminal_error_after_handback(self):
+        from control import EngineRun
+        args = SimpleNamespace(enable_engine=True, on_demand=True, workers=2, kbps=3000,
+                               hardware_30=True, hybrid_60=True, direct_uvc=True,
+                               width=1920, height=1080, fps=30)
+        run = EngineRun(args)
+        run.lease = "restored"
+        with run.lock:
+            run._finish_recovery("owner gone")
+        self.assertEqual(run.stop("unused")[0], 200)
+        with patch.object(u, "request", side_effect=lambda *_: json.dumps(run.status())), \
+                patch.object(u, "version", return_value=run.status()["version"]):
+            release = Path("candidate")
+            def check(**kwargs):
+                return u.idle("localhost", release, maintenance=True, **kwargs)
+            self.assertEqual(check()["error"], "owner gone")
+            with self.assertRaises(RuntimeError):
+                u.idle("localhost", release)
+            with self.assertRaises(RuntimeError):
+                check(fresh=True)
+            for field, value in (("confirming", True), ("drain_failed", True), ("session", "active"),
+                                 ("lease", "unconfirmed"), ("state", "recovering"), ("process", object())):
+                with self.subTest(field=field), patch.object(run, field, value), self.assertRaises(RuntimeError):
+                    check()
+
     def test_restored_session_can_roll_back_but_is_not_fresh(self):
         data = dict(enabled=True, state="idle", error=None, active_capture=None, process={},
                     direct_enabled=True, direct_active=False, version="2026.12.27", kbps=3000,

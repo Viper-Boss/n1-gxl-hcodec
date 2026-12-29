@@ -211,6 +211,7 @@ class EngineRun:
         self.recoveries = 0
         self.guard_counters = None
         self.confirming = False
+        self.drain_failed = False
 
     def _poll_camera(self, now):
         """Read sysfs at most once a second. Call with the lock held."""
@@ -245,6 +246,12 @@ class EngineRun:
                 "timing": self.summary.last if self.summary else {},
                 "kbps": getattr(self.args, "kbps", None),
                 "state": self.state, "mode": self.mode, "error": self.error,
+                # Preserve the fault for diagnosis. Only a fully quiescent run can
+                # be serviced, and only after the broker confirmed handback.
+                "maintenance_ready": (self.state == "error" and self.session is None
+                                      and self.process is None and self.summary is None
+                                      and self.recovery is None and not self.confirming
+                                      and not self.drain_failed and self.lease in ("idle", "restored")),
                 "enabled": self.args.enable_engine, "host": self.host, "process": self.usage,
                 "engine": {**self.metrics, **self.arrival},
                 "transport": self.transport, "source_label": self.source_label,
@@ -874,6 +881,7 @@ class EngineRun:
                 self.arrival = {}
                 self.transport = {}
                 self.error = None if self.stop_requested else error
+                self.drain_failed = drain_error
                 if drain_error:
                     self.error = ((self.error or "") + "未确认直采引擎正常回收缓冲，请检查日志。")
                 if restore_error:

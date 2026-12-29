@@ -179,9 +179,13 @@ def identity():
                  "{{.Id}} {{.State.Status}} {{.State.StartedAt}} {{.RestartCount}}", "one-kvm")
 
 
-def idle(host, release, *, fresh=False):
+def idle(host, release, *, fresh=False, maintenance=False):
     status = json.loads(request(host, 3390, "/api/status"))
-    require(status["enabled"] and status["state"] == "idle" and not status["error"]
+    quiet = status["state"] == "idle" and not status["error"]
+    ended = (maintenance and not fresh and status["state"] == "error"
+             and status.get("maintenance_ready") is True and status.get("lease") in ("idle", "restored")
+             and not status.get("recovery") and not status.get("assist30_active"))
+    require(status["enabled"] and (quiet or ended)
             and not status["active_capture"] and not status["process"]
             and status["direct_enabled"] and not status["direct_active"], "busy or unavailable")
     if release != OLD:
@@ -196,6 +200,15 @@ def idle(host, release, *, fresh=False):
         for key in ("viewer_trial_seconds", "shared_trial_seconds", "fixed_import_seconds"):
             require(status[key] == 0, "test mode active")
     return status
+
+
+def verify_layout(release):
+    # Pre-discovery brokers hard-code the decoder, stream and metadata nodes.
+    # A healthy HTTP service cannot tell us whether that broker can take a lease.
+    if release == OLD or release in LEGACY:
+        require(devices.camera().paths == ["/dev/video1", "/dev/video2"]
+                and devices.codec("meson-video-decoder").path == "/dev/video0",
+                "legacy release needs fixed video nodes: decoder 0, camera 1, metadata 2")
 
 
 def stock():
@@ -242,6 +255,7 @@ def healthy(host, release, expected, protection_before, camera_before):
     request(host, 3390, "/api/start", 401, True, f"http://{host}:3390")
     require(identity() == expected, "OneKVM identity or status changed")
     require(stock() == camera_before, "unexpected camera change")
+    verify_layout(release)
 
 
 def activate_link(path):
@@ -442,7 +456,7 @@ def upgrade(action, accepted=False):
     camera = stock()
     before = identity()
     guards = protection()
-    idle(host, old)
+    idle(host, old, maintenance=rollback)
     stopped_experiments()
     print("Verified release, baseline, camera, broker and OneKVM health", flush=True)
     if action == "check":
@@ -473,8 +487,12 @@ def new_installation(bind, allow, accepted):
     shell("/usr/bin/python3", "-IB", str(HERE / "hardware.py"), "--check-profile")
     camera, before = stock(), identity()
     written = []
+    attempted = []
+    # Claim ownership atomically, outside cleanup. A concurrent winner owns its
+    # whole tree and both units even if it passed the same preflight checks.
+    ROOT.mkdir(mode=0o755)
     try:
-        (ROOT / "releases").mkdir(parents=True, mode=0o755)
+        (ROOT / "releases").mkdir(mode=0o755)
         stage(candidate, None)
         CURRENT.symlink_to(candidate)
         for path, data in files.items():
@@ -482,18 +500,20 @@ def new_installation(bind, allow, accepted):
             create_file(path, data)
             written.append(path)
         shell("systemctl", "daemon-reload")
-        shell("systemctl", "enable", "--now", "n1-codec-hardware.socket")
-        shell("systemctl", "enable", "--now", UNIT)
+        for unit in ("n1-codec-hardware.socket", UNIT):
+            attempted.append(unit)
+            shell("systemctl", "enable", "--now", unit)
         healthy(str(host), candidate, before, protection(), camera)
     except BaseException:
         print("Installation failed, removing it", flush=True)
-        for unit in (UNIT, "n1-codec-hardware.socket"):
+        for unit in reversed(attempted):
             subprocess.run(["systemctl", "disable", "--now", unit], stdin=subprocess.DEVNULL, timeout=60)
         for path in written:
             path.unlink(missing_ok=True)
         if EXTRA.parent.is_dir() and not any(EXTRA.parent.iterdir()):
             EXTRA.parent.rmdir()
-        subprocess.run(["systemctl", "daemon-reload"], stdin=subprocess.DEVNULL, timeout=25)
+        if written:
+            subprocess.run(["systemctl", "daemon-reload"], stdin=subprocess.DEVNULL, timeout=25)
         shutil.rmtree(ROOT, ignore_errors=True)
         raise
     print("Installed", candidate.name, "idle, stock video drivers, unchanged OneKVM", flush=True)
@@ -507,7 +527,7 @@ def uninstall(purge):
     before = identity()
     active = shell("systemctl", "show", UNIT, "-p", "ActiveState", "--value") == "active"
     if active:
-        idle(address(), release)
+        idle(address(), release, maintenance=True)
     stopped_experiments()
     with LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -552,7 +572,7 @@ def assist(enable):
     trusted(EXTRA)
     require(digest(EXTRA) == digest(release / EXTRA.name), "profile override differs")
     host = address()
-    idle(host, release)
+    idle(host, release, maintenance=not enable)
     source = release / ASSIST_SOURCE
     present = os.path.lexists(ASSIST)
     require(not present or not ASSIST.is_symlink() and digest(ASSIST) == digest(source), "assist override differs")
@@ -616,9 +636,10 @@ def report():
 def switch(host, candidate, old, new, before, guards, camera):
     with LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        idle(host, old)
+        idle(host, old, maintenance=old == candidate)
         require(stock() == camera and identity() == before, "baseline changed during staging")
         require(CURRENT.resolve() == old, "concurrent switch")
+        verify_layout(new)
         try:
             set_version(new, old)
             healthy(host, new, before, guards, camera)
