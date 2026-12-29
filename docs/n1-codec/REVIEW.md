@@ -1,9 +1,11 @@
 # Independent review and changes · 2026-12-29
 
+> Historical design and trials. See [V1.0 device acceptance](V1.0.md) for the current path.
+
 [中文](REVIEW.zh-CN.md) · [Handoff (Chinese)](HANDOFF.zh-CN.md) · [Guide](../../plugin/README.md) · [Build and install](../../plugin/BUILD.md)
 
 > [!IMPORTANT]
-> Assisted playback completed 31 minutes. Direct capture passed a short playback check. The combined frame rate and bitrate target remains open. See [live results and limits](LIVE-1229.md). Installation still requires `--accept-unverified`.
+> The following entries cover earlier builds. The release package has been tested on the N1. Follow the [current installation guide](../../plugin/BUILD.md).
 
 ## Candidate deployment record
 

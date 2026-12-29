@@ -4,10 +4,10 @@
 
 The installer supports the pinned N1 host only, from the known releases `ea3fae1`, `plugin-034fd40d155a`, `plugin-01e692e77660` and `plugin-e5af184be033`, or as a first installation. Other hosts can reconstruct sources and run offline tests. Other kernels or capture cards require separate validation. The public update includes code, patches, UI screenshots and aggregate measurements.
 
-## Release 2026.12.29 · install, upgrade, remove
+## V1.0 installation, upgrade and removal
 
 > [!IMPORTANT]
-> Assisted playback completed 31 minutes. Direct capture passed a short playback check. The combined frame rate and bitrate target remains open. See [live results and limits](../docs/n1-codec/LIVE-1229.md). Installation still requires `--accept-unverified`.
+> The [ARM64 upgrade](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v1.0) needs the reference modules and firmware below. Check the outer SHA256SUMS before extracting into an empty directory. Stop streams and previews and verify stock drivers. If assist is offered on the previous release, run `python3 -IB upgrade.py assist-off` from current. See [device acceptance](../docs/n1-codec/V1.0.md).
 
 | Command | Effect |
 | --- | --- |
@@ -21,7 +21,7 @@ The installer supports the pinned N1 host only, from the known releases `ea3fae1
 
 `assist-on`, `assist-off`, `rollback` and `uninstall` run from `/opt/n1-codec-service/current`. Run every command as root while transcoding is stopped.
 
-**Upgrade the deployed `e5af184`**
+**Build a package, or skip to verification if using the release archive**
 
 ```sh
 # Repository root, clean checkout of the revision to install, engine already built.
@@ -37,17 +37,17 @@ python3 -B plugin/package.py --commit "$rev" \
 ```sh
 # On the N1 as root, in the directory where the archive was unpacked
 sha256sum --quiet -c SHA256SUMS
-python3 -IB upgrade.py check --accept-unverified
+python3 -IB upgrade.py check
 systemd-run --wait --collect --pipe -p RuntimeMaxSec=180 -p TimeoutStopSec=60 \
-  -p WorkingDirectory="$PWD" /usr/bin/python3 -IB upgrade.py install --accept-unverified
+  -p WorkingDirectory="$PWD" /usr/bin/python3 -IB upgrade.py install
 ```
 
-`--accept-unverified` is needed because `artifacts.json` in the bundle marks any engine without an N1 run as unverified. The two standard modules keep their pinned hashes and cannot be accepted this way.
+The catalog tracks tested binaries by role and SHA-256. Rebuilds may have different digests. Unknown builds require separate review and explicit `--accept-unverified`. This does not override the standard module pins. To offer assist after upgrading, run `python3 -IB upgrade.py assist-on` from current.
 
 **First installation.** The N1 needs the pinned kernel, firmware and USB card, and a running OneKVM container. If it lacks the standard modules under `/opt/one-kvm/releases`, add `--reference DIR` when packaging. Replace the example address and subnet.
 
 ```sh
-python3 -IB upgrade.py install --new --bind 192.168.1.20 --allow 192.168.1.0/24 --accept-unverified
+python3 -IB upgrade.py install --new --bind 192.168.1.20 --allow 192.168.1.0/24
 ```
 
 **Optional guard module.** Build it on the N1 with [build.sh](profile/build.sh) after the command below, then pass `--guard "$OUT/guard/venc-h264/amvenc_avc.ko"` to package.py. Without it CPU assist uses the verified encoder.
@@ -124,7 +124,7 @@ N1_ARM64_LIBS=/path/to/new/arm64-libs N1_CODEC_TARGET_DIR=/path/to/private-build
 
 An independent cache and [01e692e Git archive](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/01e692e77660f2d8db660da3d619788d09265e63) passed 58 Python tests, Node playback tests, 37 native Rust tests plus a separately enabled UDP WebRTC test. QEMU passed 37 tests. The network test ran natively. The rebuilt engine and the upgrade archive assembled with the same two verified modules were byte-identical to the deployment artifacts. This comparison reused the vetted modules and does not establish binary reproducibility across kernel build environments.
 
-## Packaging and activation on a verified target
+## Historical packaging and activation of e5af184
 
 Use an isolated checkout of [N1 Studio e5af184](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/e5af184be03355600490f144be39a5f0b92fcb8e). Set `VETTED` to the reviewed module pair and `OUTSIDE` to a directory outside the repository. [December 29 device acceptance](evidence/LIVE-20261229.md) confirmed deployment and matching assets. An independent package build from the Git archive of this revision produced a byte-identical archive.
 

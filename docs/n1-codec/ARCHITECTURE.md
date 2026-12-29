@@ -1,5 +1,7 @@
 # Independent N1 video service architecture
 
+> Historical design and trials. See [V1.0 device acceptance](V1.0.md) for the current path.
+
 [Original PSCALE review and offline regression test](VDEC-PSCALE-SHARP.zh-CN.md) · Enhanced profiles use the [mode 3 patch with parameter validation](../../plugin/profile/vdec-pscale-sharp-luma.patch).
 
 > [Current standalone plugin](../../plugin/README.md) · [Enhanced profile results](../../plugin/evidence/RESULTS.md) · This page preserves earlier design and test records.

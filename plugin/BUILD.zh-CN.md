@@ -4,10 +4,10 @@
 
 安装器只支持已锁定的 N1 环境，可从 `ea3fae1`、`plugin-034fd40d155a`、`plugin-01e692e77660` 或 `plugin-e5af184be033` 升级，也可全新安装。其他主机可以复现源代码、编译和离线测试。其他内核或采集卡需要重新适配与验证。仓库只发布源码、补丁、页面截图和汇总数字。
 
-## 2026.12.29 版 · 安装、升级与卸载
+## V1.0 安装、升级与卸载
 
 > [!IMPORTANT]
-> 已完成 31 分钟辅助播放和直连短测，满帧与码率联合目标尚未通过。详见[实机数据与限制](../docs/n1-codec/LIVE-1229.zh-CN.md)。 安装仍需显式指定 `--accept-unverified`。
+> [ARM64 升级包](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v1.0) 需要下述基础模块和固件。用发布页 SHA256SUMS 校验后解压到空目录。先停止转码和预览，确认原驱动已恢复。旧版已开放 CPU 辅助时，在 current 目录执行 `python3 -IB upgrade.py assist-off`。详见[实机验收](../docs/n1-codec/V1.0.zh-CN.md)。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -21,7 +21,7 @@
 
 `assist-on`、`assist-off`、`rollback` 和 `uninstall` 在 `/opt/n1-codec-service/current` 中运行。所有命令都以 root 执行，并先停止转码。
 
-**升级已部署的 `e5af184`**
+**自行打包，使用升级包可直接跳到校验安装**
 
 ```sh
 # Repository root, clean checkout of the revision to install, engine already built.
@@ -37,17 +37,17 @@ python3 -B plugin/package.py --commit "$rev" \
 ```sh
 # On the N1 as root, in the directory where the archive was unpacked
 sha256sum --quiet -c SHA256SUMS
-python3 -IB upgrade.py check --accept-unverified
+python3 -IB upgrade.py check
 systemd-run --wait --collect --pipe -p RuntimeMaxSec=180 -p TimeoutStopSec=60 \
-  -p WorkingDirectory="$PWD" /usr/bin/python3 -IB upgrade.py install --accept-unverified
+  -p WorkingDirectory="$PWD" /usr/bin/python3 -IB upgrade.py install
 ```
 
-包内 `artifacts.json` 会把没有 N1 实测记录的引擎标为未验证，所以需要 `--accept-unverified`。两个标准模块仍按固定哈希核验，不能用这个选项放行。
+包内 `artifacts.json` 按文件角色和 SHA-256 识别经过实测的二进制。未知构建需要单独审核和显式指定 `--accept-unverified`，此选项不能绕过基础模块哈希核验。升级后要显示辅助开关，可在 current 目录执行 `python3 -IB upgrade.py assist-on`。
 
 **全新安装**　N1 需要匹配的内核、固件和采集卡，并已运行 OneKVM 容器。如果 `/opt/one-kvm/releases` 下没有标准模块，打包时加 `--reference 目录`。请替换示例地址和网段。
 
 ```sh
-python3 -IB upgrade.py install --new --bind 192.168.1.20 --allow 192.168.1.0/24 --accept-unverified
+python3 -IB upgrade.py install --new --bind 192.168.1.20 --allow 192.168.1.0/24
 ```
 
 **可选的守护模块**　先执行下面的命令，再在 N1 上用 [build.sh](profile/build.sh) 编译，打包时加 `--guard "$OUT/guard/venc-h264/amvenc_avc.ko"`。不带它时，CPU 辅助使用已验证的编码模块。
@@ -124,7 +124,7 @@ N1_ARM64_LIBS=/path/to/new/arm64-libs N1_CODEC_TARGET_DIR=/path/to/private-build
 
 从 [01e692e 的 Git 归档](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/01e692e77660f2d8db660da3d619788d09265e63) 在独立缓存重建，58 项 Python 测试、Node 播放测试、37 项本机 Rust 测试和单独启用的 UDP WebRTC 测试通过。QEMU 通过 37 项，网络测试只在本机执行。重建引擎和使用同一对已验证模块生成的升级包与部署版本逐字节相同。该比较复用了原模块，没有声明在不同工具链下可以重现相同内核二进制。
 
-## 针对已验证设备的打包和安装
+## 历史记录 · e5af184 的打包与启用
 
 在独立工作树检出 [N1 Studio 源码 e5af184](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/e5af184be03355600490f144be39a5f0b92fcb8e)。`VETTED` 指向已审核的模块对，`OUTSIDE` 指向仓库外目录。下列新版哈希来自本地打包。从该提交的 Git 归档独立重建后，两个升级包逐字节相同。[12 月 29 日实机验收](evidence/LIVE-20261229.zh-CN.md)确认部署和静态文件一致。
 

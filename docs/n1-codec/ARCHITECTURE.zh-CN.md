@@ -1,5 +1,7 @@
 # N1 独立视频服务原理
 
+> 本文保留早期设计与试验记录。当前版本请看 [V1.0 实机验收](V1.0.zh-CN.md)。
+
 [PSCALE 亮度滤波原始审阅与离线回归测试](VDEC-PSCALE-SHARP.zh-CN.md) · 现行增强档使用[带参数预检的模式 3 补丁](../../plugin/profile/vdec-pscale-sharp-luma.patch)。
 
 > [现行独立插件与操作说明](../../plugin/README.zh-CN.md) · [增强档实测](../../plugin/evidence/RESULTS.zh-CN.md) · 本文保留早期版本的设计和测试记录。

@@ -1,9 +1,11 @@
 # 独立审查与改动说明 · 2026-12-29
 
+> 本文保留早期设计与试验记录。当前版本请看 [V1.0 实机验收](V1.0.zh-CN.md)。
+
 [English](REVIEW.md) · [交接文档](HANDOFF.zh-CN.md) · [使用说明](../../plugin/README.zh-CN.md) · [构建与安装](../../plugin/BUILD.zh-CN.md)
 
 > [!IMPORTANT]
-> 已完成 31 分钟辅助播放和直连短测，满帧与码率联合目标尚未通过。详见[实机数据与限制](LIVE-1229.zh-CN.md)。 安装仍需显式指定 `--accept-unverified`。
+> 以下是旧版验收记录。发布包已经在 N1 实测，当前安装方法以[构建说明](../../plugin/BUILD.zh-CN.md)为准。
 
 ## 候选版上机记录
 

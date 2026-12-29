@@ -4,11 +4,11 @@
 
 本项目将 [devkeviny/meson-gxl-codecs](https://github.com/devkeviny/meson-gxl-codecs) 的 HCODEC 编码驱动适配到斐讯 N1（Amlogic S905D/GXL，ARM64）。模块 `amvenc_avc.ko` 通过 V4L2 M2M 接收 NV12 图像并输出 H.264。实测环境为 Armbian `26.11.4`、Linux `6.18.65-ophub` 和 One-KVM `0.2.9`。
 
-## N1 Studio · 独立 H.264 编码控制台
+## N1 Studio V1.0 · 独立 H.264 编码控制台
 
 **[CPU 按需辅助与关键帧保护](plugin/experiments/burst30/README.zh-CN.md) · [VDEC 尾延迟与 WebRTC 长测](plugin/experiments/tail30/README.zh-CN.md) · [自适应关键帧、文字锐度与 CMA 测试](plugin/experiments/risk30/README.zh-CN.md) · [第 120 / 165 帧报错与实拍对照（候选）](plugin/experiments/periodic30/README.zh-CN.md) · [快速上手与原理](plugin/README.zh-CN.md) · [实机数据](plugin/evidence/RESULTS.zh-CN.md) · [构建与回滚](plugin/BUILD.zh-CN.md) · [English](plugin/README.md)**
 
-N1 Studio 使用 **3390** 端口，OneKVM 0.2.9 保留原来的 **3389** 页面。日常桌面可选 **1080p30 硬件解码**，60 帧输入可选 **1080p60 混合解码**。两档增强默认关闭。选档不会自动取流，手动启动后才申请硬件。用完请点 **停止转码**，确认原驱动已恢复。
+先关闭 OneKVM 视频预览，保留登录。进入 3390 工作台，选「硬件解码」，打开「采集卡直连」「1080p30 硬解增强」和「动态 CPU 辅助」，再点「启动并播放」。用完点「停止转码」，确认原驱动已恢复。
 
 [![N1 Studio 桌面预览，包含播放器、解码选项和性能趋势](plugin/evidence/studio.png)](plugin/README.zh-CN.md)
 
@@ -16,15 +16,17 @@ N1 Studio 使用 **3390** 端口，OneKVM 0.2.9 保留原来的 **3389** 页面�
 
 桌面和手机预览均在本地使用模拟接口和此前合成测试的样本数据生成，不含采集画面。
 
-[12 月 29 日实机验收](plugin/evidence/LIVE-20261229.zh-CN.md)已确认部署。普通硬解实拍近一分钟，Chrome 平均呈现 **28.18 fps**。硬解增强两次出现编码错误，暂建议关闭增强。
+**实拍 32 分 23.6 秒** · Chrome 30.00 fps · 平均 H.264 2.756 Mbps · 整机 CPU 19.91% · 浏览器卡顿 1 次 · 无断流。3 Mbps 为平均目标，短时峰值 8.388 Mbps。
+
+[实机验收与限制](docs/n1-codec/V1.0.zh-CN.md) · [安装与回滚](plugin/BUILD.zh-CN.md) · [V1.0 下载](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v1.0)
 
 **2026-12-27 实机记录。** 相同合成 MJPEG 输入经 N1 硬件和局域网 WebRTC 到 Chrome，两档分别呈现 **29.95 / 59.65 fps**，平均视频净码率均约 **2.77 Mbps**。60 帧档中 13 / 2,664 张 P 帧超时。该次测试未验证真实 HDMI 长时运行。以下早期实拍和候选记录采用不同配置。
 
 ## N1 独立转码实测
 
-原版 OneKVM 输出纯 MJPEG，独立服务用 GXL VDEC 硬解，通过 DMA-BUF 把 I420 帧交给 HCODEC 硬编，再通过 WebRTC 播放 H.264。
+3390 控制台可从原版 OneKVM 读取 MJPEG，也可独占 UVC 采集卡。两条路径共用原版 3389 登录。直采增强把 VDEC 的 I420 帧通过 DMA-BUF 交给 HCODEC，再通过 WebRTC 送到浏览器。
 
-**[3390 采集卡直连开关与界面预览](docs/n1-codec/UVC-CONSOLE.zh-CN.md)** · 默认关闭，仅限 1080p30 硬解。这里记录早期候选，直连仍需另做实拍验收。
+[早期直连试验](docs/n1-codec/UVC-CONSOLE.zh-CN.md)
 
 [直采合并补丁、HCODEC 固定索引与对照结果](docs/n1-codec/UVC-IMPORTS.zh-CN.md)
 
