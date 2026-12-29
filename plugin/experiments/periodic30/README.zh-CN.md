@@ -1,6 +1,6 @@
 # 增强硬解 1080p30 的周期 IDR 超时
 
-[English](README.md) · [上次浏览器验收](../../evidence/LIVE-20261229.zh-CN.md) · [实测数字](runs.json) · [离线复核](verify.py)
+[English](README.md) · [上次浏览器验收](../../evidence/LIVE-20261229.zh-CN.md) · [实测数字](runs.json) · [离线复核](verify.py) · [自适应关键帧、文字锐度与 CMA 测试](../risk30/README.zh-CN.md)
 
 **候选补丁在固定故障样本上消除了第 120、165 帧的两次周期 IDR 超时。** 实拍约 40 秒，两组均完整输出 1,200 帧。候选平均 2.641 Mbps，但周期关键帧画质有损失，复杂输入仍会低于 30 fps。保留为隔离候选，现有安装包、模块校验值和服务默认行为不变。
 

@@ -1,6 +1,6 @@
 # Periodic IDR timeouts in enhanced 1080p30 hardware mode
 
-[中文](README.zh-CN.md) · [Previous browser trial](../../evidence/LIVE-20261229.md) · [Measurements](runs.json) · [Offline checks](verify.py)
+[中文](README.zh-CN.md) · [Previous browser trial](../../evidence/LIVE-20261229.md) · [Measurements](runs.json) · [Offline checks](verify.py) · [Adaptive IDRs, text quality and CMA](../risk30/README.md)
 
 **The candidate prevented both reproduced periodic IDR timeouts at sequences 120 and 165.** Each live arm delivered all 1,200 frames in about 40 seconds. The candidate averaged 2.641 Mbps. Periodic IDR quality fell, and a demanding synthetic scene still ran below 30 fps. This experiment leaves the installed package, module allowlist and defaults unchanged.
 

@@ -1,6 +1,6 @@
 # N1 Studio · Independent H.264 console
 
-[中文说明](README.zh-CN.md) · [Measurements and verification](evidence/RESULTS.md) · [Build and rollback](BUILD.md) · [HCODEC patch](profile/n1-gxl-stream.patch) · [VDEC patch](profile/vdec-pscale-sharp-luma.patch) · [Frames 120 and 165 · candidate and UVC results](experiments/periodic30/README.md)
+[中文说明](README.zh-CN.md) · [Measurements and verification](evidence/RESULTS.md) · [Build and rollback](BUILD.md) · [HCODEC patch](profile/n1-gxl-stream.patch) · [VDEC patch](profile/vdec-pscale-sharp-luma.patch) · [Frames 120 and 165 · candidate and UVC results](experiments/periodic30/README.md) · [Adaptive IDRs, text quality and CMA](experiments/risk30/README.md)
 
 On a Phicomm N1 (S905D / GXL), OneKVM supplies MJPEG and a separate service on port 3390 converts it to H.264 for the browser. The console requests video hardware only when a signed-in user starts transcoding. This interface update leaves OneKVM and the video drivers unchanged. After upgrading OneKVM, check that its session and video APIs still work with the console.
 

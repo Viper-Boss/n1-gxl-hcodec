@@ -1,0 +1,69 @@
+--- a/plugin/engine/src/parallel.rs
++++ b/plugin/engine/src/parallel.rs
+@@ -83,6 +83,7 @@
+ }
+ 
+ struct Decoded {
++    jpeg_size: usize,
+     received: Option<Instant>,
+     storage: FrameStorage,
+     bytes: [usize; 3],
+@@ -152,6 +153,7 @@
+             .ok_or_else(|| error("invalid VDEC buffer index"))?;
+         let bytes = decoder_plane_sizes(&decoded)?;
+         Ok(Some(Decoded {
++            jpeg_size: 0,
+             received: None,
+             storage: FrameStorage::Hardware {
+                 planes: dma,
+@@ -173,7 +175,11 @@
+                 let Some(decoded) = codec.decode_frame(&frame.data)? else {
+                     return Ok(None);
+                 };
+-                Self::wrap(device, planes, pts, decoded)
++                let mut slot = Self::wrap(device, planes, pts, decoded)?;
++                if let Some(ref mut packet) = slot {
++                    packet.jpeg_size = frame.data.len();
++                }
++                Ok(slot)
+             }
+             Self::Software { yuv, pool, sizes } => {
+                 let Some(mut lease) = reserved.or_else(|| SlotLease::checkout(pool)) else {
+@@ -183,6 +189,7 @@
+                     return Ok(None);
+                 }
+                 Ok(Some(Decoded {
++                    jpeg_size: 0,
+                     received: None,
+                     storage: FrameStorage::Software(lease),
+                     bytes: *sizes,
+@@ -465,6 +472,13 @@
+                             .as_ref()
+                             .is_some_and(|g| g.take(&mut last_request, started));
+                     let mut parts = crate::timing::Parts::default();
++                    // Only one synchronous submitter uses this encoder FD.
++                    if metrics.tuned && metrics.fps == 30 {
++                        if let Err(err) = encoder.set_jpeg_size(frame.jpeg_size) {
++                            mailbox.finish(Some(std::io::Error::other(err.to_string())));
++                            return;
++                        }
++                    }
+                     let mut result = encoder.encode_planes(
+                         match &frame.storage {
+                             FrameStorage::Hardware { _lease, .. } => Some(_lease.index),
+--- a/plugin/engine/src/mjpeg_h264_dmabuf.rs
++++ b/plugin/engine/src/mjpeg_h264_dmabuf.rs
+@@ -112,6 +112,13 @@
+ }
+ 
+ impl DmaH264Encoder {
++    // Experimental control on the paired 30 fps module only.
++    pub(super) fn set_jpeg_size(&self, bytes: usize) -> Result<()> {
++        const N1_JPEG_BYTES: u32 = 0x0098_2800;
++        let value = if (4..=1_048_576).contains(&bytes) { bytes as i32 } else { 0 };
++        set_control(&self.device, N1_JPEG_BYTES, value)
++    }
++
+     pub(super) fn open(
+         decoder: Option<&V4l2MjpegDecoder>,
+         path: &Path,
