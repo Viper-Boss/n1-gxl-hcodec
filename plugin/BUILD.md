@@ -7,7 +7,7 @@ The installer supports the pinned N1 host only, from the known releases `ea3fae1
 ## Release 2026.12.29 · install, upgrade, remove
 
 > [!IMPORTANT]
-> The engine, the guard module and the installer of this release were tested offline only. Nothing here has run on an N1 yet. See the [review and acceptance order](../docs/n1-codec/REVIEW.md). The section [Packaging and activation on a verified target](#packaging-and-activation-on-a-verified-target) below records the earlier `e5af184` release.
+> The candidate passed build and upgrade checks on the target N1. Playback acceptance is pending. See the [deployment record](../docs/n1-codec/REVIEW.md). The historical procedure below refers to e5af184.
 
 | Command | Effect |
 | --- | --- |
