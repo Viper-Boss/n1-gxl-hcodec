@@ -1,0 +1,566 @@
+{
+  "normal": {
+    "elapsed_ms": 629945,
+    "frames": 18197,
+    "mean_fps": 28.8866,
+    "mean_mbps": 3.4417,
+    "peak_mbps": 9.8596,
+    "errors": 0,
+    "drops": 1,
+    "p_frames": 17590,
+    "p_late": 22,
+    "p1_late": 22,
+    "p_cpu": 0,
+    "p_hw": 17590,
+    "idr_frames": 607,
+    "ingest_mean_us": 45208.3442,
+    "ingest_p95_upper_us": 56000,
+    "ingest_max_us": 86627,
+    "cma_min_bytes": 4755456,
+    "temperature_max_c": 50.0,
+    "rtp_timeouts": 0,
+    "rtp_drops": 0,
+    "n": 425,
+    "first": 193116,
+    "damaged": 0,
+    "recoveries": 0,
+    "usb_losses": 0,
+    "source_fps": 28.799,
+    "source_mbps": 60.98,
+    "hardware_ms": 29.281,
+    "encode_ms": 13.944,
+    "cpu_percent": 27.002,
+    "memory_bytes": 1076931885.176,
+    "pss_bytes": 21961142.513,
+    "rtp_mbps": 3.335,
+    "p95_upper_us": 16320,
+    "p_max_us": 37687,
+    "p1_max_us": 37687,
+    "drop_stages": {
+      "mailbox_drops": 0,
+      "scheduler_drops": 1,
+      "decode_drops": 0,
+      "ready_drops": 0
+    },
+    "lease": "restored",
+    "idr_guard": null,
+    "rtp_samples_with_send": 425,
+    "max_sample_gap_s": 1.055,
+    "intervals": [
+      {
+        "minute": 5,
+        "samples": 58,
+        "input_fps": 28.101,
+        "arrival_fps": 28.049,
+        "encoded_fps": 28.034,
+        "cpu_percent": 26.73
+      },
+      {
+        "minute": 6,
+        "samples": 59,
+        "input_fps": 29.244,
+        "arrival_fps": 29.26,
+        "encoded_fps": 29.265,
+        "cpu_percent": 26.8
+      },
+      {
+        "minute": 7,
+        "samples": 58,
+        "input_fps": 29.998,
+        "arrival_fps": 29.996,
+        "encoded_fps": 29.986,
+        "cpu_percent": 26.89
+      },
+      {
+        "minute": 8,
+        "samples": 58,
+        "input_fps": 26.773,
+        "arrival_fps": 26.733,
+        "encoded_fps": 26.733,
+        "cpu_percent": 26.87
+      },
+      {
+        "minute": 9,
+        "samples": 58,
+        "input_fps": 28.816,
+        "arrival_fps": 28.854,
+        "encoded_fps": 28.867,
+        "cpu_percent": 27.02
+      },
+      {
+        "minute": 10,
+        "samples": 58,
+        "input_fps": 29.686,
+        "arrival_fps": 29.712,
+        "encoded_fps": 29.688,
+        "cpu_percent": 26.36
+      }
+    ]
+  },
+  "enhanced": {
+    "elapsed_ms": 258646,
+    "frames": 3475,
+    "mean_fps": 13.4354,
+    "mean_mbps": 1.0316,
+    "peak_mbps": 4.2758,
+    "errors": 0,
+    "drops": 0,
+    "p_frames": 3445,
+    "p_late": 0,
+    "p1_late": 0,
+    "p_cpu": 0,
+    "p_hw": 3445,
+    "idr_frames": 30,
+    "ingest_mean_us": 43811.3436,
+    "ingest_p95_upper_us": 47100,
+    "ingest_max_us": 66355,
+    "cma_min_bytes": 10211328,
+    "temperature_max_c": 49.0,
+    "rtp_timeouts": 0,
+    "rtp_drops": 0,
+    "n": 249,
+    "first": 1005,
+    "damaged": 0,
+    "recoveries": 0,
+    "usb_losses": 0,
+    "source_fps": 13.549,
+    "source_mbps": 29.184,
+    "hardware_ms": 29.483,
+    "encode_ms": 13.15,
+    "cpu_percent": 21.686,
+    "memory_bytes": 1068822297.703,
+    "pss_bytes": 21229716.048,
+    "rtp_mbps": 1.046,
+    "p95_upper_us": 14090,
+    "p_max_us": 17482,
+    "p1_max_us": 15577,
+    "drop_stages": {
+      "mailbox_drops": 0,
+      "scheduler_drops": 0,
+      "decode_drops": 0,
+      "ready_drops": 0
+    },
+    "lease": "restored",
+    "idr_guard": null,
+    "rtp_samples_with_send": 248,
+    "max_sample_gap_s": 1.044,
+    "intervals": [
+      {
+        "minute": 1,
+        "samples": 58,
+        "input_fps": 14.293,
+        "arrival_fps": 14.512,
+        "encoded_fps": 14.238,
+        "cpu_percent": 20.74
+      },
+      {
+        "minute": 2,
+        "samples": 57,
+        "input_fps": 9.485,
+        "arrival_fps": 9.442,
+        "encoded_fps": 9.364,
+        "cpu_percent": 20.5
+      },
+      {
+        "minute": 3,
+        "samples": 59,
+        "input_fps": 13.573,
+        "arrival_fps": 13.294,
+        "encoded_fps": 13.54,
+        "cpu_percent": 22.37
+      },
+      {
+        "minute": 4,
+        "samples": 58,
+        "input_fps": 17.98,
+        "arrival_fps": 17.642,
+        "encoded_fps": 17.683,
+        "cpu_percent": 23.13
+      }
+    ]
+  },
+  "assist": {
+    "elapsed_ms": 1865070,
+    "frames": 17046,
+    "mean_fps": 9.1396,
+    "mean_mbps": 0.7466,
+    "peak_mbps": 5.4756,
+    "errors": 0,
+    "drops": 1,
+    "p_frames": 16903,
+    "p_late": 0,
+    "p1_late": 0,
+    "p_cpu": 90,
+    "p_hw": 16813,
+    "idr_frames": 143,
+    "ingest_mean_us": 44056.1019,
+    "ingest_p95_upper_us": 47200,
+    "ingest_max_us": 74280,
+    "cma_min_bytes": 8540160,
+    "temperature_max_c": 50.0,
+    "rtp_timeouts": 0,
+    "rtp_drops": 0,
+    "n": 1800,
+    "first": 1000,
+    "damaged": 0,
+    "recoveries": 0,
+    "usb_losses": 0,
+    "source_fps": 9.174,
+    "source_mbps": 20.168,
+    "hardware_ms": 29.74,
+    "software_ms": 42.32,
+    "encode_ms": 13.258,
+    "cpu_percent": 21.238,
+    "memory_bytes": 1076026288.356,
+    "pss_bytes": 22790476.231,
+    "rtp_mbps": 0.761,
+    "p95_upper_us": 14220,
+    "p_max_us": 17507,
+    "p1_max_us": 16890,
+    "drop_stages": {
+      "mailbox_drops": 1,
+      "scheduler_drops": 0,
+      "decode_drops": 0,
+      "ready_drops": 0
+    },
+    "lease": "restored",
+    "idr_guard": {
+      "idr_stalls": 0,
+      "idr_retries": 0,
+      "guarded_idrs": 143
+    },
+    "rtp_samples_with_send": 1799,
+    "max_sample_gap_s": 1.056,
+    "intervals": [
+      {
+        "minute": 1,
+        "samples": 57,
+        "input_fps": 8.125,
+        "arrival_fps": 8.164,
+        "encoded_fps": 8.096,
+        "cpu_percent": 20.98
+      },
+      {
+        "minute": 2,
+        "samples": 59,
+        "input_fps": 8.369,
+        "arrival_fps": 8.329,
+        "encoded_fps": 8.279,
+        "cpu_percent": 20.36
+      },
+      {
+        "minute": 3,
+        "samples": 57,
+        "input_fps": 8.458,
+        "arrival_fps": 8.298,
+        "encoded_fps": 8.211,
+        "cpu_percent": 20.95
+      },
+      {
+        "minute": 4,
+        "samples": 58,
+        "input_fps": 8.113,
+        "arrival_fps": 8.054,
+        "encoded_fps": 8.116,
+        "cpu_percent": 20.81
+      },
+      {
+        "minute": 5,
+        "samples": 59,
+        "input_fps": 7.592,
+        "arrival_fps": 7.707,
+        "encoded_fps": 7.674,
+        "cpu_percent": 21.25
+      },
+      {
+        "minute": 6,
+        "samples": 57,
+        "input_fps": 20.41,
+        "arrival_fps": 20.603,
+        "encoded_fps": 20.676,
+        "cpu_percent": 23.54
+      },
+      {
+        "minute": 7,
+        "samples": 58,
+        "input_fps": 8.245,
+        "arrival_fps": 8.32,
+        "encoded_fps": 8.218,
+        "cpu_percent": 21.11
+      },
+      {
+        "minute": 8,
+        "samples": 59,
+        "input_fps": 7.649,
+        "arrival_fps": 7.742,
+        "encoded_fps": 7.71,
+        "cpu_percent": 20.78
+      },
+      {
+        "minute": 9,
+        "samples": 57,
+        "input_fps": 4.228,
+        "arrival_fps": 4.45,
+        "encoded_fps": 4.176,
+        "cpu_percent": 19.36
+      },
+      {
+        "minute": 10,
+        "samples": 58,
+        "input_fps": 5.167,
+        "arrival_fps": 5.175,
+        "encoded_fps": 5.122,
+        "cpu_percent": 19.66
+      },
+      {
+        "minute": 11,
+        "samples": 58,
+        "input_fps": 8.037,
+        "arrival_fps": 8.119,
+        "encoded_fps": 8.068,
+        "cpu_percent": 21.53
+      },
+      {
+        "minute": 12,
+        "samples": 57,
+        "input_fps": 5.101,
+        "arrival_fps": 5.107,
+        "encoded_fps": 5.095,
+        "cpu_percent": 19.87
+      },
+      {
+        "minute": 13,
+        "samples": 58,
+        "input_fps": 5.115,
+        "arrival_fps": 5.12,
+        "encoded_fps": 5.154,
+        "cpu_percent": 20.41
+      },
+      {
+        "minute": 14,
+        "samples": 58,
+        "input_fps": 5.053,
+        "arrival_fps": 5.128,
+        "encoded_fps": 5.076,
+        "cpu_percent": 19.56
+      },
+      {
+        "minute": 15,
+        "samples": 58,
+        "input_fps": 7.046,
+        "arrival_fps": 7.016,
+        "encoded_fps": 7.077,
+        "cpu_percent": 20.94
+      },
+      {
+        "minute": 16,
+        "samples": 59,
+        "input_fps": 18.644,
+        "arrival_fps": 18.699,
+        "encoded_fps": 18.661,
+        "cpu_percent": 24.31
+      },
+      {
+        "minute": 17,
+        "samples": 57,
+        "input_fps": 16.206,
+        "arrival_fps": 16.375,
+        "encoded_fps": 16.085,
+        "cpu_percent": 22.62
+      },
+      {
+        "minute": 18,
+        "samples": 58,
+        "input_fps": 10.512,
+        "arrival_fps": 10.559,
+        "encoded_fps": 10.529,
+        "cpu_percent": 21.65
+      },
+      {
+        "minute": 19,
+        "samples": 59,
+        "input_fps": 10.17,
+        "arrival_fps": 10.169,
+        "encoded_fps": 10.186,
+        "cpu_percent": 22.89
+      },
+      {
+        "minute": 20,
+        "samples": 57,
+        "input_fps": 9.249,
+        "arrival_fps": 9.263,
+        "encoded_fps": 9.243,
+        "cpu_percent": 21.44
+      },
+      {
+        "minute": 21,
+        "samples": 59,
+        "input_fps": 10.123,
+        "arrival_fps": 10.14,
+        "encoded_fps": 10.133,
+        "cpu_percent": 22.36
+      },
+      {
+        "minute": 22,
+        "samples": 57,
+        "input_fps": 8.764,
+        "arrival_fps": 8.77,
+        "encoded_fps": 8.806,
+        "cpu_percent": 21.92
+      },
+      {
+        "minute": 23,
+        "samples": 58,
+        "input_fps": 11.608,
+        "arrival_fps": 11.681,
+        "encoded_fps": 11.494,
+        "cpu_percent": 20.25
+      },
+      {
+        "minute": 24,
+        "samples": 58,
+        "input_fps": 9.845,
+        "arrival_fps": 9.826,
+        "encoded_fps": 9.809,
+        "cpu_percent": 19.68
+      },
+      {
+        "minute": 25,
+        "samples": 58,
+        "input_fps": 9.084,
+        "arrival_fps": 9.1,
+        "encoded_fps": 9.086,
+        "cpu_percent": 22.07
+      },
+      {
+        "minute": 26,
+        "samples": 58,
+        "input_fps": 19.382,
+        "arrival_fps": 19.182,
+        "encoded_fps": 19.271,
+        "cpu_percent": 26.15
+      },
+      {
+        "minute": 27,
+        "samples": 57,
+        "input_fps": 7.009,
+        "arrival_fps": 7.008,
+        "encoded_fps": 6.731,
+        "cpu_percent": 20.02
+      },
+      {
+        "minute": 28,
+        "samples": 59,
+        "input_fps": 6.833,
+        "arrival_fps": 6.845,
+        "encoded_fps": 6.811,
+        "cpu_percent": 20.77
+      },
+      {
+        "minute": 29,
+        "samples": 57,
+        "input_fps": 6.479,
+        "arrival_fps": 6.501,
+        "encoded_fps": 6.458,
+        "cpu_percent": 20.19
+      },
+      {
+        "minute": 30,
+        "samples": 58,
+        "input_fps": 6.972,
+        "arrival_fps": 6.984,
+        "encoded_fps": 6.972,
+        "cpu_percent": 20.78
+      },
+      {
+        "minute": 31,
+        "samples": 58,
+        "input_fps": 6.957,
+        "arrival_fps": 7.043,
+        "encoded_fps": 6.951,
+        "cpu_percent": 20.06
+      }
+    ],
+    "chrome": {
+      "elapsed_s": 1862.6,
+      "foreground_fps": 9.06,
+      "freezes": 538,
+      "decode_ms": 0.33,
+      "jitter_buffer_ms": 18.87
+    },
+    "uvc_window": {
+      "seconds": 60.086,
+      "frames": 1803,
+      "invalid": 0,
+      "errors": 0,
+      "engine_frame_delta": 507,
+      "engine_elapsed_delta_ms": 60507,
+      "additional_drops": 0
+    }
+  },
+  "direct": {
+    "elapsed_ms": 85040,
+    "frames": 2548,
+    "mean_fps": 29.9624,
+    "mean_mbps": 3.1744,
+    "peak_mbps": 5.0974,
+    "errors": 0,
+    "drops": 0,
+    "p_frames": 2463,
+    "p_late": 4,
+    "p1_late": 4,
+    "p_cpu": 0,
+    "p_hw": 2463,
+    "idr_frames": 85,
+    "ingest_mean_us": null,
+    "ingest_p95_upper_us": null,
+    "ingest_max_us": null,
+    "cma_min_bytes": 7356416,
+    "temperature_max_c": 48.0,
+    "rtp_timeouts": 0,
+    "rtp_drops": 0,
+    "n": 81,
+    "first": 1003,
+    "damaged": 0,
+    "recoveries": 0,
+    "usb_losses": 0,
+    "source_fps": 30.006,
+    "source_mbps": 63.27,
+    "hardware_ms": 28.813,
+    "encode_ms": 13.868,
+    "cpu_percent": 18.959,
+    "memory_bytes": 1090598027.062,
+    "pss_bytes": 27672070.321,
+    "rtp_mbps": 3.132,
+    "p95_upper_us": 14920,
+    "p_max_us": 35343,
+    "p1_max_us": 35343,
+    "drop_stages": {
+      "mailbox_drops": 0,
+      "scheduler_drops": 0,
+      "decode_drops": 0,
+      "ready_drops": 0
+    },
+    "lease": "restored",
+    "idr_guard": null,
+    "rtp_samples_with_send": 78,
+    "max_sample_gap_s": 1.046,
+    "intervals": [
+      {
+        "minute": 1,
+        "samples": 58,
+        "input_fps": 30.007,
+        "arrival_fps": null,
+        "encoded_fps": 30.004,
+        "cpu_percent": 18.64
+      }
+    ],
+    "chrome": {
+      "elapsed_s": 81.1,
+      "foreground_fps": 29.94,
+      "freezes": 0,
+      "decode_ms": 0.3,
+      "jitter_buffer_ms": 30.49
+    }
+  }
+}

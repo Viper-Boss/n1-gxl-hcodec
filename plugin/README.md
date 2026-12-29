@@ -10,9 +10,9 @@ On a Phicomm N1 (S905D / GXL), OneKVM supplies MJPEG and a separate service on p
 
 [December 29 device acceptance](evidence/LIVE-20261229.md) confirmed deployment. Chrome presented **28.18 fps** in a one-minute live run with standard hardware decoding. Both enhanced runs encountered an encoder error. Leave enhancement off for now.
 
-## New in 2026.12.29 · installed, playback acceptance pending
+## New in 2026.12.29 · candidate
 
-See the [deployment record](../docs/n1-codec/REVIEW.md) for scope and acceptance order.
+Assisted playback completed 31 minutes. Direct capture passed a short playback check. The combined frame rate and bitrate target remains open. See [live results and limits](../docs/n1-codec/LIVE-1229.md).
 
 - **Recovery.** A run that already produced a picture is restarted at most 5 times in a row after a fault, and only once the stock driver is confirmed. An unplugged card is waited for, then the page resumes playback. **停止转码** (stop) cancels recovery at once.
 - **Capture card detection.** Devices are found by USB identity and driver name instead of fixed `/dev/video` numbers. If none or more than one matches, the start is refused with a reason.

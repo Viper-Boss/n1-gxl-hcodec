@@ -3,7 +3,7 @@
 [中文](REVIEW.zh-CN.md) · [Handoff (Chinese)](HANDOFF.zh-CN.md) · [Guide](../../plugin/README.md) · [Build and install](../../plugin/BUILD.md)
 
 > [!IMPORTANT]
-> **Candidate 1831b3577382 passed installation checks on an N1. Playback acceptance is pending.** The original PR review was offline. CPU assist stays off by default. Packages containing untested binaries still require explicit `--accept-unverified`.
+> Assisted playback completed 31 minutes. Direct capture passed a short playback check. The combined frame rate and bitrate target remains open. See [live results and limits](LIVE-1229.md). Installation still requires `--accept-unverified`.
 
 ## Candidate deployment record
 
@@ -13,7 +13,7 @@
 | Follow-up fixes | Atomic ownership of the fresh install directory, maintenance after a terminal fault with confirmed handback, and legacy video node checks before rollback. All three new regressions passed, bringing the Python suite to 95 |
 | Build | Isolated on-device builds for standard HCODEC, VDEC and optional guard HCODEC passed MODPOST without build warnings. Architecture, vermagic, dependencies and firmware declarations checked |
 | Install | Reused the two standard modules from e5af184. Verified a backup off-device and retained the rollback chain. Installation took 9.417 seconds. Web assets, service, hardware socket and device discovery passed checks. Stock decoder present and encoder unloaded at completion. OneKVM startup time and restart count unchanged |
-| Scope | These checks exclude live playback, USB reconnection, engine recovery and the uninterrupted 30-minute run. Historical measurements do not qualify this release |
+| Follow-up | Engine recovery, soak, rollback and reinstall completed. Physical USB reconnection pending. Original offline review follows |
 
 **Retest controls**. With the guard installed, enhanced hardware and assist select different encoders. To isolate CPU effects, keep the same module and compare F/B and R/C as in the [four-arm experiment](../../plugin/experiments/burst30/README.md). Before rolling back to e5af184, withdraw assist and verify idle hardware with decoder, capture and metadata on video0, video1 and video2 respectively. Investigate missing or renumbered devices before switching.
 

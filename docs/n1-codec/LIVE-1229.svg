@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 396" role="img" aria-labelledby="t d"><title id="t">N1 assisted playback, 31 complete minutes</title><desc id="d">MJPEG arrival and H.264 output track each other, both below the requested 30 fps.</desc><rect width="980" height="396" rx="20" fill="#10202a"/><g font-family="Segoe UI,Arial,sans-serif" fill="#e7f3f8">
+<text x="40" y="44" font-size="24" fill="#f2f7f9" font-weight="600">N1   /   1080p   ·   Assisted playback</text>
+<text x="40" y="72" font-size="16" fill="#a9c0cc" font-weight="400">Frames per second   /   31 complete minutes</text>
+<text x="590" y="46" font-size="16" fill="#6de2c1" font-weight="400">●  MJPEG arrival</text>
+<text x="759" y="46" font-size="16" fill="#ffc35c" font-weight="400">◆  H.264 output</text>
+<path d="M72 313 H932" stroke="#395360" stroke-dasharray="0"/>
+<text x="37" y="318" font-size="15" fill="#a9c0cc" font-weight="400">0</text>
+<path d="M72 278 H932" stroke="#395360" stroke-dasharray="0"/>
+<text x="37" y="283" font-size="15" fill="#a9c0cc" font-weight="400">5</text>
+<path d="M72 243 H932" stroke="#395360" stroke-dasharray="0"/>
+<text x="37" y="248" font-size="15" fill="#a9c0cc" font-weight="400">10</text>
+<path d="M72 208 H932" stroke="#395360" stroke-dasharray="0"/>
+<text x="37" y="213" font-size="15" fill="#a9c0cc" font-weight="400">15</text>
+<path d="M72 173 H932" stroke="#395360" stroke-dasharray="0"/>
+<text x="37" y="178" font-size="15" fill="#a9c0cc" font-weight="400">20</text>
+<path d="M72 138 H932" stroke="#395360" stroke-dasharray="0"/>
+<text x="37" y="143" font-size="15" fill="#a9c0cc" font-weight="400">25</text>
+<path d="M72 103 H932" stroke="#395360" stroke-dasharray="4"/>
+<text x="37" y="108" font-size="15" fill="#a9c0cc" font-weight="400">30</text>
+<text x="838" y="95" font-size="14" fill="#a9c0cc" font-weight="400">30 fps target</text>
+<text x="67" y="339" font-size="15" fill="#a9c0cc" font-weight="400">1</text>
+<text x="182" y="339" font-size="15" fill="#a9c0cc" font-weight="400">5</text>
+<text x="325" y="339" font-size="15" fill="#a9c0cc" font-weight="400">10</text>
+<text x="468" y="339" font-size="15" fill="#a9c0cc" font-weight="400">15</text>
+<text x="612" y="339" font-size="15" fill="#a9c0cc" font-weight="400">20</text>
+<text x="755" y="339" font-size="15" fill="#a9c0cc" font-weight="400">25</text>
+<text x="927" y="339" font-size="15" fill="#a9c0cc" font-weight="400">31</text>
+<text x="40" y="374" font-size="15" fill="#a9c0cc" font-weight="400">Minute of playback   ·   MJPEG via OneKVM   ·   Guard enabled   ·   No restarts</text>
+<polyline points="72.0,255.9 100.7,254.7 129.3,254.9 158.0,256.6 186.7,259.1 215.3,168.8 244.0,254.8 272.7,258.8 301.3,281.9 330.0,276.8 358.7,256.2 387.3,277.3 416.0,277.2 444.7,277.1 473.3,263.9 502.0,182.1 530.7,198.4 559.3,239.1 588.0,241.8 616.7,248.2 645.3,242.0 674.0,251.6 702.7,231.2 731.3,244.2 760.0,249.3 788.7,178.7 817.3,263.9 846.0,265.1 874.7,267.5 903.3,264.1 932.0,263.7" fill="none" stroke="#6de2c1" stroke-width="3.5" stroke-linejoin="round"/>
+<path d="M72.0 251.3 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M100.7 250.0 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M129.3 250.5 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M158.0 251.2 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M186.7 254.3 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M215.3 163.3 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M244.0 250.5 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M272.7 254.0 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M301.3 278.8 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M330.0 272.1 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M358.7 251.5 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M387.3 272.3 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M416.0 271.9 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M444.7 272.5 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M473.3 258.5 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M502.0 177.4 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M530.7 195.4 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M559.3 234.3 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M588.0 236.7 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M616.7 243.3 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M645.3 237.1 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M674.0 246.4 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M702.7 227.5 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M731.3 239.3 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M760.0 244.4 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M788.7 173.1 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M817.3 260.9 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M846.0 260.3 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M874.7 262.8 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M903.3 259.2 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+<path d="M932.0 259.3 l5 5 -5 5 -5 -5Z" fill="#ffc35c" stroke="#10202a"/>
+</g></svg>

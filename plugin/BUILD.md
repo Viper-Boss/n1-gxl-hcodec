@@ -7,7 +7,7 @@ The installer supports the pinned N1 host only, from the known releases `ea3fae1
 ## Release 2026.12.29 · install, upgrade, remove
 
 > [!IMPORTANT]
-> The candidate passed build and upgrade checks on the target N1. Playback acceptance is pending. See the [deployment record](../docs/n1-codec/REVIEW.md). The historical procedure below refers to e5af184.
+> Assisted playback completed 31 minutes. Direct capture passed a short playback check. The combined frame rate and bitrate target remains open. See [live results and limits](../docs/n1-codec/LIVE-1229.md). Installation still requires `--accept-unverified`.
 
 | Command | Effect |
 | --- | --- |
