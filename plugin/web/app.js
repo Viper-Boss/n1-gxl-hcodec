@@ -339,7 +339,7 @@ function updateAssist(status) {
   if (busy) assist.checked = !!status.assist30_active;
   else if (assist.disabled) assist.checked = false;
   byId("assist-caption").textContent = !busy && !tuned.checked ? "需先开启 1080p30 硬解增强"
-    : "硬解忙时由 CPU 接手，未完成实机验收";
+    : "硬解忙时由一个 CPU 线程接手";
 }
 
 function stability(status) {
@@ -425,7 +425,7 @@ function diagnostics(status) {
     restored:"原驱动已恢复", unconfirmed:"恢复未确认", external:"外部管理"};
   value("version", status.version ? "· v" + status.version : "");
   value("lease-state", labels[status.lease] ?? "—", status.lease === "unconfirmed");
-  value("profile", status.assist30_active ? "硬解增强 + CPU 辅助 · 候选" : status.hardware30_active ? "硬解增强 · 30 fps 目标" : status.hybrid60_active ? "混合增强 · 60 fps 目标" :
+  value("profile", status.assist30_active ? (status.direct_active ? "直采增强 + CPU 辅助" : "硬解增强 + CPU 辅助") : status.hardware30_active ? (status.direct_active ? "直采增强 · 30 fps 目标" : "硬解增强 · 30 fps 目标") : status.hybrid60_active ? "混合增强 · 60 fps 目标" :
     (status.direct_active ? "USB 直采" : "独立按需转码"));
   meterValue("temperature", host.temperature_c, "°C", 1, host.temperature_c >= 70);
   value("hot", totals.temperature_max_c != null
@@ -492,7 +492,7 @@ function diagnostics(status) {
     if (browser) value("recap-viewer", "本页前台统计 · " + format(browser.sampled_s, "秒") +
        " · 呈现 " + format(browser.presented_fps,"fps",2) + " · 单帧解码 " + format(browser.decode_ms,"ms",2) +
        " · 抖动缓冲 " + format(browser.jitter_buffer_ms,"ms",2) + " · 卡顿 " + (browser.freezes ?? "—"));
-    value("recap-text", [last.tuned ? (last.assist ? "硬解增强 + CPU 辅助" : last.mode === "hardware" ? "硬解增强" : "混合增强") : modeLabels[last.mode],
+    value("recap-text", [last.tuned ? ((last.direct ? "直采增强" : last.mode === "hardware" ? "硬解增强" : "混合增强") + (last.assist ? " + CPU 辅助" : "")) : modeLabels[last.mode],
       format(last.elapsed_ms / 1000, "秒"), last.frames + " 帧", format(last.mean_fps,"fps",2),
       format(last.mean_mbps,"Mbps",2), "P 帧超时 " + last.p_late + "/" + last.p_frames,
       "整场 P95 " + ms(last.p95_upper_us), "丢帧 " + last.drops, "编码失败 " + last.errors,

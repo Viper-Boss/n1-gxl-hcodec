@@ -481,9 +481,16 @@ class PackageTests(unittest.TestCase):
                 source = u.HERE / ("systemd/" + name if name == u.EXTRA.name else name)
                 target = here / ("systemd/" + name if name == u.EXTRA.name else name)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(source.read_bytes() if source.is_file() else modules["engine"])
+                # A previous build can leave a verified ARM64 binary in the source tree.
+                target.write_bytes(modules["engine"] if name == package.ENGINE or not source.is_file()
+                                   else source.read_bytes())
             with patch.multiple(package, PROFILE_HASHES=pins, HERE=here):
                 files = package.contents("a" * 40, root / "enc", root / "dec", root / "guard")
+                engine, guard = (package.sha(modules[key]) for key in ("engine", "guard"))
+                for enc, mod, expected in [(engine, guard, []), (guard, engine, ["amvenc_avc-guard.ko", package.ENGINE])]:
+                    with patch.multiple(package, VERIFIED_ENGINES={enc}, VERIFIED_GUARDS={mod}):
+                        known = package.contents("b" * 40, root / "enc", root / "dec", root / "guard")
+                        self.assertEqual(u.unverified(json.loads(known[u.CATALOG])), expected)
                 with self.assertRaisesRegex(ValueError, "separate build review"):
                     package.contents("a" * 40, root / "guard", root / "dec")
                 package.write(files, root / "x.tar.gz")

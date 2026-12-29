@@ -13,7 +13,11 @@ from upgrade import CATALOG, FILES, HERE, OPTIONAL
 
 # Engine builds that passed a run on the N1. Any other build is packaged as
 # unverified, and the installer then asks for --accept-unverified.
-VERIFIED_ENGINES = {"47f42c780002ed109d879b42e9a286b9191b0a420557d159a901bdf49779b63b"}
+VERIFIED_ENGINES = {
+    "47f42c780002ed109d879b42e9a286b9191b0a420557d159a901bdf49779b63b",
+    "f8518674fe5decaced902e74d7a8bd785b9dec94de20a799476bbca0411f153a",
+}
+VERIFIED_GUARDS = {"86c3cc1bfdb8e62b66194db2e99fb9b64957a279f481118bb7fd4ba1036e138a"}
 ENGINE = "n1-codec-engine-arm64"
 GUARD = "profile/amvenc_avc-guard.ko"
 
@@ -59,8 +63,8 @@ def contents(commit, hcodec, vdec, guard=None, reference=None):
         elif b"\r" in data or b"\0" in data:
             raise ValueError("expected LF source " + name)
         if name in (ENGINE, GUARD):
-            # No guard build has run on the N1 yet, so none is verified.
-            artifacts[Path(name).name] = {"sha256": sha(data), "verified_on_hardware": sha(data) in VERIFIED_ENGINES}
+            known = VERIFIED_ENGINES if name == ENGINE else VERIFIED_GUARDS
+            artifacts[Path(name).name] = {"sha256": sha(data), "verified_on_hardware": sha(data) in known}
         result[name] = data
     result[CATALOG] = (json.dumps(artifacts, indent=2, sort_keys=True) + "\n").encode("ascii")
     result["SHA256SUMS"] = "".join(sha(data) + "  " + name + "\n"
@@ -92,7 +96,7 @@ if __name__ == "__main__":
     cli.add_argument("--commit", required=True)
     cli.add_argument("--hcodec", type=Path, required=True)
     cli.add_argument("--vdec", type=Path, required=True)
-    cli.add_argument("--guard", type=Path, help="CANDIDATE amvenc_avc.ko from profile/apply.py --guard")
+    cli.add_argument("--guard", type=Path, help="Optional amvenc_avc.ko from profile/apply.py --guard")
     cli.add_argument("--reference", type=Path,
                      help="directory with the pinned standard modules, for an N1 that lacks them")
     cli.add_argument("archive", type=Path, help="new tar.gz path outside the repository")

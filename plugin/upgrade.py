@@ -598,7 +598,7 @@ def assist(enable):
             if os.path.lexists(ASSIST) == enable:
                 apply(not enable)
             raise
-    print("CPU assist offered in the console, off by default. Not verified on hardware" if enable
+    print("CPU assist offered in the console, off by default" if enable
           else "CPU assist withdrawn", flush=True)
 
 
