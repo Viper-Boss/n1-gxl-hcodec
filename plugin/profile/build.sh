@@ -14,9 +14,17 @@ grep -x 'CONFIG_VIDEOBUF2_VMALLOC=y' "$headers/.config"
 grep -x 'CONFIG_VIDEO_MESON_VDEC=m' "$headers/.config"
 sha256sum -c "$tools/source.sha256" "$tools/vdec-patched.sha256"
 "${CROSS_COMPILE:-}gcc" --version | grep -F '15.3.Rel2 (Build arm-15.181)) 15.3.1'
-for sub in venc-h264 vdec; do
+subs="venc-h264 vdec"
+mods="venc-h264/amvenc_avc.ko vdec/meson-vdec.ko"
+if test -d guard; then
+    # Optional candidate from apply.py --guard. Never replaces the verified encoder.
+    (cd guard && sha256sum -c "$tools/source-guard.sha256")
+    subs="$subs guard/venc-h264"
+    mods="$mods guard/venc-h264/amvenc_avc.ko"
+fi
+for sub in $subs; do
     test ! -e "$sub/Module.symvers"
-    log="$sub.build.log"
+    log="$(echo "$sub" | tr / -).build.log"
     if ! make --no-print-directory -j2 -C "$headers" M="$PWD/$sub" "CROSS_COMPILE=${CROSS_COMPILE:-}" modules >"$log" 2>&1; then
         tail -60 "$log" >&2
         exit 1
@@ -26,7 +34,10 @@ for sub in venc-h264 vdec; do
 done
 modinfo -F parm venc-h264/amvenc_avc.ko | grep '^n1_stream_fps:'
 modinfo -F parm vdec/meson-vdec.ko | grep '^mjpeg_pscale_filter:'
-for mod in venc-h264/amvenc_avc.ko vdec/meson-vdec.ko; do
+if test -d guard; then
+    modinfo -F parm guard/venc-h264/amvenc_avc.ko | grep '^n1_risk_flags:'
+fi
+for mod in $mods; do
     readelf -h "$mod" | grep 'Machine:.*AArch64'
     modinfo -F vermagic "$mod" | grep '^6\.18\.65-ophub '
     sha256sum "$mod"

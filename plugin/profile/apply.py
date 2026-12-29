@@ -3,6 +3,7 @@ import argparse
 import hashlib
 from pathlib import Path
 import re
+import shutil
 import subprocess
 
 HERE = Path(__file__).resolve().parent
@@ -52,13 +53,19 @@ def verify(root, directory, entries):
     print("Verified", len(entries), "files in", root / directory)
 
 
-def apply(root, vdec_source=None):
+def apply(root, vdec_source=None, guard=False):
     root = root.resolve()
     root.mkdir(parents=True, exist_ok=False)
     enc = records("source.sha256", "venc-h264")
     copy_source(root, "venc-h264", PROJECT / "venc-h264", enc, False)
     patch(root, HERE / "n1-gxl-stream.patch", 1)
     verify(root, "venc-h264", enc)
+    if guard:
+        # A separate tree next to the verified encoder, which stays untouched.
+        (root / "guard").mkdir()
+        shutil.copytree(root / "venc-h264", root / "guard/venc-h264")
+        patch(root / "guard", HERE / "n1-gxl-guard.patch", 1)
+        verify(root / "guard", "venc-h264", records("source-guard.sha256", "venc-h264"))
     if vdec_source is not None:
         base = records("vdec-base.sha256", "vdec")
         copy_source(root, "vdec", vdec_source, base, True)
@@ -71,5 +78,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("destination", type=Path, help="new, non-existent directory outside the repository")
     cli.add_argument("--vdec-source", type=Path, help="pristine ophub drivers/staging/media/meson/vdec directory")
+    cli.add_argument("--guard", action="store_true",
+                     help="also write guard/venc-h264, the CANDIDATE encoder with the adaptive IDR guard")
     args = cli.parse_args()
-    apply(args.destination, args.vdec_source)
+    apply(args.destination, args.vdec_source, args.guard)
