@@ -1,0 +1,1393 @@
+{
+  "pattern": {
+    "observe": {
+      "before": {
+        "preflight": true,
+        "arm": "observe",
+        "mode": "natural",
+        "cma": {
+          "free": 748,
+          "fail": 0,
+          "success": 8810
+        },
+        "temp": 45000
+      },
+      "samples": [
+        {
+          "seq": 0,
+          "quality": [
+            [
+              29.9312,
+              0.982,
+              0.8933
+            ],
+            [
+              30.8478,
+              0.983141,
+              0.91321
+            ],
+            [
+              30.9574,
+              0.983065,
+              0.916
+            ],
+            [
+              31.6244,
+              0.983987,
+              0.92991
+            ]
+          ]
+        },
+        {
+          "seq": 120,
+          "quality": [
+            [
+              33.1257,
+              0.990296,
+              0.92231
+            ],
+            [
+              36.0647,
+              0.993308,
+              0.95992
+            ],
+            [
+              35.9144,
+              0.992951,
+              0.95905
+            ],
+            [
+              36.0079,
+              0.992506,
+              0.95969
+            ]
+          ]
+        }
+      ],
+      "run": {
+        "arm": "observe",
+        "mode": "natural",
+        "in_count": 210,
+        "out_count": 209,
+        "avg_ms": 57.657,
+        "p95_ms": 70.762,
+        "max_ms": 155.578,
+        "cpu": 18.84,
+        "cma_min": 392,
+        "temp": 44000,
+        "camera": [],
+        "stats": {
+          "sample_ms": 6968,
+          "input_frames": 210,
+          "input_bytes": 64057156,
+          "mailbox_drops": 0,
+          "hardware_decoded": 209,
+          "hardware_decode_us": 6857300,
+          "encoder_input_frames": 209,
+          "h264_frames": 209,
+          "h264_encode_us": 3229720,
+          "h264_bytes": 2406064,
+          "cpu_decoded": 0,
+          "cpu_decode_us": 0,
+          "cpu_time_us": 0,
+          "cpu_worker_frames": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "scheduler_drops": 1,
+          "decode_drops": 0,
+          "ready_drops": 0,
+          "encode_errors": 0
+        },
+        "events": [
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=38 ret=0 bytes=145371 stalled=0 retry=0",
+          "n1gop frame seq=120 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=198406 stalled=0 retry=0"
+        ],
+        "key_index": [
+          0,
+          120
+        ],
+        "output_span_s": 6.861,
+        "first_last_fps": 30.316,
+        "nominal_input_window_mbps": 2.7498
+      },
+      "rollback": {
+        "stock": true,
+        "unchanged": true,
+        "cma": {
+          "free": 23456,
+          "fail": 0,
+          "success": 8827
+        },
+        "warning_count": 0,
+        "unexpected": 0
+      }
+    },
+    "protect": {
+      "before": {
+        "preflight": true,
+        "arm": "protect",
+        "mode": "natural",
+        "cma": {
+          "free": 36704,
+          "fail": 0,
+          "success": 8827
+        },
+        "temp": 45000
+      },
+      "samples": [
+        {
+          "seq": 0,
+          "quality": [
+            [
+              29.9312,
+              0.982,
+              0.8933
+            ],
+            [
+              30.8511,
+              0.983137,
+              0.91325
+            ],
+            [
+              30.9429,
+              0.983109,
+              0.91499
+            ],
+            [
+              31.0224,
+              0.982912,
+              0.91688
+            ]
+          ]
+        },
+        {
+          "seq": 120,
+          "quality": [
+            [
+              28.4132,
+              0.975082,
+              0.86971
+            ],
+            [
+              35.6551,
+              0.991283,
+              0.95639
+            ],
+            [
+              35.599,
+              0.990558,
+              0.95655
+            ],
+            [
+              35.4946,
+              0.990221,
+              0.95548
+            ]
+          ]
+        }
+      ],
+      "run": {
+        "arm": "protect",
+        "mode": "natural",
+        "in_count": 210,
+        "out_count": 210,
+        "avg_ms": 56.896,
+        "p95_ms": 69.872,
+        "max_ms": 89.745,
+        "cpu": 17.82,
+        "cma_min": 2140,
+        "temp": 45000,
+        "camera": [],
+        "stats": {
+          "sample_ms": 6998,
+          "input_frames": 210,
+          "input_bytes": 64057156,
+          "mailbox_drops": 0,
+          "hardware_decoded": 210,
+          "hardware_decode_us": 6890440,
+          "encoder_input_frames": 210,
+          "h264_frames": 210,
+          "h264_encode_us": 3210273,
+          "h264_bytes": 2422680,
+          "cpu_decoded": 0,
+          "cpu_decode_us": 0,
+          "cpu_time_us": 0,
+          "cpu_worker_frames": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "scheduler_drops": 0,
+          "decode_drops": 0,
+          "ready_drops": 0,
+          "encode_errors": 0
+        },
+        "events": [
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=38 ret=0 bytes=145371 stalled=0 retry=0",
+          "n1gop frame seq=120 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=126577 stalled=0 retry=0"
+        ],
+        "key_index": [
+          0,
+          120
+        ],
+        "output_span_s": 6.927,
+        "first_last_fps": 30.174,
+        "nominal_input_window_mbps": 2.7688
+      },
+      "rollback": {
+        "stock": true,
+        "unchanged": true,
+        "cma": {
+          "free": 30308,
+          "fail": 0,
+          "success": 8844
+        },
+        "warning_count": 0,
+        "unexpected": 0
+      }
+    }
+  },
+  "q55_refresh": {
+    "observe": {
+      "before": {
+        "preflight": true,
+        "arm": "observe",
+        "mode": "refresh",
+        "cma": {
+          "free": 27816,
+          "fail": 0,
+          "success": 8844
+        },
+        "temp": 45000
+      },
+      "samples": [
+        {
+          "seq": 0,
+          "quality": [
+            [
+              29.4229,
+              0.973044,
+              0.86298
+            ],
+            [
+              30.5073,
+              0.979035,
+              0.89517
+            ],
+            [
+              30.6631,
+              0.980027,
+              0.89812
+            ],
+            [
+              31.6748,
+              0.982628,
+              0.92571
+            ]
+          ]
+        },
+        {
+          "seq": 45,
+          "quality": [
+            [
+              27.73,
+              0.962253,
+              0.8362
+            ],
+            [
+              27.5868,
+              0.960858,
+              0.83593
+            ],
+            [
+              27.8516,
+              0.964384,
+              0.84227
+            ],
+            [
+              28.0679,
+              0.966504,
+              0.8476
+            ]
+          ]
+        },
+        {
+          "seq": 165,
+          "quality": [
+            [
+              24.0668,
+              0.91995,
+              0.72996
+            ],
+            [
+              29.8907,
+              0.972158,
+              0.88562
+            ],
+            [
+              29.9879,
+              0.97285,
+              0.8869
+            ]
+          ]
+        }
+      ],
+      "run": {
+        "arm": "observe",
+        "mode": "refresh",
+        "in_count": 179,
+        "out_count": 168,
+        "avg_ms": 77.489,
+        "p95_ms": 89.517,
+        "max_ms": 351.567,
+        "cpu": 19.38,
+        "cma_min": 164,
+        "temp": 44000,
+        "camera": [],
+        "stats": {
+          "sample_ms": 6110,
+          "input_frames": 179,
+          "input_bytes": 56491863,
+          "mailbox_drops": 0,
+          "hardware_decoded": 171,
+          "hardware_decode_us": 5925005,
+          "encoder_input_frames": 169,
+          "h264_frames": 168,
+          "h264_encode_us": 2718964,
+          "h264_bytes": 2125733,
+          "cpu_decoded": 0,
+          "cpu_decode_us": 0,
+          "cpu_time_us": 0,
+          "cpu_worker_frames": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "scheduler_drops": 8,
+          "decode_drops": 0,
+          "ready_drops": 2,
+          "encode_errors": 1
+        },
+        "events": [
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=38 ret=0 bytes=190548 stalled=0 retry=0",
+          "n1gop frame seq=45 age=45 forced=1 periodic=0 idr=1 qp=40 ret=0 bytes=165317 stalled=0 retry=0",
+          "n1gop reset cmd=3 wait=0 hw=3 status=5 bytes=65085 limit=1048576 mb=8024076a stalled=1",
+          "n1gop frame seq=165 age=120 forced=0 periodic=1 idr=1 qp=34 ret=-5 bytes=0 stalled=1 retry=0",
+          "n1gop reset cmd=3 wait=0 hw=3 status=5 bytes=63236 limit=1048576 mb=8027076a stalled=1",
+          "n1gop frame seq=166 age=0 forced=1 periodic=0 idr=1 qp=38 ret=-5 bytes=0 stalled=1 retry=0",
+          "n1gop frame seq=166 age=0 forced=1 periodic=0 idr=1 qp=44 ret=0 bytes=114644 stalled=0 retry=1"
+        ],
+        "key_index": [
+          0,
+          45,
+          165
+        ],
+        "output_span_s": 6.034,
+        "first_last_fps": 27.675,
+        "nominal_input_window_mbps": 2.8501
+      },
+      "rollback": {
+        "stock": true,
+        "unchanged": true,
+        "cma": {
+          "free": 28344,
+          "fail": 0,
+          "success": 8863
+        },
+        "warning_count": 2,
+        "unexpected": 0
+      }
+    },
+    "protect": {
+      "before": {
+        "preflight": true,
+        "arm": "protect",
+        "mode": "refresh",
+        "cma": {
+          "free": 36584,
+          "fail": 0,
+          "success": 8863
+        },
+        "temp": 45000
+      },
+      "samples": [
+        {
+          "seq": 0,
+          "quality": [
+            [
+              29.4229,
+              0.973044,
+              0.86298
+            ],
+            [
+              30.5063,
+              0.979026,
+              0.89516
+            ],
+            [
+              31.5532,
+              0.981994,
+              0.92414
+            ],
+            [
+              31.739,
+              0.98276,
+              0.92714
+            ]
+          ]
+        },
+        {
+          "seq": 45,
+          "quality": [
+            [
+              27.73,
+              0.962253,
+              0.8362
+            ],
+            [
+              27.596,
+              0.961106,
+              0.83602
+            ],
+            [
+              27.8702,
+              0.964126,
+              0.84252
+            ],
+            [
+              28.0824,
+              0.966504,
+              0.84768
+            ]
+          ]
+        },
+        {
+          "seq": 165,
+          "quality": [
+            [
+              27.73,
+              0.962253,
+              0.8362
+            ],
+            [
+              45.8412,
+              0.99817,
+              0.97211
+            ],
+            [
+              46.4117,
+              0.998333,
+              0.97282
+            ],
+            [
+              46.507,
+              0.998374,
+              0.97296
+            ]
+          ]
+        }
+      ],
+      "run": {
+        "arm": "protect",
+        "mode": "refresh",
+        "in_count": 210,
+        "out_count": 203,
+        "avg_ms": 72.754,
+        "p95_ms": 88.301,
+        "max_ms": 90.973,
+        "cpu": 18.87,
+        "cma_min": 988,
+        "temp": 44000,
+        "camera": [],
+        "stats": {
+          "sample_ms": 7028,
+          "input_frames": 210,
+          "input_bytes": 66275370,
+          "mailbox_drops": 0,
+          "hardware_decoded": 203,
+          "hardware_decode_us": 6997871,
+          "encoder_input_frames": 203,
+          "h264_frames": 203,
+          "h264_encode_us": 3029900,
+          "h264_bytes": 2803041,
+          "cpu_decoded": 0,
+          "cpu_decode_us": 0,
+          "cpu_time_us": 0,
+          "cpu_worker_frames": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "scheduler_drops": 7,
+          "decode_drops": 0,
+          "ready_drops": 0,
+          "encode_errors": 0
+        },
+        "events": [
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=38 ret=0 bytes=190548 stalled=0 retry=0",
+          "n1gop frame seq=45 age=45 forced=1 periodic=0 idr=1 qp=40 ret=0 bytes=165317 stalled=0 retry=0",
+          "n1gop frame seq=165 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=165317 stalled=0 retry=0"
+        ],
+        "key_index": [
+          0,
+          45,
+          165
+        ],
+        "output_span_s": 6.957,
+        "first_last_fps": 29.034,
+        "nominal_input_window_mbps": 3.2035
+      },
+      "rollback": {
+        "stock": true,
+        "unchanged": true,
+        "cma": {
+          "free": 34188,
+          "fail": 0,
+          "success": 8880
+        },
+        "warning_count": 0,
+        "unexpected": 0
+      }
+    }
+  },
+  "q55_start_abort": {
+    "observe": {
+      "before": {
+        "preflight": true,
+        "arm": "observe",
+        "mode": "natural",
+        "cma": {
+          "free": 30996,
+          "fail": 0,
+          "success": 8880
+        },
+        "temp": 45000
+      },
+      "samples": [],
+      "run": {
+        "arm": "observe",
+        "mode": "natural",
+        "in_count": 8,
+        "out_count": 4,
+        "avg_ms": 183.076,
+        "p95_ms": 268.188,
+        "max_ms": 268.188,
+        "cpu": 15.85,
+        "cma_min": 468,
+        "temp": 44000,
+        "camera": [],
+        "stats": {
+          "sample_ms": 291,
+          "input_frames": 8,
+          "input_bytes": 2524776,
+          "mailbox_drops": 0,
+          "hardware_decoded": 7,
+          "hardware_decode_us": 267571,
+          "encoder_input_frames": 4,
+          "h264_frames": 4,
+          "h264_encode_us": 251341,
+          "h264_bytes": 307933,
+          "cpu_decoded": 0,
+          "cpu_decode_us": 0,
+          "cpu_time_us": 0,
+          "cpu_worker_frames": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "scheduler_drops": 1,
+          "decode_drops": 0,
+          "ready_drops": 3,
+          "encode_errors": 0
+        },
+        "events": [
+          "n1gop reset cmd=3 wait=0 hw=3 status=5 bytes=63236 limit=1048576 mb=8027076a stalled=1",
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=38 ret=-5 bytes=0 stalled=1 retry=0",
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=44 ret=0 bytes=114644 stalled=0 retry=1"
+        ],
+        "key_index": [
+          0
+        ],
+        "output_span_s": 0.053,
+        "first_last_fps": 56.842,
+        "nominal_input_window_mbps": 9.238
+      },
+      "rollback": {
+        "stock": true,
+        "unchanged": true,
+        "cma": {
+          "free": 33772,
+          "fail": 0,
+          "success": 8898
+        },
+        "warning_count": 0,
+        "unexpected": 0
+      }
+    }
+  },
+  "q55_natural": {
+    "observe": {
+      "before": {
+        "preflight": true,
+        "arm": "observe",
+        "mode": "natural",
+        "cma": {
+          "free": 28016,
+          "fail": 0,
+          "success": 8898
+        },
+        "temp": 45000
+      },
+      "samples": [
+        {
+          "seq": 0,
+          "quality": [
+            [
+              29.9312,
+              0.982,
+              0.8933
+            ],
+            [
+              30.9,
+              0.98361,
+              0.91306
+            ],
+            [
+              31.0644,
+              0.98391,
+              0.91585
+            ],
+            [
+              31.2564,
+              0.984378,
+              0.91915
+            ]
+          ]
+        },
+        {
+          "seq": 120,
+          "quality": [
+            [
+              29.4247,
+              0.973125,
+              0.86298
+            ],
+            [
+              30.5154,
+              0.978795,
+              0.89526
+            ],
+            [
+              30.6502,
+              0.980008,
+              0.8976
+            ],
+            [
+              31.692,
+              0.983327,
+              0.92583
+            ]
+          ]
+        }
+      ],
+      "run": {
+        "interval_max_ms": 179.882,
+        "interval_p95_ms": 36.434,
+        "per_second": [
+          30,
+          29,
+          29,
+          29
+        ],
+        "arm": "observe",
+        "mode": "natural",
+        "in_count": 131,
+        "out_count": 124,
+        "avg_ms": 72.752,
+        "p95_ms": 90.1,
+        "max_ms": 174.541,
+        "cpu": 15.91,
+        "cma_min": 376,
+        "temp": 47000,
+        "camera": [],
+        "stats": {
+          "sample_ms": 4386,
+          "input_frames": 131,
+          "input_bytes": 41217183,
+          "mailbox_drops": 0,
+          "hardware_decoded": 126,
+          "hardware_decode_us": 4348864,
+          "encoder_input_frames": 125,
+          "h264_frames": 124,
+          "h264_encode_us": 1937145,
+          "h264_bytes": 1563605,
+          "cpu_decoded": 0,
+          "cpu_decode_us": 0,
+          "cpu_time_us": 0,
+          "cpu_worker_frames": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "scheduler_drops": 5,
+          "decode_drops": 0,
+          "ready_drops": 1,
+          "encode_errors": 1
+        },
+        "events": [
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=38 ret=0 bytes=145371 stalled=0 retry=0",
+          "n1gop reset cmd=3 wait=0 hw=3 status=5 bytes=65085 limit=1048576 mb=8024076a stalled=1",
+          "n1gop frame seq=120 age=120 forced=0 periodic=1 idr=1 qp=34 ret=-5 bytes=0 stalled=1 retry=0",
+          "n1gop frame seq=121 age=0 forced=1 periodic=0 idr=1 qp=38 ret=0 bytes=190551 stalled=0 retry=0"
+        ],
+        "key_index": [
+          0,
+          120
+        ],
+        "output_span_s": 4.31,
+        "first_last_fps": 28.536,
+        "nominal_input_window_mbps": 2.8646
+      },
+      "rollback": {
+        "stock": true,
+        "unchanged": true,
+        "cma": {
+          "free": 32756,
+          "fail": 0,
+          "success": 8916
+        },
+        "warning_count": 2,
+        "unexpected": 0
+      }
+    },
+    "protect": {
+      "before": {
+        "preflight": true,
+        "arm": "protect",
+        "mode": "natural",
+        "cma": {
+          "free": 32440,
+          "fail": 0,
+          "success": 8916
+        },
+        "temp": 45000
+      },
+      "samples": [
+        {
+          "seq": 0,
+          "quality": [
+            [
+              29.9312,
+              0.982,
+              0.8933
+            ],
+            [
+              30.8916,
+              0.983591,
+              0.91292
+            ],
+            [
+              31.0598,
+              0.983852,
+              0.91578
+            ],
+            [
+              31.2708,
+              0.984165,
+              0.91937
+            ]
+          ]
+        },
+        {
+          "seq": 120,
+          "quality": [
+            [
+              27.73,
+              0.962253,
+              0.8362
+            ],
+            [
+              37.318,
+              0.992652,
+              0.95314
+            ],
+            [
+              37.4392,
+              0.992532,
+              0.95393
+            ],
+            [
+              37.6032,
+              0.992716,
+              0.95466
+            ]
+          ]
+        }
+      ],
+      "run": {
+        "interval_max_ms": 51.625,
+        "interval_p95_ms": 36.392,
+        "per_second": [
+          30,
+          29,
+          29,
+          29,
+          29,
+          28
+        ],
+        "arm": "protect",
+        "mode": "natural",
+        "in_count": 210,
+        "out_count": 202,
+        "avg_ms": 72.291,
+        "p95_ms": 88.743,
+        "max_ms": 98.877,
+        "cpu": 15.76,
+        "cma_min": 1248,
+        "temp": 44000,
+        "camera": [],
+        "stats": {
+          "sample_ms": 7018,
+          "input_frames": 210,
+          "input_bytes": 66149346,
+          "mailbox_drops": 0,
+          "hardware_decoded": 202,
+          "hardware_decode_us": 6975053,
+          "encoder_input_frames": 202,
+          "h264_frames": 202,
+          "h264_encode_us": 3093988,
+          "h264_bytes": 2292818,
+          "cpu_decoded": 0,
+          "cpu_decode_us": 0,
+          "cpu_time_us": 0,
+          "cpu_worker_frames": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "scheduler_drops": 8,
+          "decode_drops": 0,
+          "ready_drops": 0,
+          "encode_errors": 0
+        },
+        "events": [
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=38 ret=0 bytes=145371 stalled=0 retry=0",
+          "n1gop frame seq=120 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=165317 stalled=0 retry=0"
+        ],
+        "key_index": [
+          0,
+          120
+        ],
+        "output_span_s": 6.94,
+        "first_last_fps": 28.961,
+        "nominal_input_window_mbps": 2.6204
+      },
+      "rollback": {
+        "stock": true,
+        "unchanged": true,
+        "cma": {
+          "free": 36460,
+          "fail": 0,
+          "success": 8933
+        },
+        "warning_count": 0,
+        "unexpected": 0
+      }
+    }
+  },
+  "live": {
+    "observe": {
+      "before": {
+        "preflight": true,
+        "arm": "observe",
+        "mode": "live",
+        "cma": {
+          "free": 29312,
+          "fail": 0,
+          "success": 8933
+        },
+        "temp": 45000
+      },
+      "samples": [
+        {
+          "seq": 0,
+          "quality": [
+            [
+              31.7017,
+              0.972061,
+              0.88464
+            ],
+            [
+              32.6272,
+              0.975254,
+              0.90247
+            ],
+            [
+              32.7983,
+              0.975472,
+              0.90599
+            ],
+            [
+              33.5698,
+              0.979192,
+              0.92124
+            ]
+          ]
+        },
+        {
+          "seq": 45,
+          "quality": [
+            [
+              30.1491,
+              0.959938,
+              0.85847
+            ],
+            [
+              29.7015,
+              0.955646,
+              0.84974
+            ],
+            [
+              30.1721,
+              0.960301,
+              0.85939
+            ],
+            [
+              30.5158,
+              0.962481,
+              0.86702
+            ]
+          ]
+        },
+        {
+          "seq": 165,
+          "quality": [
+            [
+              35.5404,
+              0.981768,
+              0.91658
+            ],
+            [
+              45.0954,
+              0.995697,
+              0.96925
+            ],
+            [
+              45.2712,
+              0.995837,
+              0.96963
+            ],
+            [
+              45.5208,
+              0.996045,
+              0.97012
+            ]
+          ]
+        },
+        {
+          "seq": 285,
+          "quality": [
+            [
+              35.5088,
+              0.982235,
+              0.91699
+            ],
+            [
+              38.2733,
+              0.987914,
+              0.95131
+            ],
+            [
+              38.5606,
+              0.988595,
+              0.95395
+            ],
+            [
+              38.8627,
+              0.989346,
+              0.95567
+            ]
+          ]
+        }
+      ],
+      "run": {
+        "interval_max_ms": 66.4,
+        "interval_p95_ms": 36.328,
+        "per_second": [
+          31,
+          30,
+          31,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          29,
+          31,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          29,
+          31,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30
+        ],
+        "arm": "observe",
+        "mode": "live",
+        "in_count": 1200,
+        "out_count": 1200,
+        "avg_ms": 83.289,
+        "p95_ms": 87.719,
+        "max_ms": 118.422,
+        "cpu": 22.32,
+        "cma_min": 900,
+        "temp": 45000,
+        "camera": {
+          "uvc_frames": 1200,
+          "invalid": 0,
+          "sequence_gaps": 0,
+          "uvc_max_gap_ms": 34,
+          "uvc_span_ms": 39961
+        },
+        "stats": {
+          "sample_ms": 40193,
+          "input_frames": 1200,
+          "input_bytes": 378986993,
+          "mailbox_drops": 0,
+          "hardware_decoded": 1200,
+          "hardware_decode_us": 38056005,
+          "encoder_input_frames": 1200,
+          "h264_frames": 1200,
+          "h264_encode_us": 16618102,
+          "h264_bytes": 13760004,
+          "cpu_decoded": 0,
+          "cpu_decode_us": 0,
+          "cpu_time_us": 0,
+          "cpu_worker_frames": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "scheduler_drops": 0,
+          "decode_drops": 0,
+          "ready_drops": 0,
+          "encode_errors": 0
+        },
+        "events": [
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=38 ret=0 bytes=97371 stalled=0 retry=0",
+          "n1gop frame seq=45 age=45 forced=1 periodic=0 idr=1 qp=40 ret=0 bytes=85191 stalled=0 retry=0",
+          "n1gop frame seq=165 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=111919 stalled=0 retry=0",
+          "n1gop frame seq=285 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=111172 stalled=0 retry=0",
+          "n1gop frame seq=405 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=107809 stalled=0 retry=0",
+          "n1gop frame seq=525 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=130074 stalled=0 retry=0",
+          "n1gop frame seq=645 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=126338 stalled=0 retry=0",
+          "n1gop frame seq=765 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=127213 stalled=0 retry=0",
+          "n1gop frame seq=885 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=126289 stalled=0 retry=0",
+          "n1gop frame seq=1005 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=109964 stalled=0 retry=0",
+          "n1gop frame seq=1125 age=120 forced=0 periodic=1 idr=1 qp=34 ret=0 bytes=110200 stalled=0 retry=0"
+        ],
+        "key_index": [
+          0,
+          45,
+          165,
+          285,
+          405,
+          525,
+          645,
+          765,
+          885,
+          1005,
+          1125
+        ],
+        "output_span_s": 39.923,
+        "first_last_fps": 30.033,
+        "nominal_input_window_mbps": 2.752
+      },
+      "rollback": {
+        "stock": true,
+        "unchanged": true,
+        "cma": {
+          "free": 32348,
+          "fail": 0,
+          "success": 8955
+        },
+        "warning_count": 0,
+        "unexpected": 0
+      }
+    },
+    "protect": {
+      "before": {
+        "preflight": true,
+        "arm": "protect",
+        "mode": "live",
+        "cma": {
+          "free": 34416,
+          "fail": 0,
+          "success": 8955
+        },
+        "temp": 46000
+      },
+      "samples": [
+        {
+          "seq": 0,
+          "quality": [
+            [
+              32.2985,
+              0.966082,
+              0.87719
+            ],
+            [
+              33.267,
+              0.970259,
+              0.89605
+            ],
+            [
+              33.4643,
+              0.971064,
+              0.89966
+            ],
+            [
+              33.7132,
+              0.973638,
+              0.90388
+            ]
+          ]
+        },
+        {
+          "seq": 45,
+          "quality": [
+            [
+              30.7634,
+              0.952735,
+              0.84782
+            ],
+            [
+              30.2578,
+              0.950071,
+              0.83897
+            ],
+            [
+              30.7314,
+              0.953424,
+              0.84943
+            ],
+            [
+              31.0779,
+              0.95641,
+              0.85834
+            ]
+          ]
+        },
+        {
+          "seq": 165,
+          "quality": [
+            [
+              30.7303,
+              0.952962,
+              0.84771
+            ],
+            [
+              47.4879,
+              0.997398,
+              0.97071
+            ],
+            [
+              48.0382,
+              0.997737,
+              0.97148
+            ],
+            [
+              48.1154,
+              0.997759,
+              0.97158
+            ]
+          ]
+        },
+        {
+          "seq": 285,
+          "quality": [
+            [
+              29.9304,
+              0.912721,
+              0.83364
+            ],
+            [
+              46.6187,
+              0.996741,
+              0.97125
+            ],
+            [
+              47.1153,
+              0.997137,
+              0.97208
+            ],
+            [
+              47.1936,
+              0.997192,
+              0.97225
+            ]
+          ]
+        }
+      ],
+      "run": {
+        "interval_max_ms": 68.111,
+        "interval_p95_ms": 36.629,
+        "per_second": [
+          31,
+          30,
+          31,
+          29,
+          30,
+          30,
+          31,
+          29,
+          30,
+          30,
+          31,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30,
+          30
+        ],
+        "arm": "protect",
+        "mode": "live",
+        "in_count": 1200,
+        "out_count": 1200,
+        "avg_ms": 82.412,
+        "p95_ms": 87.434,
+        "max_ms": 117.763,
+        "cpu": 21.67,
+        "cma_min": 904,
+        "temp": 46000,
+        "camera": {
+          "uvc_frames": 1200,
+          "invalid": 0,
+          "sequence_gaps": 0,
+          "uvc_max_gap_ms": 34,
+          "uvc_span_ms": 39961
+        },
+        "stats": {
+          "sample_ms": 40226,
+          "input_frames": 1200,
+          "input_bytes": 365972911,
+          "mailbox_drops": 0,
+          "hardware_decoded": 1200,
+          "hardware_decode_us": 37549908,
+          "encoder_input_frames": 1200,
+          "h264_frames": 1200,
+          "h264_encode_us": 16451735,
+          "h264_bytes": 13279418,
+          "cpu_decoded": 0,
+          "cpu_decode_us": 0,
+          "cpu_time_us": 0,
+          "cpu_worker_frames": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "scheduler_drops": 0,
+          "decode_drops": 0,
+          "ready_drops": 0,
+          "encode_errors": 0
+        },
+        "events": [
+          "n1gop frame seq=0 age=0 forced=1 periodic=0 idr=1 qp=38 ret=0 bytes=84056 stalled=0 retry=0",
+          "n1gop frame seq=45 age=45 forced=1 periodic=0 idr=1 qp=40 ret=0 bytes=74111 stalled=0 retry=0",
+          "n1gop frame seq=165 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=74690 stalled=0 retry=0",
+          "n1gop frame seq=285 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=75961 stalled=0 retry=0",
+          "n1gop frame seq=405 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=74862 stalled=0 retry=0",
+          "n1gop frame seq=525 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=74837 stalled=0 retry=0",
+          "n1gop frame seq=645 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=74862 stalled=0 retry=0",
+          "n1gop frame seq=765 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=76403 stalled=0 retry=0",
+          "n1gop frame seq=885 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=75580 stalled=0 retry=0",
+          "n1gop frame seq=1005 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=75584 stalled=0 retry=0",
+          "n1gop frame seq=1125 age=120 forced=0 periodic=1 idr=1 qp=40 ret=0 bytes=75587 stalled=0 retry=0"
+        ],
+        "key_index": [
+          0,
+          45,
+          165,
+          285,
+          405,
+          525,
+          645,
+          765,
+          885,
+          1005,
+          1125
+        ],
+        "output_span_s": 39.927,
+        "first_last_fps": 30.03,
+        "nominal_input_window_mbps": 2.6559
+      },
+      "rollback": {
+        "stock": true,
+        "unchanged": true,
+        "cma": {
+          "free": 27568,
+          "fail": 0,
+          "success": 8977
+        },
+        "warning_count": 0,
+        "unexpected": 0
+      }
+    }
+  }
+}

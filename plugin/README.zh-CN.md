@@ -1,6 +1,6 @@
 # N1 Studio · 独立 H.264 编码控制台
 
-[English](README.md) · [实机对照与复算](evidence/RESULTS.zh-CN.md) · [构建与回滚](BUILD.zh-CN.md) · [HCODEC 补丁](profile/n1-gxl-stream.patch) · [VDEC 补丁](profile/vdec-pscale-sharp-luma.patch)
+[English](README.md) · [实机对照与复算](evidence/RESULTS.zh-CN.md) · [构建与回滚](BUILD.zh-CN.md) · [HCODEC 补丁](profile/n1-gxl-stream.patch) · [VDEC 补丁](profile/vdec-pscale-sharp-luma.patch) · [第 120 / 165 帧报错与实拍对照（候选）](experiments/periodic30/README.zh-CN.md)
 
 在斐讯 N1（S905D / GXL）上，OneKVM 负责采集，独立的 3390 服务把 MJPEG 转成 H.264，再交给浏览器播放。登录并手动启动转码后，服务才会申请视频硬件。本次界面更新保留 OneKVM 和原有编解码驱动。以后升级 OneKVM 时，请重新确认登录会话和视频接口是否兼容。
 

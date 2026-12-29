@@ -1,0 +1,24 @@
+--- a/plugin/engine/src/main.rs
++++ b/plugin/engine/src/main.rs
+@@ -619,6 +619,7 @@
+         // IDR is queued. Never reset the one-second metrics window early.
+         #[cfg(feature = "webrtc-output")]
+         let mut waiting_for_key = options.camera.is_none();
++        let mut sent = 0u32;
+         let mut stdout = io::stdout().lock();
+         loop {
+             let job = mailbox.work_if(codec.has_pending(), codec.accepts_input())?;
+@@ -637,6 +638,13 @@
+                 #[cfg(feature = "webrtc-output")]
+                 if let Some(output) = transport.as_mut() {
+                     let key = packet.key != 0;
++                    if tuned_hardware {
++                        write_h264(&mut stdout, packet.pts, key, &packet.data)?;
++                        sent += 1;
++                        if sent == 45 && std::env::var_os("LAB_REFRESH_45").is_some() {
++                            metrics.refresh.as_ref().unwrap().request();
++                        }
++                    }
+                     output.push(packet);
+                     if waiting_for_key && key {
+                         waiting_for_key = false;

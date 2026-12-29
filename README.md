@@ -6,7 +6,7 @@
 
 ## N1 Studio · Standalone H.264 console
 
-**[Quick start and architecture](plugin/README.md) · [Device results](plugin/evidence/RESULTS.md) · [Build and rollback](plugin/BUILD.md) · [中文](plugin/README.zh-CN.md)**
+**[Frames 120 and 165 · candidate and UVC results](plugin/experiments/periodic30/README.md) · [Quick start and architecture](plugin/README.md) · [Device results](plugin/evidence/RESULTS.md) · [Build and rollback](plugin/BUILD.md) · [中文](plugin/README.zh-CN.md)**
 
 N1 Studio uses port **3390**. OneKVM 0.2.9 keeps its own interface on port **3389**. Pick **hardware decoding** for a 1080p30 desktop or **hybrid decoding** for a 1080p60 source. Both enhancements are opt-in. Only a manual start requests video hardware. Use **停止转码** to end the session and check that the stock driver has returned.
 

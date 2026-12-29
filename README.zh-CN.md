@@ -6,7 +6,7 @@
 
 ## N1 Studio · 独立 H.264 编码控制台
 
-**[快速上手与原理](plugin/README.zh-CN.md) · [实机数据](plugin/evidence/RESULTS.zh-CN.md) · [构建与回滚](plugin/BUILD.zh-CN.md) · [English](plugin/README.md)**
+**[第 120 / 165 帧报错与实拍对照（候选）](plugin/experiments/periodic30/README.zh-CN.md) · [快速上手与原理](plugin/README.zh-CN.md) · [实机数据](plugin/evidence/RESULTS.zh-CN.md) · [构建与回滚](plugin/BUILD.zh-CN.md) · [English](plugin/README.md)**
 
 N1 Studio 使用 **3390** 端口，OneKVM 0.2.9 保留原来的 **3389** 页面。日常桌面可选 **1080p30 硬件解码**，60 帧输入可选 **1080p60 混合解码**。两档增强默认关闭。选档不会自动取流，手动启动后才申请硬件。用完请点 **停止转码**，确认原驱动已恢复。
 

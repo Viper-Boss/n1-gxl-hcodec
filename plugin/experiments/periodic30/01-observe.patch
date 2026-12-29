@@ -1,0 +1,47 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -4429,6 +4429,11 @@
+ 						READ_ONCE(wq->hw_status) == ENCODER_IDR;
+ 				}
+ 			}
++			if (wq->n1_profile)
++				pr_info("n1gop reset cmd=%u wait=%ld hw=%u status=%u bytes=%u limit=%u mb=%x stalled=%d\n",
++					request->cmd, waited, wq->hw_status, READ_HREG(ENCODER_STATUS),
++					READ_HREG(HCODEC_VLC_TOTAL_BYTES), wq->mem.bufspec.bitstream.buf_size,
++					READ_HREG(HCODEC_VLC_MB_INFO), wq->stalled_idr);
+ 			manager->encode_hw_status = ENCODER_ERROR;
+ 			enc_pr(LOG_DEBUG, "avc encode light reset --- ");
+ 			enc_pr(LOG_DEBUG,
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -287,7 +287,8 @@
+ 	struct vb2_v4l2_buffer *src, *dst;
+ 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
+ 	bool idr = false, last;
+-	bool forced, retried = false, ramp = false;
++	bool forced, retried = false, ramp = false, periodic30;
++	u32 age;
+ 	const u8 *bits;
+ 	u32 len, y, uv, v = 0, size = 0;
+ 	u8 *out;
+@@ -345,6 +346,9 @@
+ 	forced = READ_ONCE(ctx->force_idr);
+ 	idr = !ctx->frame || forced ||
+ 	      (ctx->gop->val && ctx->frame >= ctx->gop->val);
++	age = ctx->frame;
++	periodic30 = ctx->wq->n1_profile && n1_stream_fps == 30 &&
++		     age && !forced && idr;
+ 	qp = venc_qp(ctx, idr);
+ 	if (ctx->wq->n1_profile) {
+ 		int ceiling = ctx->qp_max->val;
+@@ -380,6 +384,10 @@
+ 		v = vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 2);
+ 	ret = avc_k_frame(ctx->wq, idr, ctx->fmt->hw_fmt, y, uv, v, qp,
+ 			  &bits, &len);
++	if (ctx->wq->n1_profile && n1_stream_fps == 30 && (idr || ret))
++		pr_info("n1gop frame seq=%u age=%u forced=%d periodic=%d idr=%d qp=%d ret=%d bytes=%u stalled=%d retry=%d\n",
++			ctx->out_seq, age, forced, periodic30, idr, qp, ret,
++			ret ? 0 : len, ctx->wq->stalled_idr, retried);
+ 	/* One controlled retry only, with the same pinned input and no
+ 	 * duplicate RC update. Require confirmed encoder shutdown first.
+ 	 */

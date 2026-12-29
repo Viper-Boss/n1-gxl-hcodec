@@ -1,0 +1,11 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -356,7 +356,7 @@
+ 		ramp = idr && forced && ctx->frame;
+ 		if (idr && !ctx->frame)
+ 			qp = min(ceiling, max(qp, 38));
+-		else if (idr && forced)
++		else if (idr && (forced || periodic30))
+ 			qp = min(ceiling, max(venc_qp_min_idr(ctx), 40));
+ 		else if (idr)
+ 			qp = max(venc_qp_min_idr(ctx), min(34, qp));

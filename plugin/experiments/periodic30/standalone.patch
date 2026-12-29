@@ -1,0 +1,15 @@
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -352,7 +352,11 @@
+ 		ramp = idr && forced && ctx->frame;
+ 		if (idr && !ctx->frame)
+ 			qp = min(ceiling, max(qp, 38));
+-		else if (idr && forced)
++		/* A non-initial, non-forced IDR is a GOP boundary.
++		 * Apply the same floor as a join IDR only at 30 fps.
++		 * Keep the receiver-only P ramp and retry policy intact.
++		 */
++		else if (idr && (forced || n1_stream_fps == 30))
+ 			qp = min(ceiling, max(venc_qp_min_idr(ctx), 40));
+ 		else if (idr)
+ 			qp = max(venc_qp_min_idr(ctx), min(34, qp));
