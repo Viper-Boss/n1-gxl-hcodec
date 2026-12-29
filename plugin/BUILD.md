@@ -2,12 +2,12 @@
 
 [中文](BUILD.zh-CN.md) · [Guide](README.md) · [Results](evidence/RESULTS.md)
 
-The installer supports the pinned N1 host only, from the known releases `ea3fae1`, `plugin-034fd40d155a`, `plugin-01e692e77660` and `plugin-e5af184be033`, or as a first installation. Other hosts can reconstruct sources and run offline tests. Other kernels or capture cards require separate validation. The public update includes code, patches, UI screenshots and aggregate measurements.
+The installer supports the pinned N1 host only, from the known releases `ea3fae1`, `plugin-034fd40d155a`, `plugin-01e692e77660`, `plugin-e5af184be033` and verified V1.0 installations, or as a first installation. Other hosts can reconstruct sources and run offline tests. Other kernels or capture cards require separate validation. The public update includes code, patches, UI screenshots and aggregate measurements.
 
 ## V1.0 installation, upgrade and removal
 
 > [!IMPORTANT]
-> The [ARM64 upgrade](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v1.0) needs the reference modules and firmware below. Check the outer SHA256SUMS before extracting into an empty directory. Stop streams and previews and verify stock drivers. If assist is offered on the previous release, run `python3 -IB upgrade.py assist-off` from current. See [device acceptance](../docs/n1-codec/V1.0.md).
+> The [ARM64 upgrade](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v1.0) needs the reference modules and firmware below. Check the outer SHA256SUMS before extracting into an empty directory. Stop streams and previews and verify stock drivers. Download the ARM64 asset and SHA256SUMS together. The original Git tag remains unchanged. Use the package source linked on the release page for the updated installer. See [device acceptance](../docs/n1-codec/V1.0.md).
 
 | Command | Effect |
 | --- | --- |
@@ -16,7 +16,7 @@ The installer supports the pinned N1 host only, from the known releases `ea3fae1
 | `upgrade.py install --new --bind … --allow …` | First installation. Existing files are never replaced |
 | `upgrade.py rollback` | Returns one release |
 | `upgrade.py status` | Prints release, chain, devices and module state without addresses or sessions |
-| `upgrade.py assist-on` / `assist-off` | Offers or withdraws the CPU assist switch in the console. Users still have to select it |
+| `upgrade.py assist-on` / `assist-off` | Restores or withdraws CPU assist for the preset. Neither command starts a stream |
 | `upgrade.py uninstall [--purge]` | Removes the service. Releases and local settings stay unless `--purge` is given |
 
 `assist-on`, `assist-off`, `rollback` and `uninstall` run from `/opt/n1-codec-service/current`. Run every command as root while transcoding is stopped.
@@ -42,7 +42,7 @@ systemd-run --wait --collect --pipe -p RuntimeMaxSec=180 -p TimeoutStopSec=60 \
   -p WorkingDirectory="$PWD" /usr/bin/python3 -IB upgrade.py install
 ```
 
-The catalog tracks tested binaries by role and SHA-256. Rebuilds may have different digests. Unknown builds require separate review and explicit `--accept-unverified`. This does not override the standard module pins. To offer assist after upgrading, run `python3 -IB upgrade.py assist-on` from current.
+The catalog tracks tested binaries by role and SHA-256. Rebuilds may have different digests. Unknown builds require separate review and explicit `--accept-unverified`. This does not override the standard module pins. Both installation paths enable CPU assist, including upgrades from a release where it was off. A custom assist override blocks the upgrade.
 
 **First installation.** The N1 needs the pinned kernel, firmware and USB card, and a running OneKVM container. If it lacks the standard modules under `/opt/one-kvm/releases`, add `--reference DIR` when packaging. Replace the example address and subnet.
 
@@ -56,6 +56,10 @@ python3 -IB upgrade.py install --new --bind 192.168.1.20 --allow 192.168.1.0/24
 python3 -IB plugin/profile/apply.py "$OUT" --guard \
   --vdec-source "$OPHUB/drivers/staging/media/meson/vdec"
 ```
+
+## Check the preset after either installation path
+
+Run `python3 -IB /opt/n1-codec-service/current/upgrade.py status` and check for `"files": "verified"` and `"cpu_assist_offered": true`. Keep OneKVM signed in on the same host, close its preview and reload port 3390. With pure 1080p30 MJPEG, hardware decoding, direct capture, enhancement and dynamic CPU assist should be selected. The card stays idle until you click **启动并播放**. The video payload target is 3 Mbps on average. Stop with **停止转码**.
 
 ## Offline checks
 
@@ -180,7 +184,7 @@ readlink -f /opt/n1-codec-service/current
 
 ## Rollback
 
-Stop transcoding first. Confirm stock driver restoration and an idle 1080p30 camera. Review the target of `previous` before rolling back one level as root. The last verified N1 installation retained `e5af184 → 01e692e → 034fd40 → ea3fae1`. Failure injection and rollback used temporary directories. The deployed service was spared an extra restart for a rehearsal.
+Stop transcoding first. Confirm stock driver restoration and an idle 1080p30 camera. Review the target of `previous` before rolling back one level as root. The installer verifies up to 16 releases including the candidate. Rollback keeps the assist setting on compatible releases and removes the managed override for older ones. Failure injection and rollback used temporary directories. The deployed service was spared an extra restart for a rehearsal.
 
 ```sh
 cd /opt/n1-codec-service/current

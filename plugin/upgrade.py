@@ -64,6 +64,7 @@ OPTIONAL = ("profile/amvenc_avc-guard.ko", "reference/meson-vdec.ko", "reference
             "reference/encoder.parameters")
 UNIT = "n1-codec.service"
 LOCK = Path("/run/n1-codec-hardware.lock")
+MAX_CHAIN = 16
 SANDBOX = ("IPAddressAllow", "IPAddressDeny", "PrivateDevices", "ProtectKernelModules",
            "NoNewPrivileges", "RestrictAddressFamilies", "DynamicUser", "ProtectSystem",
            "ProtectHome", "PrivateTmp")
@@ -197,6 +198,9 @@ def idle(host, release, *, fresh=False, maintenance=False):
         if fresh:
             require(status["lease"] == "idle" and not status["last_run"] and not status["generation"],
                     "unexpected startup state")
+            if (release / ASSIST_SOURCE).is_file():
+                require(status.get("assist30_enabled") is os.path.lexists(ASSIST)
+                        and not status.get("assist30_active"), "CPU assist profile mismatch")
         for key in ("viewer_trial_seconds", "shared_trial_seconds", "fixed_import_seconds"):
             require(status[key] == 0, "test mode active")
     return status
@@ -321,7 +325,7 @@ def installed(release, previous, expected):
     require(digest(release / "SHA256SUMS") == expected, "release differs")
 
 
-def verify_release(release, depth=8):
+def verify_release(release, depth=MAX_CHAIN):
     """Verify a release and everything it can be rolled back to."""
     require(depth > 0, "rollback chain too long")
     if release == OLD:
@@ -436,9 +440,8 @@ def upgrade(action, accepted=False):
     require(previous != candidate and candidate not in (OLD, *LEGACY), "this release is already active")
     old, new = (candidate, previous) if rollback else (previous, candidate)
     require(CURRENT.resolve() == old, "unexpected running release")
-    require(not os.path.lexists(ASSIST) or all((r / ASSIST_SOURCE).is_file() for r in (old, new)),
-            "turn CPU assist off first")
-    verify_release(previous)
+    verify_release(previous, MAX_CHAIN - 1)
+    assist_present(HERE)
     if old == OLD:
         require(not os.path.lexists(EXTRA), "profile override exists")
     else:
@@ -479,6 +482,7 @@ def new_installation(bind, allow, accepted):
             and subnet.is_private and subnet.prefixlen >= 16, "expected a local IPv4 address and its LAN subnet")
     files = {UNITS / dest: (HERE / name).read_bytes() for name, dest in UNIT_FILES.items()}
     files[EXTRA] = (HERE / EXTRA.name).read_bytes()
+    files[ASSIST] = (HERE / ASSIST_SOURCE).read_bytes()
     files[LAN] = f"[Service]\nIPAddressAllow={subnet}\n".encode("ascii")
     files[DEFAULTS] = f"N1_CODEC_BIND={host}\nN1_CODEC_PORT=3390\nN1_CODEC_ALLOW={subnet}\n".encode("ascii")
     for path in (ROOT, *files):
@@ -564,8 +568,17 @@ def uninstall(purge):
         print("Kept", path, flush=True)
 
 
+def assist_present(release):
+    if not os.path.lexists(ASSIST):
+        return False
+    trusted(ASSIST)
+    require(not ASSIST.is_symlink() and digest(ASSIST) == digest(release / ASSIST_SOURCE),
+            "assist override differs")
+    return True
+
+
 def assist(enable):
-    """Offer or withdraw the CPU assist switch. It stays off until a user picks it."""
+    """Offer or withdraw the preset. Only a manual start can acquire hardware."""
     require(os.geteuid() == 0, "run on the target as root")
     release = CURRENT.resolve(strict=True)
     require(HERE == release and (release / ASSIST_SOURCE).is_file(), "use the installed script in " + str(CURRENT))
@@ -574,8 +587,7 @@ def assist(enable):
     host = address()
     idle(host, release, maintenance=not enable)
     source = release / ASSIST_SOURCE
-    present = os.path.lexists(ASSIST)
-    require(not present or not ASSIST.is_symlink() and digest(ASSIST) == digest(source), "assist override differs")
+    present = assist_present(release)
     if present == enable:
         print("No change")
         return
@@ -598,7 +610,7 @@ def assist(enable):
             if os.path.lexists(ASSIST) == enable:
                 apply(not enable)
             raise
-    print("CPU assist offered in the console, off by default" if enable
+    print("CPU assist available for the 1080p30 preset, manual start only" if enable
           else "CPU assist withdrawn", flush=True)
 
 
@@ -615,7 +627,7 @@ def report():
     if isinstance(release, Path):
         def chain():
             names, item = [], release
-            while item is not None and len(names) < 9:
+            while item is not None and len(names) <= MAX_CHAIN:
                 names.append(item.name)
                 item = None if item == OLD else linked(item)
             return names
@@ -640,7 +652,22 @@ def switch(host, candidate, old, new, before, guards, camera):
         require(stock() == camera and identity() == before, "baseline changed during staging")
         require(CURRENT.resolve() == old, "concurrent switch")
         verify_layout(new)
+        # Install the tested profile in the same transaction as the UI. On a
+        # manual rollback keep the site setting only if the target supports it.
+        had_assist = assist_present(candidate)
+        want_assist = (new / ASSIST_SOURCE).is_file() and (new == candidate or had_assist)
+        if want_assist:
+            require(digest(new / ASSIST_SOURCE) == digest(candidate / ASSIST_SOURCE),
+                    "incompatible assist profile")
+        changed = False
         try:
+            if want_assist != had_assist:
+                if want_assist:
+                    create_file(ASSIST, (candidate / ASSIST_SOURCE).read_bytes())
+                else:
+                    ASSIST.unlink()
+                changed = True
+                shell("systemctl", "daemon-reload")
             set_version(new, old)
             healthy(host, new, before, guards, camera)
         except BaseException:
@@ -649,6 +676,12 @@ def switch(host, candidate, old, new, before, guards, camera):
                 signal.signal(sig, signal.SIG_IGN)
             # The error can occur on either side of the atomic symlink swap.
             require(CURRENT.resolve() in (new, old), "operator changed the release")
+            if changed:
+                if had_assist:
+                    create_file(ASSIST, (candidate / ASSIST_SOURCE).read_bytes())
+                elif assist_present(candidate):
+                    ASSIST.unlink()
+                shell("systemctl", "daemon-reload")
             if CURRENT.resolve() == new:
                 set_version(old, new)
             else:

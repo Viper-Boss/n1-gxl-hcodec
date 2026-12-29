@@ -33,7 +33,7 @@ class TransactionTests(unittest.TestCase):
         extra = root / "extra.conf"
         (here / extra.name).write_bytes(b"plugin")
         self.deps.enter_context(patch.multiple(u, HERE=here, CURRENT=current, OLD=old,
-                                                ROOT=root, EXTRA=extra, LOCK=root / "lock"))
+                                                ROOT=root, EXTRA=extra, ASSIST=root / "assist.conf", LOCK=root / "lock"))
         self.deps.enter_context(patch.object(u.signal, "signal"))
         self.deps.enter_context(redirect_stdout(StringIO()))
         self.shell = self.deps.enter_context(patch.object(u, "shell"))
@@ -281,9 +281,11 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(u.CURRENT.resolve(), u.STUDIO)
         self.assertFalse(self.release(b"a").exists())
         self.run_from(a, u.upgrade, "check")
+        self.assertFalse(u.ASSIST.exists())
         self.assertIn("amvenc_avc-guard.ko", self.out.getvalue())
         self.run_from(a, u.upgrade, "install", True)
         self.assertEqual(u.CURRENT.resolve(), self.release(b"a"))
+        self.assertEqual(u.ASSIST.read_bytes(), (a / u.ASSIST_SOURCE).read_bytes())
         self.assertEqual(u.linked(self.release(b"a")), u.STUDIO)
         self.assertEqual((self.release(b"a") / "profile/amvenc_avc-guard.ko").stat().st_mode & 0o777, 0o600)
         # The next release shares identical binaries and copies changed ones.
@@ -298,6 +300,7 @@ class ReleaseTests(unittest.TestCase):
         for revision, target in ((b"b", self.release(b"a")), (b"a", u.STUDIO)):
             self.run_from(self.release(revision), u.upgrade, "rollback")
             self.assertEqual(u.CURRENT.resolve(), target)
+            self.assertEqual(u.ASSIST.exists(), target != u.STUDIO)
         self.assertEqual(u.EXTRA.read_bytes(), b"profile")
         # Back and forth again reuses the verified directory.
         self.run_from(a, u.upgrade, "install", True)
@@ -315,6 +318,39 @@ class ReleaseTests(unittest.TestCase):
             self.run_from(self.bundle(b"a"), u.upgrade, "install", True)
         self.assertEqual(u.CURRENT.resolve(), u.STUDIO)
         self.assertEqual(self.healthy.call_args.args[1], u.STUDIO)
+        self.assertFalse(u.ASSIST.exists())
+
+    def test_reinstall_preset_on_upgrade_and_keep_existing_override_safe(self):
+        self.existing()
+        self.run_from(self.bundle(b"a"), u.upgrade, "install", True)
+        self.run_from(self.release(b"a"), u.assist, False)
+        b = self.bundle(b"b")
+        u.ASSIST.write_bytes(b"custom")
+        for action in ("check", "install"):
+            with self.assertRaisesRegex(RuntimeError, "assist override differs"):
+                self.run_from(b, u.upgrade, action, True)
+            self.assertEqual(u.ASSIST.read_bytes(), b"custom")
+        u.ASSIST.unlink()
+        self.run_from(b, u.upgrade, "install", True)
+        self.assertEqual(u.ASSIST.read_bytes(), (b / u.ASSIST_SOURCE).read_bytes())
+
+    def test_failed_legacy_rollback_restores_preset(self):
+        self.existing()
+        self.run_from(self.bundle(b"a"), u.upgrade, "install", True)
+        self.healthy.side_effect = [RuntimeError("unhealthy"), None]
+        with self.assertRaisesRegex(RuntimeError, "unhealthy"):
+            self.run_from(self.release(b"a"), u.upgrade, "rollback")
+        self.assertEqual(u.CURRENT.resolve(), self.release(b"a"))
+        self.assertEqual(u.ASSIST.read_bytes(), (self.release(b"a") / u.ASSIST_SOURCE).read_bytes())
+
+    def test_upgrade_past_eight_releases_still_verifies_ancestors(self):
+        self.existing()
+        for rev in (b"a", b"b", b"c", b"d", b"e"):
+            self.run_from(self.bundle(rev), u.upgrade, "install", True)
+        u.verify_release(u.CURRENT.resolve())
+        (u.FIRST / "hardware.py").write_bytes(b"changed")
+        with self.assertRaisesRegex(RuntimeError, "file digest mismatch"):
+            u.verify_release(u.CURRENT.resolve())
 
     def test_changed_files_anywhere_in_the_chain_block_an_upgrade(self):
         self.existing()
@@ -392,7 +428,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertIsNone(u.linked(release))
         self.assertIn(b"IPAddressAllow=192.168.9.0/24", u.LAN.read_bytes())
         self.assertIn(b"N1_CODEC_BIND=192.168.9.2", u.DEFAULTS.read_bytes())
-        self.assertEqual(len(list(self.units.rglob("*.*"))), 7)
+        self.assertEqual(len(list(self.units.rglob("*.*"))), 8)
+        self.assertEqual(u.ASSIST.read_bytes(), (release / u.ASSIST_SOURCE).read_bytes())
         with self.assertRaisesRegex(RuntimeError, "Use uninstall"):
             self.run_from(release, u.upgrade, "rollback")
         with patch.object(u.Path, "is_dir", autospec=True, return_value=True):
@@ -434,9 +471,6 @@ class ReleaseTests(unittest.TestCase):
         release = self.release(b"a")
         self.run_from(release, u.assist, True)
         self.assertEqual(u.ASSIST.read_bytes(), (release / u.ASSIST_SOURCE).read_bytes())
-        # The deployed Studio does not know the option.
-        with self.assertRaisesRegex(RuntimeError, "assist off"):
-            self.run_from(release, u.upgrade, "rollback")
         self.run_from(release, u.assist, False)
         self.assertFalse(u.ASSIST.exists())
         self.healthy.side_effect = [RuntimeError("unhealthy"), None]

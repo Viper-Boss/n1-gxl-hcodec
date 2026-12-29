@@ -8,7 +8,7 @@
 
 **[CPU 按需辅助与关键帧保护](plugin/experiments/burst30/README.zh-CN.md) · [VDEC 尾延迟与 WebRTC 长测](plugin/experiments/tail30/README.zh-CN.md) · [自适应关键帧、文字锐度与 CMA 测试](plugin/experiments/risk30/README.zh-CN.md) · [第 120 / 165 帧报错与实拍对照（候选）](plugin/experiments/periodic30/README.zh-CN.md) · [快速上手与原理](plugin/README.zh-CN.md) · [实机数据](plugin/evidence/RESULTS.zh-CN.md) · [构建与回滚](plugin/BUILD.zh-CN.md) · [English](plugin/README.md)**
 
-先关闭 OneKVM 视频预览，保留登录。进入 3390 工作台，选「硬件解码」，打开「采集卡直连」「1080p30 硬解增强」和「动态 CPU 辅助」，再点「启动并播放」。用完点「停止转码」，确认原驱动已恢复。
+保留 OneKVM 登录，关闭视频预览。打开 3390 工作台，直接点 **启动并播放**。在纯 MJPEG、1920 × 1080、29.97 或 30 fps 输入下，新版安装包会预选硬件解码、采集卡直连、1080p30 硬解增强和动态 CPU 辅助，H.264 平均目标为 3 Mbps。打开页面不会取流。用完点 **停止转码**，确认原驱动已恢复。
 
 [![N1 Studio 桌面预览，包含播放器、解码选项和性能趋势](plugin/evidence/studio.png)](plugin/README.zh-CN.md)
 

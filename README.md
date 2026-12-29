@@ -8,7 +8,7 @@
 
 **[CPU assist and adaptive refresh](plugin/experiments/burst30/README.md) · [VDEC latency and sustained WebRTC playback](plugin/experiments/tail30/README.md) · [Adaptive IDRs, text quality and CMA](plugin/experiments/risk30/README.md) · [Frames 120 and 165 · candidate and UVC results](plugin/experiments/periodic30/README.md) · [Quick start and architecture](plugin/README.md) · [Device results](plugin/evidence/RESULTS.md) · [Build and rollback](plugin/BUILD.md) · [中文](plugin/README.zh-CN.md)**
 
-Close the OneKVM preview and stay signed in. On port 3390 select hardware decoding and enable direct capture (采集卡直连), hardware enhancement (硬解增强) and dynamic CPU assist (动态 CPU 辅助). Click 启动并播放. Use 停止转码 when finished and check the stock driver status.
+Stay signed in to OneKVM and close its preview. Open port 3390 and click **启动并播放** (Start and play). With pure MJPEG at 1920 × 1080 and 29.97 or 30 fps, the updated installer provides a preset for hardware decoding, direct UVC capture, 1080p30 enhancement and dynamic CPU assist. H.264 targets a 3 Mbps average. Opening the page leaves capture idle. Click **停止转码** (Stop transcoding) to release the card and check that the stock driver has returned.
 
 [![N1 Studio desktop preview with the player, decode modes and performance graphs](plugin/evidence/studio.png)](plugin/README.md)
 

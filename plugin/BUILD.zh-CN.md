@@ -2,12 +2,12 @@
 
 [English](BUILD.md) · [操作说明](README.zh-CN.md) · [对照报告](evidence/RESULTS.zh-CN.md)
 
-安装器只支持已锁定的 N1 环境，可从 `ea3fae1`、`plugin-034fd40d155a`、`plugin-01e692e77660` 或 `plugin-e5af184be033` 升级，也可全新安装。其他主机可以复现源代码、编译和离线测试。其他内核或采集卡需要重新适配与验证。仓库只发布源码、补丁、页面截图和汇总数字。
+安装器只支持已锁定的 N1 环境，可从 `ea3fae1`、`plugin-034fd40d155a`、`plugin-01e692e77660`、`plugin-e5af184be033` 或校验通过的 V1.0 升级，也可全新安装。其他主机可以复现源代码、编译和离线测试。其他内核或采集卡需要重新适配与验证。仓库只发布源码、补丁、页面截图和汇总数字。
 
 ## V1.0 安装、升级与卸载
 
 > [!IMPORTANT]
-> [ARM64 升级包](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v1.0) 需要下述基础模块和固件。用发布页 SHA256SUMS 校验后解压到空目录。先停止转码和预览，确认原驱动已恢复。旧版已开放 CPU 辅助时，在 current 目录执行 `python3 -IB upgrade.py assist-off`。详见[实机验收](../docs/n1-codec/V1.0.zh-CN.md)。
+> [ARM64 升级包](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v1.0) 需要下述基础模块和固件。用发布页 SHA256SUMS 校验后解压到空目录。先停止转码和预览，确认原驱动已恢复。请同时下载最新的 ARM64 包和 SHA256SUMS。原 Git 标签保持不变，重建新版安装包时使用发布页链接的对应源码。详见[实机验收](../docs/n1-codec/V1.0.zh-CN.md)。
 
 | 命令 | 作用 |
 | --- | --- |
@@ -16,7 +16,7 @@
 | `upgrade.py install --new --bind … --allow …` | 全新安装，不覆盖任何已有文件 |
 | `upgrade.py rollback` | 退回一个版本 |
 | `upgrade.py status` | 输出版本、回滚链、设备和模块状态，不含地址和会话 |
-| `upgrade.py assist-on` / `assist-off` | 在控制台提供或收回 CPU 辅助开关，仍需用户自己勾选 |
+| `upgrade.py assist-on` / `assist-off` | 恢复或关闭预设中的 CPU 辅助，两条命令都不会启动取流 |
 | `upgrade.py uninstall [--purge]` | 卸载服务。不加 `--purge` 时保留历史版本和本机设置 |
 
 `assist-on`、`assist-off`、`rollback` 和 `uninstall` 在 `/opt/n1-codec-service/current` 中运行。所有命令都以 root 执行，并先停止转码。
@@ -42,7 +42,7 @@ systemd-run --wait --collect --pipe -p RuntimeMaxSec=180 -p TimeoutStopSec=60 \
   -p WorkingDirectory="$PWD" /usr/bin/python3 -IB upgrade.py install
 ```
 
-包内 `artifacts.json` 按文件角色和 SHA-256 识别经过实测的二进制。未知构建需要单独审核和显式指定 `--accept-unverified`，此选项不能绕过基础模块哈希核验。升级后要显示辅助开关，可在 current 目录执行 `python3 -IB upgrade.py assist-on`。
+包内 `artifacts.json` 按文件角色和 SHA-256 识别经过实测的二进制。未知构建需要单独审核和显式指定 `--accept-unverified`，此选项不能绕过基础模块哈希核验。全新安装和升级都会开放 CPU 辅助，包括旧版已关闭辅助的情况。安装器如发现自定义辅助配置，会停止升级并保留原文件。
 
 **全新安装**　N1 需要匹配的内核、固件和采集卡，并已运行 OneKVM 容器。如果 `/opt/one-kvm/releases` 下没有标准模块，打包时加 `--reference 目录`。请替换示例地址和网段。
 
@@ -56,6 +56,10 @@ python3 -IB upgrade.py install --new --bind 192.168.1.20 --allow 192.168.1.0/24
 python3 -IB plugin/profile/apply.py "$OUT" --guard \
   --vdec-source "$OPHUB/drivers/staging/media/meson/vdec"
 ```
+
+## 安装或升级后检查默认配置
+
+执行 `python3 -IB /opt/n1-codec-service/current/upgrade.py status`，确认 `"files": "verified"` 和 `"cpu_assist_offered": true`。在同一浏览器、同一主机名保留 OneKVM 登录，关闭原预览，刷新 3390。纯 MJPEG 1080p30 输入下，页面应选中硬件解码、采集卡直连、硬解增强和动态 CPU 辅助。此时采集卡仍空闲。点 **启动并播放** 后开始取流，H.264 平均目标为 3 Mbps。用完点 **停止转码**。
 
 ## 离线验收
 
@@ -180,7 +184,7 @@ readlink -f /opt/n1-codec-service/current
 
 ## 回滚
 
-先停止转码，确认原驱动归还、采集卡空闲且仍在 1080p30。以 root 在 N1 上执行下列步骤。每次仅退一版，先看 `previous` 的目标。上次实机验证时保留 `e5af184 → 01e692e → 034fd40 → ea3fae1`。安装器故障注入与回滚在临时目录测试，线上没有为了演练额外重启。
+先停止转码，确认原驱动归还、采集卡空闲且仍在 1080p30。以 root 在 N1 上执行下列步骤。每次仅退一版，先看 `previous` 的目标。安装器最多校验含候选在内的 16 个版本。回滚到支持辅助的版本时沿用当前开关状态，回滚到不支持的旧版时移除安装器管理的辅助配置。安装器故障注入与回滚在临时目录测试，线上没有为了演练额外重启。
 
 ```sh
 cd /opt/n1-codec-service/current

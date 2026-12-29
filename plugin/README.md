@@ -14,11 +14,11 @@ Port 3390 accepts either OneKVM MJPEG or exclusive UVC capture. Both use the exi
 
 ## V1.0 setup
 
-Close the OneKVM preview and stay signed in. On port 3390 select hardware decoding and enable direct capture (采集卡直连), hardware enhancement (硬解增强) and dynamic CPU assist (动态 CPU 辅助). Click 启动并播放. Use 停止转码 when finished and check the stock driver status.
+Stay signed in to OneKVM and close its preview. Open port 3390 and click **启动并播放** (Start and play). With pure MJPEG at 1920 × 1080 and 29.97 or 30 fps, the updated installer provides a preset for hardware decoding, direct UVC capture, 1080p30 enhancement and dynamic CPU assist. H.264 targets a 3 Mbps average. Opening the page leaves capture idle. Click **停止转码** (Stop transcoding) to release the card and check that the stock driver has returned.
 
 - **Recovery.** A run that already produced a picture is restarted at most 5 times in a row after a fault, and only once the stock driver is confirmed. An unplugged card is waited for, then the page resumes playback. **停止转码** (stop) cancels recovery at once.
 - **Capture card detection.** Devices are found by USB identity and driver name instead of fixed `/dev/video` numbers. If none or more than one matches, the start is refused with a reason.
-- **CPU assist.** For enhanced hardware 1080p30 only. The CPU takes a frame when hardware decoding is late. The switch appears after an administrator runs `upgrade.py assist-on` and starts unchecked.
+- **CPU assist.** For enhanced hardware 1080p30 only. The CPU takes a frame when hardware decoding is late. The installer makes it available automatically. An administrator can disable it with `upgrade.py assist-off` and restore it with `upgrade.py assist-on`.
 - **Stability panel.** Shows the capture card, USB losses, restarts, CPU and hardware frame counts, keyframe stalls and recent faults.
 
 ## Using the console
@@ -29,7 +29,7 @@ Close the OneKVM preview and stay signed in. On port 3390 select hardware decodi
 4. Choose **启动并播放** or the center play button to start and watch. For a separate start, use **仅启动转码**, then **连接播放**. Start rechecks dimensions, rate and JPEG sampling. Use the lower-right icon to expand the preview.
 5. **断开播放** disconnects just the viewer. Use **停止转码** to end the run before changing modes. Wait for **原驱动已恢复**, then choose **导出性能摘要** for the last session's JSON. A run also stops after about 90 seconds without a heartbeat from the controlling session.
 
-Direct input and assist start unchecked. Leave direct off to share the preview. Hybrid enhancement requires a 59.94 or 60 fps source. V1.0 acceptance covers 1080p30.
+The preset applies when the console is idle and the signed-in source matches. Status polling respects manual choices. Reloading the page or stopping a run restores the preset when eligible. Turn direct capture off to share the preview with OneKVM. If the card is busy, close other viewers before starting. Hybrid enhancement requires a 59.94 or 60 fps source. V1.0 acceptance covers 1080p30.
 
 | Mode | JPEG decoding | When to use it |
 | --- | --- | --- |
