@@ -22,6 +22,9 @@ const CAPTURE_BUFFERS: u32 = 4;
 pub(super) const DECODE_TIMEOUT: Duration = Duration::from_millis(250);
 const PARSER_MIN_BUFFER: usize = 4096 + 512;
 const PARSER_MAX_OVERHEAD: usize = 1024 + 7 + 512;
+/// Compressed slot of the CPU assist profile. Larger JPEGs go to the CPU.
+const COMPACT_INPUT: u32 = 768 * 1024;
+pub(super) const COMPACT_JPEG: usize = COMPACT_INPUT as usize - PARSER_MAX_OVERHEAD;
 
 pub(super) struct V4l2MjpegDecoder {
     device: File,
@@ -33,19 +36,21 @@ pub(super) struct V4l2MjpegDecoder {
     height: usize,
     output_streaming: bool,
     next_timestamp_us: u64,
+    poll_first: bool,
 }
 
 impl V4l2MjpegDecoder {
     pub(super) fn open(path: &Path, resolution: Resolution) -> Result<Self> {
-        Self::open_with_mapping(path, resolution, true, None)
+        Self::open_with_mapping(path, resolution, true, None, false)
     }
 
     pub(super) fn open_for_dma(
         path: &Path,
         resolution: Resolution,
         shared: Option<Layout>,
+        assist: bool,
     ) -> Result<Self> {
-        Self::open_with_mapping(path, resolution, false, shared)
+        Self::open_with_mapping(path, resolution, false, shared, assist)
     }
 
     fn open_with_mapping(
@@ -53,6 +58,7 @@ impl V4l2MjpegDecoder {
         resolution: Resolution,
         map_capture: bool,
         shared: Option<Layout>,
+        assist: bool,
     ) -> Result<Self> {
         let (width, height) = (resolution.width, resolution.height);
         if !(256..=1920).contains(&width)
@@ -73,7 +79,28 @@ impl V4l2MjpegDecoder {
             return Err(video_error("expected the Meson V4L2 multiplanar decoder"));
         }
 
-        let out_format = set_format(&mut device, INPUT, resolution, b"MJPG", 1)?;
+        let compact = assist && shared.is_none();
+        let out_format = if compact {
+            let mut requested = Format {
+                width,
+                height,
+                pixelformat: b"MJPG".into(),
+                plane_fmt: vec![PlaneLayout::default()],
+            };
+            requested.plane_fmt[0].sizeimage = COMPACT_INPUT;
+            let actual: Format =
+                ioctl::s_fmt(&mut device, (INPUT, &requested)).map_err(video_error)?;
+            if (actual.width, actual.height) != (width, height)
+                || actual.pixelformat != requested.pixelformat
+                || actual.plane_fmt.len() != 1
+                || actual.plane_fmt[0].sizeimage < COMPACT_INPUT
+            {
+                return Err(video_error("compressed slot was not negotiated"));
+            }
+            actual
+        } else {
+            set_format(&mut device, INPUT, resolution, b"MJPG", 1)?
+        };
         let cap_format = set_format(&mut device, CAPTURE, resolution, b"YM12", 3)?;
         let stride = [0, 1, 2].map(|plane| cap_format.plane_fmt[plane].bytesperline as usize);
         let width = width as usize;
@@ -134,6 +161,7 @@ impl V4l2MjpegDecoder {
             height: height as usize,
             output_streaming: false,
             next_timestamp_us: 1,
+            poll_first: compact,
         })
     }
 
@@ -144,8 +172,20 @@ impl V4l2MjpegDecoder {
         }
         let stamp = self.submit_jpeg(0, jpeg.len())?;
         let deadline = Instant::now() + DECODE_TIMEOUT;
-        let decoded = dequeue(&self.device, CAPTURE, PollFlags::POLLIN, deadline)?;
-        let input = dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)?;
+        // The picture cannot be ready yet, so the assist profile polls before
+        // its first DQBUF. A spurious wake still uses the original deadline.
+        let decoded = dequeue_impl::<false>(
+            &self.device,
+            CAPTURE,
+            PollFlags::POLLIN,
+            deadline,
+            MemoryType::Mmap,
+            &mut WaitParts::default(),
+            self.poll_first,
+        )
+        .map_err(|e| crate::fault::mark("vdec_wait", e))?;
+        let input = dequeue(&self.device, INPUT, PollFlags::POLLOUT, deadline)
+            .map_err(|e| crate::fault::mark("vdec_wait", e))?;
         if input.flags().contains(BufferFlags::ERROR) {
             self.release_frame(decoded.index())?;
             return Ok(None);
@@ -405,7 +445,7 @@ pub(super) fn dequeue_with_memory(
     deadline: Instant,
     memory: MemoryType,
 ) -> Result<V4l2Buffer> {
-    dequeue_impl::<false>(device, queue, events, deadline, memory, &mut WaitParts::default())
+    dequeue_impl::<false>(device, queue, events, deadline, memory, &mut WaitParts::default(), false)
 }
 
 #[derive(Default)]
@@ -419,7 +459,7 @@ pub(super) fn dequeue_encoded(
     deadline: Instant,
     split: &mut WaitParts,
 ) -> Result<V4l2Buffer> {
-    dequeue_impl::<true>(device, CAPTURE, PollFlags::POLLIN, deadline, MemoryType::Mmap, split)
+    dequeue_impl::<true>(device, CAPTURE, PollFlags::POLLIN, deadline, MemoryType::Mmap, split, false)
 }
 
 fn dequeue_impl<const MEASURE: bool>(
@@ -429,21 +469,24 @@ fn dequeue_impl<const MEASURE: bool>(
     deadline: Instant,
     memory: MemoryType,
     split: &mut WaitParts,
+    mut poll_first: bool,
 ) -> Result<V4l2Buffer> {
     loop {
-        let stamp = MEASURE.then(Instant::now);
-        let result = ioctl::dqbuf::<V4l2Buffer>(device, queue, memory);
-        if let Some(start) = stamp {
-            split.capture_dq += start.elapsed();
-        }
-        match result {
-            Ok(buffer) => return Ok(buffer),
-            Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
-            Err(error) => return Err(video_error(error)),
+        if !std::mem::take(&mut poll_first) {
+            let stamp = MEASURE.then(Instant::now);
+            let result = ioctl::dqbuf::<V4l2Buffer>(device, queue, memory);
+            if let Some(start) = stamp {
+                split.capture_dq += start.elapsed();
+            }
+            match result {
+                Ok(buffer) => return Ok(buffer),
+                Err(IoctlConvertError::IoctlError(DqBufIoctlError::NotReady)) => {}
+                Err(error) => return Err(video_error(error)),
+            }
         }
         let time_left = deadline.saturating_duration_since(Instant::now());
         if time_left.is_zero() {
-            return Err(video_error("V4L2 MJPEG frame timed out"));
+            return Err(video_error("completion timed out"));
         }
         let wait = PollTimeout::try_from(time_left).map_err(video_error)?;
         let mut fds = [PollFd::new(device.as_fd(), events)];
@@ -453,13 +496,13 @@ fn dequeue_impl<const MEASURE: bool>(
             split.poll += start.elapsed();
         }
         match result {
-            Ok(0) => return Err(video_error("V4L2 MJPEG frame timed out")),
+            Ok(0) => return Err(video_error("completion timed out")),
             Ok(_)
                 if fds[0].revents().is_some_and(|flags| {
                     flags.intersects(PollFlags::POLLHUP | PollFlags::POLLNVAL | PollFlags::POLLERR)
                 }) =>
             {
-                return Err(video_error("V4L2 MJPEG decoder signalled an error"));
+                return Err(video_error("device signalled an error"));
             }
             Ok(_) | Err(Errno::EINTR) => {}
             Err(error) => return Err(video_error(error)),

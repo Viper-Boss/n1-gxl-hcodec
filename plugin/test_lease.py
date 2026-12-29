@@ -3,6 +3,7 @@ import socket
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -37,7 +38,8 @@ class LeaseTests(unittest.TestCase):
 
                 with patch("control.LEASE_PATH", path), patch("hardware.preflight", return_value="base"), \
                         patch("hardware.baseline", return_value="base"), patch("hardware.command", cmd), \
-                        patch("hardware.name", side_effect=lambda i: "meson-video-decoder" if i == 0 else "meson-venc-h264"), \
+                        patch("hardware.devices.codec", side_effect=lambda name: SimpleNamespace(path=name)), \
+                        patch("hardware.open_node", side_effect=lambda _: original_open("/dev/null", os.O_RDWR)), \
                         patch("hardware.unload", side_effect=lambda mod: calls.append(("unload", mod))), \
                         patch("hardware.PARAMS") as params, \
                         patch("hardware.os.open", side_effect=lambda _, flags: original_open("/dev/null", flags)):

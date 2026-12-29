@@ -156,10 +156,31 @@ function repaintTrends() {
   Object.keys(tracks).forEach(name => paintTrend(name));
 }
 
-const active = ["starting", "running", "stopping"];
-const stateLabels = {idle: "待机", starting: "正在连接采集", running: "转码中", stopping: "正在停止", error: "转码中断"};
+const active = ["starting", "running", "stopping", "recovering"];
+const stateLabels = {idle: "待机", starting: "正在连接采集", running: "转码中", stopping: "正在停止", recovering: "等待恢复", error: "转码中断"};
 const modeLabels = {software: "CPU 软解", hardware: "硬件解码", hybrid: "混合"};
+const faultLabels = {
+  vdec_wait: "硬件解码超时", vdec_rejected: "硬件解码拒绝输入", vdec_return: "硬件解码归还失败",
+  decoder: "解码失败", direct_input: "直采输入中断", hcodec_wait: "硬件编码超时",
+  hcodec_rejected: "硬件编码拒绝输入", encoder: "编码失败", scheduling: "调度权限不足",
+  input_pipe: "输入管道中断", webrtc_socket: "播放服务端口失败", device_open: "打开视频设备失败",
+  panic: "引擎内部错误", unclassified: "引擎未分类错误", engine_exit: "引擎异常退出",
+  engine_signal: "引擎被信号终止", engine_start: "引擎启动失败", stalled: "输出停滞",
+  camera_missing: "采集卡断开", camera_ambiguous: "发现多张采集卡", camera_busy: "采集卡被占用",
+  device_mismatch: "采集设备不一致", source_stream: "MJPEG 输入中断", source_damaged: "输入持续残缺",
+  source_changed: "输入尺寸变化", unsupported_input: "输入格式不支持", input_ended: "MJPEG 输入结束",
+  no_signal: "没有输入信号", stream_mode: "串流模式变化", profile_mismatch: "输入与档位不符",
+  memory: "连续内存不足", hardware: "未能取得硬件", hardware_busy: "硬件正被使用",
+  broker_lost: "硬件服务断开", restore_unconfirmed: "驱动恢复未确认", login: "登录已失效",
+  owner_gone: "控制页离线", internal: "控制服务内部错误",
+};
 let peer = null;
+// Reconnect only a picture that this page has already shown.
+let wantPlayback = false;
+let reconnects = 0;
+let reconnectAt = 0;
+let connectedAt = 0;
+let stalledSamples = 0;
 let firstFrameDeadline = null;
 let receiveSample = null;
 let presented = null;
@@ -212,6 +233,7 @@ let lastStatus;
 let inputInfo;
 const tuned = byId("enhanced");
 const watch = byId("watch");
+const assist = byId("assist");
 let pendingWatch = null;
 let commandBusy = false;
 const mib = bytes => Number.isFinite(bytes) ? format(bytes / 1048576, "MiB", 1) : "—";
@@ -290,7 +312,8 @@ function updateTuned(status) {
   const supported = hardware ? status.hardware30_enabled : mode === "hybrid" && status.hybrid60_enabled;
   const available = matchingMode(status) === mode;
   const enabled = status.hardware30_active || status.hybrid60_active;
-  const exclusive = hardware && direct.checked;
+  const exclusive = hardware && direct.checked &&
+    (shared.checked || status.fixed_import_seconds > 0 || status.viewer_trial_seconds > 0);
   byId("tuned-row").hidden = !supported;
   byId("tuned-name").textContent = hardware ? "1080p30 硬解增强" : "1080p60 混合增强";
   if (busy) tuned.checked = !!enabled;
@@ -301,11 +324,66 @@ function updateTuned(status) {
   tuned.dataset.mode = mode;
   const need = hardware ? "29.97 或 30" : "59.94 或 60";
   byId("tuned-note").textContent = exclusive
-    ? "直采使用原有驱动路径。取消直连后可选择增强档。"
+    ? "限时直采试验不能与增强档同时使用。"
     : !available && !enabled ? "需已登录并使用 1920 × 1080、" + need + " fps 的纯 MJPEG 输入。控制台不会修改 OneKVM。"
-    : (hardware ? "全硬件编解码，按实际帧数分配码率。"
+    : (hardware ? (assist.checked ? "硬解优先，忙时由 CPU 辅助，按实际帧数分配码率。" : "全硬件编解码，按实际帧数分配码率。")
                 : "VDEC 与两路 CPU 共享工作，使用三槽软解缓冲。") +
       (enabled ? "增强驱动使用中，停止后恢复原驱动。" : "仅本次启用，停止后恢复原驱动。");
+}
+
+function updateAssist(status) {
+  const busy = active.includes(status.state);
+  const hardware = (busy ? status.mode : byId("controls").elements.mode.value) === "hardware";
+  byId("assist-row").hidden = !(status.assist30_enabled && hardware);
+  assist.disabled = busy || !status.assist30_enabled || !hardware || !tuned.checked;
+  if (busy) assist.checked = !!status.assist30_active;
+  else if (assist.disabled) assist.checked = false;
+  byId("assist-caption").textContent = !busy && !tuned.checked ? "需先开启 1080p30 硬解增强"
+    : "硬解忙时由一个 CPU 线程接手";
+}
+
+function stability(status) {
+  const camera = status.camera, engine = status.engine || {}, recovery = status.recovery;
+  const busy = active.includes(status.state), last = busy ? null : status.last_run;
+  value("camera", !camera ? "—" : camera.present ? "已连接 · " + camera.node.replace("/dev/", "")
+    : camera.problem === "camera_ambiguous" ? "发现多张" : "未识别", !!camera && !camera.present);
+  value("camera-count", camera ? camera.losses + " / " + camera.returns : "—", camera?.losses > 0);
+  const age = busy ? status.frame_age_ms : null;
+  value("frame-age", age == null ? "—" : age < 1500 ? "正常" : format(age / 1000, "秒"), age >= 1500);
+  const using = busy ? status.assist30_active : last?.assist;
+  value("assist-state", !status.assist30_enabled ? "未开放" : !using ? "未启用"
+    : !busy ? "上次已启用" : ["未启用", "等待内存", "就绪", "内存不足，仅硬解"][engine.assist] ?? "启动中", engine.assist === 3);
+  const run = status.summary || last || {}, frames = run.p_hw + run.p_cpu;
+  value("assist-share", frames > 0 ? run.p_hw + " / " + run.p_cpu +
+    "（" + (100 * run.p_cpu / frames).toFixed(1) + "%）" : "—");
+  const guard = busy ? status.idr_guard : last?.idr_guard;
+  value("idr-guard", guard ? [guard.idr_stalls, guard.idr_retries, guard.guarded_idrs].join(" / ") : "未启用",
+    guard?.idr_stalls > 0);
+  const damaged = busy ? status.damaged_frames : last?.damaged;
+  value("damaged", damaged == null ? "—" : damaged + " / " + (engine.oversize ?? 0), damaged > 0);
+  value("recoveries", status.auto_recover ? (status.recoveries ?? 0) + " 次" : "已关闭", status.recoveries > 0);
+  value("recovery-state", !status.auto_recover ? "自动恢复已关闭" : status.state === "recovering"
+    ? recoveryText(recovery) : "自动恢复已开启", status.state === "recovering");
+  const faults = status.faults || [];
+  byId("fault-detail").hidden = !faults.length;
+  const list = byId("fault-list");
+  list.replaceChildren(...faults.slice(-8).reverse().map(fault => {
+    const item = document.createElement("li");
+    const exit = fault.signal ? "信号 " + fault.signal : fault.exit_code != null ? "退出码 " + fault.exit_code : "";
+    item.textContent = [new Date(fault.at * 1000).toLocaleString("zh-CN", {hour12:false}),
+      (faultLabels[fault.code] || "未知故障") + " (" + fault.code + ")", exit, fault.detail,
+      "已运行 " + format(fault.ran_s, "秒"), fault.action === "restart" ? "自动恢复" : "已停止"]
+      .filter(Boolean).join(" · ");
+    return item;
+  }));
+}
+
+function recoveryText(recovery) {
+  if (!recovery) return "正在恢复";
+  const reason = faultLabels[recovery.fault] || recovery.fault;
+  return recovery.waiting === "camera" ? "采集卡已断开，重新接入后自动恢复"
+    : reason + " · 第 " + recovery.attempt + "/" + recovery.limit + " 次恢复" +
+      (recovery.retry_in_s > 0 ? "，" + Math.ceil(recovery.retry_in_s) + " 秒后重启" : "，正在重启");
 }
 
 function value(id, text, alert = false) {
@@ -347,7 +425,7 @@ function diagnostics(status) {
     restored:"原驱动已恢复", unconfirmed:"恢复未确认", external:"外部管理"};
   value("version", status.version ? "· v" + status.version : "");
   value("lease-state", labels[status.lease] ?? "—", status.lease === "unconfirmed");
-  value("profile", status.hardware30_active ? "硬解增强 · 30 fps 目标" : status.hybrid60_active ? "混合增强 · 60 fps 目标" :
+  value("profile", status.assist30_active ? (status.direct_active ? "直采增强 + CPU 辅助" : "硬解增强 + CPU 辅助") : status.hardware30_active ? (status.direct_active ? "直采增强 · 30 fps 目标" : "硬解增强 · 30 fps 目标") : status.hybrid60_active ? "混合增强 · 60 fps 目标" :
     (status.direct_active ? "USB 直采" : "独立按需转码"));
   meterValue("temperature", host.temperature_c, "°C", 1, host.temperature_c >= 70);
   value("hot", totals.temperature_max_c != null
@@ -414,7 +492,7 @@ function diagnostics(status) {
     if (browser) value("recap-viewer", "本页前台统计 · " + format(browser.sampled_s, "秒") +
        " · 呈现 " + format(browser.presented_fps,"fps",2) + " · 单帧解码 " + format(browser.decode_ms,"ms",2) +
        " · 抖动缓冲 " + format(browser.jitter_buffer_ms,"ms",2) + " · 卡顿 " + (browser.freezes ?? "—"));
-    value("recap-text", [last.tuned ? (last.mode === "hardware" ? "硬解增强" : "混合增强") : modeLabels[last.mode],
+    value("recap-text", [last.tuned ? ((last.direct ? "直采增强" : last.mode === "hardware" ? "硬解增强" : "混合增强") + (last.assist ? " + CPU 辅助" : "")) : modeLabels[last.mode],
       format(last.elapsed_ms / 1000, "秒"), last.frames + " 帧", format(last.mean_fps,"fps",2),
       format(last.mean_mbps,"Mbps",2), "P 帧超时 " + last.p_late + "/" + last.p_frames,
       "整场 P95 " + ms(last.p95_upper_us), "丢帧 " + last.drops, "编码失败 " + last.errors,
@@ -445,6 +523,7 @@ function updateRoute(status) {
   if (busy) direct.checked = !!status.direct_active;
   else if (direct.disabled || lastStatus?.direct_active) direct.checked = false;
   updateTuned(status);
+  updateAssist(status);
   const selected = busy ? status.direct_active : direct.checked;
   const allowShared = selected && status.shared_trial_seconds > 0;
   byId("shared-row").hidden = !allowShared;
@@ -528,6 +607,7 @@ function render(status) {
   if (localViewer && localViewer.generation !== status.generation) localViewer = null;
   updateRoute(status);
   diagnostics(status);
+  stability(status);
   const proc = status.process || {};
   byId("process-cpu").textContent = format(proc.cpu_percent, "%");
   byId("process-pss").textContent = format(proc.pss_bytes == null ? NaN : proc.pss_bytes / 1048576, "MiB", 2);
@@ -536,8 +616,10 @@ function render(status) {
     ? format(100 * (1 - engine.h264_mbps / engine.source_mbps), "%") : "—";
   byId("arrivals").textContent = format(engine.arrival_fps ?? engine.source_fps, "fps");
   byId("run-state").textContent = sourceLabel ?? (stateLabels[state] + (active.includes(state) ? ` · ${modeLabels[mode]}` : ""));
-  stop.disabled = commandBusy || !status.enabled || !["running", "starting"].includes(state);
-  if (peer && state !== "running") closePlayback("独立转码已停止");
+  stop.disabled = commandBusy || !status.enabled || !["running", "starting", "recovering"].includes(state);
+  if (!active.includes(state) || state === "stopping") wantPlayback = false;
+  if (peer && state !== "running")
+    closePlayback(state === "recovering" || state === "starting" ? "转码恢复后自动重新播放" : "独立转码已停止");
   play.disabled = state !== "running";
   if (status.error) {
     message.dataset.action = "error";
@@ -559,6 +641,7 @@ function render(status) {
   else if (state === "running") message.textContent = peer ? "独立转码中 · 停止转码将释放硬件。" :
     "离开控制页约 90 秒后自动停止转码。";
   else if (state === "stopping") message.textContent = "正在释放设备并检查原驱动。";
+  else if (state === "recovering") message.textContent = recoveryText(status.recovery) + "。可随时停止。";
   meterValue("cpu", host.cpu_percent, "%", 0);
   meterValue("memory", host.memory_bytes / 1073741824, "GiB", 2);
   byId("memory-total").textContent = host.memory_total_bytes
@@ -714,7 +797,12 @@ async function connectPlayback() {
       resetClientMetrics();
       byId("playback-state").textContent = "播放连接中断";
     }
-    if (connection.connectionState === "connected") byId("playback-state").textContent = "WebRTC 已连接";
+    if (connection.connectionState === "connected") {
+      byId("playback-state").textContent = "WebRTC 已连接";
+      wantPlayback = true;
+      connectedAt = performance.now();
+      stalledSamples = 0;
+    }
   };
   try {
     const transceiver = connection.addTransceiver("video", {direction: "recvonly"});
@@ -814,6 +902,27 @@ function clientRates(previous, current, seconds) {
   };
 }
 
+// At most three tries in a row, spaced out. A picture that has held for
+// 30 seconds earns new ones. The engine itself recovers on the server.
+function resumePlayback(status) {
+  const now = performance.now();
+  if (peer?.connectionState === "connected" && now - connectedAt > 30000) reconnects = 0;
+  if (peer || pendingWatch || !wantPlayback || status.state !== "running" || sourcePhase === "login"
+      || reconnects >= 3 || now < reconnectAt) return;
+  reconnects++;
+  reconnectAt = now + 5000 * reconnects;
+  connectPlayback();
+}
+
+// Chrome does not count a picture that stops for good as a freeze.
+function watchStall(decoded) {
+  const encoding = lastStatus?.engine?.encoded_fps > 1;
+  stalledSamples = decoded === 0 && encoding && !document.hidden ? stalledSamples + 1 : 0;
+  if (stalledSamples < 6) return;
+  stalledSamples = 0;
+  closePlayback("画面停滞，正在重新连接");
+}
+
 async function refreshPlayback() {
   const connection = peer;
   if (!connection || connection.connectionState !== "connected") return;
@@ -839,6 +948,8 @@ async function refreshPlayback() {
     if (receiveSample?.id === entry.id && entry.timestamp > receiveSample.timestamp) {
       const seconds = (entry.timestamp - receiveSample.timestamp) / 1000;
       const rates = clientRates(receiveSample, current, seconds);
+      watchStall(rates.decoded);
+      if (peer !== connection) return;
       if (!document.hidden && Number.isSafeInteger(lastStatus?.generation)) {
         localViewer ??= viewerTotals(lastStatus.generation);
         addViewer(localViewer, receiveSample, current, pair?.currentRoundTripTime);
@@ -871,6 +982,7 @@ async function refresh() {
       }
     }
     await refreshPlayback().catch(() => {});
+    resumePlayback(status);
   } catch {
     statusOnline = false;
     byId("suggest").disabled = true;
@@ -923,7 +1035,8 @@ byId("controls").addEventListener("submit", async (event) => {
   pendingWatch = null;
   const accepted = await submit("start", {mode, direct: !direct.disabled && direct.checked,
     shared: !shared.disabled && shared.checked,
-    ...(!tuned.disabled && tuned.checked ? {[mode === "hardware" ? "hardware30" : "hybrid60"]:true} : {})});
+    ...(!tuned.disabled && tuned.checked ? {[mode === "hardware" ? "hardware30" : "hybrid60"]:true} : {}),
+    ...(!assist.disabled && assist.checked ? {assist30:true} : {})});
   if (accepted && !peer) {
     pendingWatch = intent;
     if (intent && window.matchMedia("(max-width: 880px)").matches)
@@ -956,8 +1069,8 @@ byId("suggest").addEventListener("click", () => {
   }
 });
 byId("export").addEventListener("click", exportSummary);
-stop.addEventListener("click", () => { pendingWatch = null; submit("stop", {}); });
-play.addEventListener("click", () => { pendingWatch = null; connectPlayback(); });
+stop.addEventListener("click", () => { pendingWatch = null; wantPlayback = false; submit("stop", {}); });
+play.addEventListener("click", () => { pendingWatch = null; wantPlayback = false; reconnects = 0; connectPlayback(); });
 
 // Draw the idle artwork once. No video data is read, copied or overlaid.
 function drawSignal() {
@@ -1049,9 +1162,9 @@ function studioControls(status) {
   byId("live-bitrate").textContent = Number.isFinite(status.engine?.h264_mbps)
     ? "H.264 · " + format(status.engine.h264_mbps, "Mbps", 2) : "";
   const hw = tuned.dataset.mode === "hardware";
-  byId("tuned-caption").textContent = direct.checked ? "关闭直连后可用"
+  byId("tuned-caption").textContent = direct.checked && tuned.checked ? "直采增强 · 1080p30 · 目标 3 Mbps"
     : !tuned.checked && tuned.disabled && !busy ? "需要 " + (hw ? "1080p30" : "1080p60") + " 纯 MJPEG 输入"
-    : hw ? "全硬件编解码，按实际帧数分配码率" : "VDEC 搭配两路 CPU，共享三槽缓冲";
+    : hw ? (assist.checked ? "硬解优先，忙时由 CPU 辅助" : "全硬件编解码，按实际帧数分配码率") : "VDEC 搭配两路 CPU，共享三槽缓冲";
   byId("direct-caption").textContent = direct.checked ? "请先关闭 OneKVM 预览，停止后释放设备"
     : hw ? "绕过 OneKVM 取流，独占采集卡" : "仅支持 1080p30 硬件解码";
   watch.hidden = start.hidden = busy;
@@ -1060,7 +1173,7 @@ function studioControls(status) {
   if (!peer && (before !== status.state || !statusOnline)) {
     note.textContent = !statusOnline ? "服务已断开" : ({
       idle: "等待转码", starting: "正在启动转码…", running: "点击连接播放",
-      stopping: "正在停止转码…", error: "转码已中断",
+      recovering: "等待自动恢复", stopping: "正在停止转码…", error: "转码已中断",
     }[status.state] || "等待转码");
   }
   byId("enhanced").title = byId("tuned-note").textContent;

@@ -2,13 +2,24 @@
 
 [中文说明](README.zh-CN.md) · [Measurements and verification](evidence/RESULTS.md) · [Build and rollback](BUILD.md) · [HCODEC patch](profile/n1-gxl-stream.patch) · [VDEC patch](profile/vdec-pscale-sharp-luma.patch) · [Frames 120 and 165 · candidate and UVC results](experiments/periodic30/README.md) · [Adaptive IDRs, text quality and CMA](experiments/risk30/README.md) · [VDEC latency and sustained WebRTC playback](experiments/tail30/README.md) · [CPU assist and adaptive refresh](experiments/burst30/README.md)
 
-On a Phicomm N1 (S905D / GXL), OneKVM supplies MJPEG and a separate service on port 3390 converts it to H.264 for the browser. The console requests video hardware only when a signed-in user starts transcoding. This interface update leaves OneKVM and the video drivers unchanged. After upgrading OneKVM, check that its session and video APIs still work with the console.
+Port 3390 accepts either OneKVM MJPEG or exclusive UVC capture. Both use the existing OneKVM login on port 3389. In direct enhanced mode VDEC passes I420 over DMA-BUF to HCODEC for WebRTC playback.
 
 [![N1 Studio desktop workspace with H.264 preview and three decode modes](evidence/studio.png)](evidence/studio.png)
 
 [Mobile view](evidence/studio-mobile.png) · Both previews use a local mock API with sample readings from earlier synthetic tests. They contain no capture footage.
 
-[December 29 device acceptance](evidence/LIVE-20261229.md) confirmed deployment. Chrome presented **28.18 fps** in a one-minute live run with standard hardware decoding. Both enhanced runs encountered an encoder error. Leave enhancement off for now.
+**32 min 23.6 s of live playback** · Chrome 30.00 fps · 2.756 Mbps mean H.264 · 19.91% host CPU · one browser freeze, no stream interruption. The 3 Mbps target is an average. Peak window rate reached 8.388 Mbps.
+
+[Acceptance and limits](../docs/n1-codec/V1.0.md) · [Install and roll back](BUILD.md) · [V1.0 downloads](https://github.com/Viper-Boss/n1-gxl-hcodec/releases/tag/v1.0)
+
+## V1.0 setup
+
+Close the OneKVM preview and stay signed in. On port 3390 select hardware decoding and enable direct capture (采集卡直连), hardware enhancement (硬解增强) and dynamic CPU assist (动态 CPU 辅助). Click 启动并播放. Use 停止转码 when finished and check the stock driver status.
+
+- **Recovery.** A run that already produced a picture is restarted at most 5 times in a row after a fault, and only once the stock driver is confirmed. An unplugged card is waited for, then the page resumes playback. **停止转码** (stop) cancels recovery at once.
+- **Capture card detection.** Devices are found by USB identity and driver name instead of fixed `/dev/video` numbers. If none or more than one matches, the start is refused with a reason.
+- **CPU assist.** For enhanced hardware 1080p30 only. The CPU takes a frame when hardware decoding is late. The switch appears after an administrator runs `upgrade.py assist-on` and starts unchecked.
+- **Stability panel.** Shows the capture card, USB losses, restarts, CPU and hardware frame counts, keyframe stalls and recent faults.
 
 ## Using the console
 
@@ -18,7 +29,7 @@ On a Phicomm N1 (S905D / GXL), OneKVM supplies MJPEG and a separate service on p
 4. Choose **启动并播放** or the center play button to start and watch. For a separate start, use **仅启动转码**, then **连接播放**. Start rechecks dimensions, rate and JPEG sampling. Use the lower-right icon to expand the preview.
 5. **断开播放** disconnects just the viewer. Use **停止转码** to end the run before changing modes. Wait for **原驱动已恢复**, then choose **导出性能摘要** for the last session's JSON. A run also stops after about 90 seconds without a heartbeat from the controlling session.
 
-**Start with standard hardware 1080p30, with both enhancement and direct capture off.** For faster scrolling or motion, enhanced hybrid mode needs a source that can actually deliver 59.94 or 60 fps. Both enhancements start unchecked and target a mean video payload of 3 Mbps.
+Direct input and assist start unchecked. Leave direct off to share the preview. Hybrid enhancement requires a 59.94 or 60 fps source. V1.0 acceptance covers 1080p30.
 
 | Mode | JPEG decoding | When to use it |
 | --- | --- | --- |
@@ -26,7 +37,7 @@ On a Phicomm N1 (S905D / GXL), OneKVM supplies MJPEG and a separate service on p
 | 硬件解码 | GXL VDEC to HCODEC over DMA-BUF | Low CPU. At 1080p the console limits this route to 30 fps and subsamples faster inputs |
 | 混合解码 | VDEC and two CPU workers decode different source JPEGs | Target 60 fps. Preserve timestamp order, discard late older frames, no interpolation |
 
-Enhanced modes accept 1920 × 1080 baseline MJPEG 4:2:2 at about 29.97/30 or 59.94/60 fps respectively. **采集卡直连** remains a separate exclusive UVC option for standard hardware 1080p30. Close previews first. Busy devices are refused. Direct capture and enhancements are mutually exclusive. The 2026-12-27 tests did not exercise direct live capture.
+Enhancements require 1920 × 1080 baseline MJPEG 4:2:2. Direct UVC supports hardware 1080p30 with optional enhancement and assist. The broker checks the UVC format and frame rate and refuses a busy card. Timed trials such as shared buffers remain incompatible with enhancement.
 
 ### Reading the dashboard
 
@@ -51,6 +62,8 @@ These are short comparisons on one N1 using the same **12 looping synthetic JPEG
 flowchart LR
   U["USB capture"] --> K["Stock OneKVM 3389"]
   K -->|"local MJPEG"| Q["Latest JPEG"]
+  U -->|"exclusive MMAP · 30 fps"| Q
+  Q -->|"backlog"| T["CPU assist · one slot"] --> D
   Q -->|"preferred"| V["VDEC · PSCALE 3"]
   Q -->|"hybrid"| C["2 CPU workers · 3 slots"]
   V --> D["I420 · DMA-BUF"]

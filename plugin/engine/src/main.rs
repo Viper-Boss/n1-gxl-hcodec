@@ -4,7 +4,11 @@ mod mailbox;
 mod protocol;
 
 #[cfg(target_os = "linux")]
+mod assist;
+#[cfg(target_os = "linux")]
 mod direct;
+#[cfg(target_os = "linux")]
+mod fault;
 #[cfg(target_os = "linux")]
 mod h264_color;
 #[cfg(target_os = "linux")]
@@ -33,8 +37,9 @@ use linux::{AppError, EncodedFrame, Metrics, Options, Resolution, Result};
 
 #[cfg(target_os = "linux")]
 fn main() {
+    fault::exit_on_panic();
     if let Err(error) = linux::run() {
-        eprintln!("{error}");
+        fault::report(&error.to_string());
         std::process::exit(1);
     }
 }
@@ -149,6 +154,8 @@ mod linux {
         pub(super) stop_on_eof: bool,
         pub(super) fixed_imports: bool,
         pub(super) tuned: bool,
+        /// 1080p30 only: VDEC first, one CPU decode when a backlog builds up.
+        pub(super) assist: bool,
         pub(super) capture_limit: u64,
         pub(super) mmap_test: Option<crate::direct::MmapTest>,
         pub(super) shared_input: bool,
@@ -180,6 +187,12 @@ mod linux {
         }
     }
 
+    impl Stage {
+        pub fn count(&self) -> u64 {
+            self.frames.load(Ordering::Relaxed)
+        }
+    }
+
     #[derive(Default)]
     pub struct Metrics {
         pub refresh: Option<Arc<crate::refresh::Refresh>>,
@@ -198,6 +211,10 @@ mod linux {
         pub out_of_order: AtomicU64,
         pub replaced: AtomicU64,
         pub encode_errors: AtomicU64,
+        /// 0 off, 1 waiting for memory, 2 ready, 3 unavailable (hardware only)
+        pub assist: std::sync::atomic::AtomicU8,
+        /// JPEGs above the compact VDEC slot that only the CPU can decode
+        pub oversize: AtomicU64,
         cpu_time_us: AtomicU64,
         cpu_worker_frames: [AtomicU64; 4],
         output_bytes: AtomicU64,
@@ -229,7 +246,7 @@ mod linux {
             );
         }
         eprintln!(
-            "{{\"sample_ms\":{},\"input_frames\":{},\"input_bytes\":{},\"mailbox_drops\":{},\"hardware_decoded\":{},\"hardware_decode_us\":{},\"encoder_input_frames\":{},\"h264_frames\":{},\"h264_encode_us\":{},\"h264_bytes\":{},\"cpu_decoded\":{},\"cpu_decode_us\":{},\"cpu_time_us\":{},\"cpu_worker_frames\":{:?},\"scheduler_drops\":{},\"decode_drops\":{},\"ready_drops\":{},\"encode_errors\":{}}}",
+            "{{\"sample_ms\":{},\"input_frames\":{},\"input_bytes\":{},\"mailbox_drops\":{},\"hardware_decoded\":{},\"hardware_decode_us\":{},\"encoder_input_frames\":{},\"h264_frames\":{},\"h264_encode_us\":{},\"h264_bytes\":{},\"cpu_decoded\":{},\"cpu_decode_us\":{},\"cpu_time_us\":{},\"cpu_worker_frames\":{:?},\"scheduler_drops\":{},\"decode_drops\":{},\"ready_drops\":{},\"encode_errors\":{},\"assist\":{},\"oversize\":{}}}",
             elapsed.as_millis(), metrics.received.load(Ordering::Relaxed),
             metrics.received_bytes.load(Ordering::Relaxed), frames.dropped(),
             metrics.decode.frames.load(Ordering::Relaxed), metrics.decode.elapsed_us.load(Ordering::Relaxed),
@@ -240,6 +257,7 @@ mod linux {
             metrics.cpu_worker_frames.each_ref().map(|value| value.load(Ordering::Relaxed)),
             metrics.scheduler_drops.load(Ordering::Relaxed), metrics.decode_drops.load(Ordering::Relaxed),
             metrics.ready_drops.load(Ordering::Relaxed), metrics.encode_errors.load(Ordering::Relaxed),
+            metrics.assist.load(Ordering::Relaxed), metrics.oversize.load(Ordering::Relaxed),
         );
     }
 
@@ -301,7 +319,7 @@ mod linux {
     }
 
     pub fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin] [--fixed-imports] [--uvc-viewer-gate] [--hybrid-60|--hardware-30]";
+        const USAGE: &str = "Usage: n1-codec-engine DECODER ENCODER WIDTH HEIGHT FPS KBPS [--mode=hardware|software|hybrid] [--cpu-workers=2] [--dma-heap=/dev/dma_heap/linux,cma] [--jpeg-bt601-full-range] [--webrtc-socket=PATH] [--uvc=fd:N] [--capture-limit=N] [--uvc-shared] [--uvc-ahead-ms=0..32] [--uvc-latest] [--uvc-mmap=copy3|defer2|defer3] [--uvc-gop-sec=1|2] [--uvc-stop-stdin] [--fixed-imports] [--uvc-viewer-gate] [--hybrid-60|--hardware-30 [--cpu-assist]]";
         let args: Vec<_> = std::env::args_os().skip(1).collect();
         if args.len() == 5 && args[0] == "--probe" {
             return probe(&args[1..]);
@@ -355,6 +373,7 @@ mod linux {
             stop_on_eof: false,
             fixed_imports: false,
             tuned: false,
+            assist: false,
             capture_limit: 0,
             mmap_test: None,
             shared_input: false,
@@ -431,11 +450,21 @@ mod linux {
             } else if matches!(flag, "--hybrid-60" | "--hardware-30") && !options.tuned {
                 tuned_hardware = flag == "--hardware-30";
                 options.tuned = true;
+            } else if flag == "--cpu-assist" {
+                if options.assist {
+                    return Err("duplicate CPU assist".into());
+                }
+                options.assist = true;
             } else if flag == "--jpeg-bt601-full-range" {
                 options.full_range = true;
             } else {
                 return Err(USAGE.into());
             }
+        }
+        if options.assist
+            && !(tuned_hardware && options.heap.to_str().is_some_and(|v| v.starts_with("fd:")))
+        {
+            return Err("CPU assist requires --hardware-30 and a managed DMA heap".into());
         }
         if options.tuned {
             #[cfg(not(feature = "webrtc-output"))]
@@ -444,8 +473,10 @@ mod linux {
             if (options.mode, fps) != (if tuned_hardware { (Mode::Hardware, 30) } else { (Mode::Hybrid, 60) })
                 || options.cpu_workers != 2 || !options.full_range
                 || (size.width, size.height, kbps) != (1920, 1080, 3000)
-                || options.camera.is_some() || options.fixed_imports || options.shared_input
-                || options.stop_on_eof || viewer_gate || interval.is_some() || socket.is_none()
+                || options.fixed_imports || options.shared_input
+                || options.camera.is_some() != options.stop_on_eof
+                || (options.camera.is_some() && !tuned_hardware)
+                || viewer_gate || interval.is_some() || socket.is_none()
                 || (!tuned_hardware && !options.heap.to_str().is_some_and(|v| v.starts_with("fd:")))
                 || ![&options.decoder, &options.encoder].iter()
                     .all(|p| p.to_str().is_some_and(|v| v.starts_with("fd:"))) {
@@ -578,12 +609,14 @@ mod linux {
         });
         let decoder = (options.mode != Mode::Software).then_some(options.decoder.as_path());
         let mut codec =
-            ParallelMjpegH264::open(&options, decoder, mailbox.clone(), metrics.clone())?;
+            ParallelMjpegH264::open(&options, decoder, mailbox.clone(), metrics.clone())
+                .map_err(|e| crate::fault::mark("device_open", e))?;
         #[cfg(feature = "webrtc-output")]
         let mut transport = socket
             .as_deref()
             .map(|path| Transport::with_refresh(path, metrics.refresh.clone(), options.full_range))
-            .transpose()?;
+            .transpose()
+            .map_err(|e| crate::fault::mark("webrtc_socket", e))?;
         if options.camera.is_none() {
             let read_mailbox = mailbox.clone();
             let read_metrics = metrics.clone();
@@ -605,6 +638,7 @@ mod linux {
                                 break;
                             }
                             Err(error) => {
+                                crate::fault::note("input_pipe", &error);
                                 read_mailbox.finish(Some(error));
                                 break;
                             }

@@ -23,6 +23,8 @@ use crate::mailbox::Mailbox;
 use crate::{AppError, EncodedFrame, Resolution, Result};
 
 const ENCODE_TIMEOUT: Duration = Duration::from_secs(2);
+/// Private control of the guarded encoder module, V4L2_CID_USER_BASE + 0x1f00.
+const N1_JPEG_BYTES: u32 = 0x0098_2800;
 pub(super) const MAX_CONSECUTIVE_FRAME_ERRORS: u8 = 3;
 
 nix::ioctl_readwrite!(set_control_ioctl, b'V', 28, v4l2_control);
@@ -66,7 +68,7 @@ fn input_index<T>(
 
 #[derive(Default)]
 struct Imports {
-    last: [Option<u32>; 4],
+    last: [Option<u32>; 7],
     bound: u64,
     changed: u64,
     reused: u64,
@@ -83,10 +85,10 @@ impl Imports {
         self.queue_ns += elapsed.as_nanos();
     }
 
-    fn report(&self, fixed: bool) {
+    fn report(&self, count: u32) {
         eprintln!(
             r#"{{"hcodec_indices":{},"binds":{},"changes":{},"reuses":{},"qbuf_ns":{}}}"#,
-            if fixed { 4 } else { 1 },
+            count,
             self.bound,
             self.changed,
             self.reused,
@@ -101,6 +103,7 @@ pub(super) struct DmaH264Encoder {
     tuned: bool,
     managed: Option<Arc<Mailbox>>,
     imports: Imports,
+    input_count: u32,
     pub(super) sources: Vec<DmaPlanes>,
     output: Vec<PlaneMapping>,
     pub(super) sizes: [usize; 3],
@@ -109,9 +112,22 @@ pub(super) struct DmaH264Encoder {
     jpeg_bt601_full_range: bool,
     sps_minimum_level: u8,
     idr_floor: i32,
+    size_hint: bool,
 }
 
 impl DmaH264Encoder {
+    /// Size of the JPEG behind the next QBUF, for the adaptive IDR guard. Only
+    /// the guarded encoder module has this control. Call right before
+    /// `encode_planes` from the single submitting thread.
+    pub(super) fn set_jpeg_size(&self, bytes: usize) -> Result<()> {
+        if !self.size_hint {
+            return Ok(());
+        }
+        // Zero means unknown, which the driver treats as a risky picture.
+        let value = if (4..=1 << 20).contains(&bytes) { bytes as i32 } else { 0 };
+        set_control(&self.device, N1_JPEG_BYTES, value)
+    }
+
     pub(super) fn open(
         decoder: Option<&V4l2MjpegDecoder>,
         path: &Path,
@@ -122,6 +138,7 @@ impl DmaH264Encoder {
         jpeg_bt601_full_range: bool,
         fixed: bool,
         tuned: bool,
+        assist: bool,
         managed: Option<Arc<Mailbox>>,
     ) -> Result<Self> {
         let mut device = crate::linux::open_device(path, true).map_err(video_error)?;
@@ -162,10 +179,16 @@ impl DmaH264Encoder {
             return Err(video_error("fixed imports require four VDEC surfaces"));
         }
         // Only the DMA-BUF descriptor table grows. Keep a single encoded output.
-        if tuned && (fixed || managed.is_some() || sources.len() != 4) {
+        if tuned && (fixed || (managed.is_some() && fps != 30) || sources.len() != 4) {
             return Err(video_error("enhanced imports require four VDEC surfaces"));
         }
-        let count = if tuned && fps == 60 { 7 } else if fixed || tuned { 4 } else { 1 };
+        // CPU assist imports one software surface at index 4.
+        let count = match (tuned, fps, assist) {
+            (true, 60, _) => 7,
+            (true, 30, true) => 5,
+            _ if fixed || tuned => 4,
+            _ => 1,
+        };
         let granted = ioctl::reqbufs::<usize>(&device, INPUT, MemoryType::DmaBuf, count, flags)
             .map_err(video_error)?;
         if granted != count as usize {
@@ -178,6 +201,8 @@ impl DmaH264Encoder {
         {
             return Err(video_error("unexpected encoder queue size"));
         }
+        // The unmodified module rejects the control. Work without the hint then.
+        let size_hint = assist && set_control(&device, N1_JPEG_BYTES, 0).is_ok();
         let output = map_buffer(&device, CAPTURE, 0, 1)?;
         queue_buffer(&device, CAPTURE, 0, &[0])?;
         ioctl::streamon(&device, CAPTURE).map_err(video_error)?;
@@ -188,11 +213,13 @@ impl DmaH264Encoder {
             tuned,
             managed,
             imports: Imports::default(),
+            input_count: count,
             output,
             sizes,
             strides,
             output_streaming: false,
             idr_floor,
+            size_hint,
             jpeg_bt601_full_range,
             sps_minimum_level: crate::h264_color::gxl_minimum_level(
                 resolution.width,
@@ -230,6 +257,9 @@ impl DmaH264Encoder {
         } else {
             input_index(self.fixed || self.tuned, slot, &self.sources, sources)?
         };
+        if index >= self.input_count {
+            return Err(video_error("slot outside the negotiated input table"));
+        }
         if request_idr {
             set_control(&self.device, V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME, 0)?;
         }
@@ -252,7 +282,7 @@ impl DmaH264Encoder {
             self.imports.record(index, slot, start.elapsed());
             let frames = self.imports.bound + self.imports.changed + self.imports.reused;
             if frames == 1 || frames % 30 == 0 {
-                self.imports.report(self.fixed);
+                self.imports.report(self.input_count);
             }
         }
         if !self.output_streaming {
@@ -261,7 +291,8 @@ impl DmaH264Encoder {
         }
         let start_capture = Instant::now();
         let mut split = WaitParts::default();
-        let encoded = dequeue_encoded(&self.device, Instant::now() + ENCODE_TIMEOUT, &mut split)?;
+        let encoded = dequeue_encoded(&self.device, Instant::now() + ENCODE_TIMEOUT, &mut split)
+            .map_err(|e| crate::fault::mark("hcodec_wait", video_error(e)))?;
         let start_output = Instant::now();
         let consumed = ioctl::dqbuf::<V4l2Buffer>(&self.device, INPUT, MemoryType::DmaBuf)
             .map_err(video_error)?;
@@ -327,7 +358,7 @@ impl Drop for DmaH264Encoder {
                 ),
                 Ok(0)
             );
-            self.imports.report(self.fixed);
+            self.imports.report(self.input_count);
             eprintln!(
                 "HCODEC_RELEASE {} {} {}",
                 u8::from(input_ok),
@@ -374,6 +405,15 @@ mod import_tests {
         }
         assert!(input_index(true, Some(1), &planes, &[1, 2, 3]).is_err());
         assert!(input_index(true, Some(1), &planes, &planes[1][..2]).is_err());
+    }
+
+    #[test]
+    fn managed_assist_reuses_fifth_import_without_rebinding_vdec() {
+        let mut imports = Imports::default();
+        for index in [0, 1, 2, 3, 4, 0, 4] {
+            imports.record(index, index, Duration::ZERO);
+        }
+        assert_eq!((imports.bound, imports.changed, imports.reused), (5, 0, 2));
     }
 
     #[test]

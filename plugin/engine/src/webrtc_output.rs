@@ -202,7 +202,10 @@ impl Transport {
                             )
                             .await
                         }
-                        Err(error) => eprintln!("WebRTC socket failed: {error}"),
+                        Err(error) => {
+                            crate::fault::note("webrtc_socket", &error);
+                            eprintln!("WebRTC socket failed: {error}");
+                        }
                     }
                 });
             })?;

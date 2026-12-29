@@ -171,3 +171,34 @@ while reader.read(8192): pass
             finally:
                 http.shutdown()
                 thread.join()
+
+    def test_start_request_validation(self):
+        import http.client
+        import json
+        from unittest.mock import Mock
+        engine = Mock()
+        engine.start.return_value = (202, "ok")
+        with ControlServer(("127.0.0.1", 0), Handler) as server:
+            server.origin = f"http://127.0.0.1:{server.server_port}"
+            server.engine, server.assets = engine, {}
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+
+            def post(body):
+                client = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                client.request("POST", "/api/start", json.dumps(body), {
+                    "Origin": server.origin, "Cookie": "one_kvm_session=abc", "Content-Type": "application/json"})
+                status = client.getresponse().status
+                client.close()
+                return status
+
+            tuned = {"mode": "hardware", "hardware30": True}
+            self.assertEqual(post({**tuned, "assist30": True}), 202)
+            engine.start.assert_called_once_with("hardware", "abc", False, False, tuned=True, assist=True)
+            self.assertEqual(post(tuned), 202)
+            engine.start.assert_called_with("hardware", "abc", False, False, tuned=True)
+            engine.start.reset_mock()
+            for body in ({"mode": "hardware", "assist30": True}, {**tuned, "assist30": 1}, {**tuned, "assist": True},
+                         {"mode": "hybrid", "hybrid60": True, "assist30": True}):
+                self.assertEqual(post(body), 400, body)
+            engine.start.assert_not_called()
+            server.shutdown()

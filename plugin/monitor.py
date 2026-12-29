@@ -72,6 +72,9 @@ def engine_rates(previous, current):
         "encode_ms": stage("h264_frames", "h264_encode_us"),
         "h264_mbps": rate("h264_bytes") * 8 / 1_000_000,
         "encode_errors_per_second": rate("encode_errors") if "encode_errors" in current and "encode_errors" in previous else None,
+        # Whole-run counters and state of an assisted 1080p30 run.
+        **{key: current[key] for key in ("assist", "oversize")
+           if type(current.get(key)) is int and current[key] >= 0},
         "drops_per_second": sum(rate(key) for key in (
             "mailbox_drops", "scheduler_drops", "decode_drops", "ready_drops"
         )) + (rate("encode_errors") if "encode_errors" in current and "encode_errors" in previous else 0),
@@ -99,6 +102,20 @@ def transport_rates(previous, current):
                                         "rtp_write_errors", "rtp_queue_drops")
            if type(current.get(key)) is int and current[key] >= 0},
     }
+
+
+GUARD_COUNTERS = ("n1_idr_stalls", "n1_idr_retries", "n1_guarded_idrs")
+
+
+def idr_guard(root=Path("/sys/module/amvenc_avc/parameters")):
+    """Counters of the guarded encoder build, None with any other module."""
+    try:
+        if not int((root / "n1_risk_flags").read_text()):
+            return None
+        return {key.removeprefix("n1_"): int((root / key).read_text()) for key in GUARD_COUNTERS}
+    except (OSError, ValueError):
+        return None
+
 
 def process_sample(pid, now, proc=Path("/proc")):
     """Process CPU ticks and proportional memory of the engine, including RTC."""

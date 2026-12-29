@@ -132,6 +132,10 @@
               <span class="switch-text"><strong id="tuned-name">1080p 增强</strong><span class="route">3 Mbps</span><small id="tuned-caption"></small></span>
               <input type="checkbox" role="switch" id="enhanced" autocomplete="off" aria-describedby="tuned-note" disabled>
             </label>
+            <label class="direct" id="assist-row" hidden>
+              <span class="switch-text"><strong>动态 CPU 辅助</strong><span class="route">按需</span><small id="assist-caption">硬解忙时由一个 CPU 线程接手</small></span>
+              <input type="checkbox" role="switch" id="assist" autocomplete="off" aria-describedby="assist-note" disabled>
+            </label>
             <label class="direct" id="direct-row" hidden>
               <span class="switch-text"><strong>采集卡直连</strong><span class="route" id="route">经 OneKVM</span><small id="direct-caption">仅限硬解，直连会独占采集卡</small></span>
               <input type="checkbox" role="switch" id="direct" autocomplete="off" aria-describedby="direct-note">
@@ -205,6 +209,26 @@
         <div><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-layers"/></svg><span>空闲 CMA</span><strong id="cma">—</strong><small id="cma-total">连续内存</small></div>
         <div><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-stats"/></svg><span>平均视频码率</span><strong id="rate-mean">—</strong><small id="rate-target">H.264 净码率</small></div>
       </div>
+      <section class="panel stability" aria-labelledby="stability-title">
+        <div class="section-heading">
+          <h3 id="stability-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg>运行稳定性</h3><span id="recovery-state">自动恢复</span>
+        </div>
+        <div class="health-grid">
+          <div><span>采集卡</span><strong id="camera">—</strong></div>
+          <div><span>USB 断开 / 恢复</span><strong id="camera-count">—</strong></div>
+          <div><span>距上一帧输出</span><strong id="frame-age">—</strong></div>
+          <div><span>CPU 辅助</span><strong id="assist-state">—</strong></div>
+          <div><span>硬解 / CPU 帧</span><strong id="assist-share">—</strong></div>
+          <div><span>关键帧停滞 / 重试 / 保护</span><strong id="idr-guard">—</strong></div>
+          <div><span>跳过残缺 / 超大输入</span><strong id="damaged">—</strong></div>
+          <div><span>本次自动恢复</span><strong id="recoveries">—</strong></div>
+        </div>
+        <details class="trace" id="fault-detail" hidden>
+          <summary>最近故障</summary>
+          <ul id="fault-list"></ul>
+          <p>仅保存在内存中，重启服务后清除。同样的故障代码会写入系统日志。</p>
+        </details>
+      </section>
       <section class="panel quality" aria-labelledby="quality-title">
         <div class="section-heading">
           <h3 id="quality-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-clock"/></svg>编码时限</h3><span id="deadline">等待启动</span>
@@ -320,7 +344,10 @@
     <h3>增强与直连</h3>
     <p>增强档要求 1080p MJPEG 4:2:2，按需切换已校验的驱动，停止后恢复原驱动。</p>
     <p id="tuned-note">请选择匹配的输入和解码模式。</p>
-    <p id="direct-note">直连仅限 1080p30 硬解，独占采集卡。先关闭 OneKVM 画面预览，停止后释放设备。</p>
+    <p id="assist-note">动态 CPU 辅助只用于 1080p30 硬解增强。硬解来不及时由一个 CPU 线程解码下一帧，再按原顺序编码。默认关闭。开启后可能增加 CPU 占用和发热，是否实际介入以统计为准。</p>
+    <h3>断线与自动恢复</h3>
+    <p>转码出过画面后若异常中断，服务先归还驱动并核对原驱动，再有限次重启。采集卡被拔出时等待它重新接入。点击「停止转码」、登录失效或关闭本页约 90 秒后不再恢复。本页播放过的画面会自动重新连接。</p>
+    <p id="direct-note">直连仅限 1080p30 硬解，可同时开启硬解增强与动态 CPU 辅助。目标为平均 3 Mbps，关键帧可能短时超出。直连独占采集卡。先关闭 OneKVM 画面预览，停止后释放设备。</p>
     <h3>查看数据</h3>
     <p>趋势图只显示本页打开后收到的采样。各阶段耗时不能直接相加为端到端延迟。断开播放仍会转码，请用「停止转码」释放硬件。</p>
   </dialog>

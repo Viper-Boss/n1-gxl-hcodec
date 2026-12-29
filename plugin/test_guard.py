@@ -260,6 +260,26 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(e.start("hardware","test",tuned=True)[0],409)
             self.assertIsNone(e.session)
 
+    def test_managed_direct_profile(self):
+        import control, hardware
+        args = engine().args
+        args.hardware_30 = args.direct_uvc = True
+        e = EngineRun(args)
+        self.assertEqual(e.start("hardware", "test", True, tuned=True, assist=True)[0], 409)
+        args.assist_30 = True
+        signal = dict(width=1920, height=1080, format="MJPEG", state="locked", fps=30)
+        info = dict(input=signal, switching=False, stream_mode="mjpeg", configured=signal)
+        for enabled, name in ((False, "uvc30"), (True, "uvc_assist30")):
+            e = EngineRun(args)
+            with patch("control.capture_source_info", return_value=info), patch("control.threading.Thread.start"):
+                self.assertEqual(e.start("hardware", "test", True, True, True, enabled)[0], 409)
+                self.assertEqual(e.start("hardware", "test", True, False, True, enabled)[0], 202)
+                self.assertTrue(e.direct and e.tuned)
+                self.assertEqual(e.assist, enabled)
+            code, order = control.REQUESTS[name]
+            self.assertEqual(order, (3, 0, 1, 2) if enabled else (3, 0, 1))
+            self.assertEqual(len(hardware.NODES[code]), len(order) - 1)
+
     def test_profile_boundary_and_chroma(self):
         from control import validate_profile
         from mjpeg_source import SourceError, checked_frames

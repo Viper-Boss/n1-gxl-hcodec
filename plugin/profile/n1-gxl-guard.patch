@@ -1,0 +1,235 @@
+--- a/venc-h264/encoder.c
++++ b/venc-h264/encoder.c
+@@ -72,6 +72,10 @@
+ #define PLANAR_CBR_START 0x10b0000
+ #define PLANAR_CBR_SIZE 0x2000
+ 
++/* Keep every DMA offset, including 56 KiB past the CBR table. */
++#define PLANAR_TRIM_SIZE 0x10c0000
++static_assert(PLANAR_CBR_START + PLANAR_CBR_SIZE + 0xe000 <= PLANAR_TRIM_SIZE);
++static_assert(PLANAR_TRIM_SIZE % PAGE_SIZE == 0);
+ static_assert(PLANAR_DUMP_START + PLANAR_DUMP_SIZE <= PLANAR_CBR_START);
+ static_assert(PLANAR_CBR_START + PLANAR_CBR_SIZE <= PLANAR_CMA_SIZE);
+ 
+@@ -124,6 +128,21 @@
+ static u32 reset_delay_ms = 30;
+ static int nr_mode = -1;
+ /* Only the isolated V4L2 build has this opt-in. Immutable while loaded. */
++unsigned int n1_risk_flags;
++module_param(n1_risk_flags, uint, 0444);
++MODULE_PARM_DESC(n1_risk_flags, "Enhanced 30 only: 1 periodic QP, 2 startup QP, 4 trim DMA tail, 8 adaptive refresh and burst guard");
++/* Read-only totals since load. Each has one writer, the venc_work() worker
++ * of the single streaming instance.
++ */
++unsigned int n1_idr_stalls;
++module_param(n1_idr_stalls, uint, 0444);
++MODULE_PARM_DESC(n1_idr_stalls, "IDR attempts that stalled the entropy coder");
++unsigned int n1_idr_retries;
++module_param(n1_idr_retries, uint, 0444);
++MODULE_PARM_DESC(n1_idr_retries, "Stalled IDRs replayed once at a higher QP");
++unsigned int n1_guarded_idrs;
++module_param(n1_guarded_idrs, uint, 0444);
++MODULE_PARM_DESC(n1_guarded_idrs, "IDRs raised to the protected QP by the burst guard");
+ unsigned int n1_stream_fps;
+ module_param(n1_stream_fps, uint, 0444);
+ MODULE_PARM_DESC(n1_stream_fps, "N1 GXL 1080p profile (0 off, 30 hardware, 60 hybrid)");
+@@ -3707,6 +3726,9 @@
+ 		       !IS_ENABLED(CONFIG_AMLOGIC_MEDIA_GE2D);
+ 	u32 alloc_size = compact ? PLANAR_CMA_SIZE : MIN_SIZE;
+ 
++	if (compact && n1_stream_fps == 30 && (n1_risk_flags & N1_TRIM))
++		alloc_size = PLANAR_TRIM_SIZE;
++
+ #ifdef CONFIG_CMA
+ 	if ((encode_manager.use_reserve == false) &&
+ 	    (encode_manager.check_cma == false)) {
+--- a/venc-h264/encoder.h
++++ b/venc-h264/encoder.h
+@@ -401,6 +401,12 @@
+ 
+ /* in-kernel API (encoder.c) used by the V4L2 wrapper (venc_v4l2.c) */
+ extern unsigned int n1_stream_fps;
++extern unsigned int n1_risk_flags;
++extern unsigned int n1_idr_stalls, n1_idr_retries, n1_guarded_idrs;
++#define N1_PERIODIC BIT(0)
++#define N1_START BIT(1)
++#define N1_TRIM BIT(2)
++#define N1_BURST_GUARD BIT(3)
+ struct encode_wq_s *avc_k_open(u32 width, u32 height, bool direct_planar);
+ bool avc_k_retry_close(struct encode_wq_s *wq);
+ void avc_k_close(struct encode_wq_s *wq);
+--- a/venc-h264/venc_v4l2.c
++++ b/venc-h264/venc_v4l2.c
+@@ -77,6 +77,47 @@
+ 	struct device *dev;
+ };
+ 
++/* Private integer control. The N1 submitter sets it right before QBUF, so the
++ * value belongs to the next OUTPUT buffer. Zero means that no size is known.
++ */
++#define N1_JPEG_BYTES (V4L2_CID_USER_BASE + 0x1f00)
++/* After a stalled IDR keep the protected QP for a few more IDRs. The
++ * content that stalled the entropy coder is likely still on screen.
++ */
++#define N1_CAUTION_IDRS 4
++struct n1_output {
++	struct v4l2_m2m_buffer m2m;
++	u32 jpeg_bytes;
++};
++
++static int n1_idr_target(u32 bytes)
++{
++	return bytes >= 4 && bytes < 300 * 1024 ? 34 : 40;
++}
++
++/* Enhanced 1080p30 at 3 Mbps only. The 256977-byte stall fell below
++ * the original 300 KiB gate. Leave margin and also account for eight
++ * frames of outstanding RC credit (12000 bytes each). A request during
++ * the first 12 P frames can otherwise restart the transition repeatedly.
++ * The startup force flag does not represent a repeated refresh.
++ */
++static u32 n1_burst_risk(u32 bytes, s64 debt, u32 age, bool forced, u8 caution)
++{
++	u32 risk = 0;
++
++	if (bytes < 4)
++		risk |= BIT(0);
++	if (bytes >= 240 * 1024)
++		risk |= BIT(1);
++	if (debt >= 8 * 12000)
++		risk |= BIT(2);
++	if (forced && age && age <= 12)
++		risk |= BIT(3);
++	if (caution)
++		risk |= BIT(4);
++	return risk;
++}
++
+ struct venc_ctx {
+ 	struct v4l2_fh fh;
+ 	struct venc_dev *vdev;
+@@ -103,6 +144,8 @@
+ 	u32 p_encoded_bytes;
+ 	u8 p_frames;
+ 	bool force_idr;
++	u32 next_jpeg_bytes;
++	u8 idr_caution;			/* protected IDRs left after a stall */
+ 	u32 err_count;			/* consecutive avc_k_frame errors */
+ };
+ 
+@@ -287,7 +330,9 @@
+ 	struct vb2_v4l2_buffer *src, *dst;
+ 	enum vb2_buffer_state state = VB2_BUF_STATE_ERROR;
+ 	bool idr = false, last;
+-	bool forced, retried = false, ramp = false;
++	bool forced, retried = false, ramp = false, periodic30;
++	u32 age, jpeg_bytes, risk = 0;
++	bool adapt;
+ 	const u8 *bits;
+ 	u32 len, y, uv, v = 0, size = 0;
+ 	u8 *out;
+@@ -345,12 +390,31 @@
+ 	forced = READ_ONCE(ctx->force_idr);
+ 	idr = !ctx->frame || forced ||
+ 	      (ctx->gop->val && ctx->frame >= ctx->gop->val);
++	age = ctx->frame;
++	jpeg_bytes = container_of(src, struct n1_output, m2m.vb)->jpeg_bytes;
++	periodic30 = ctx->wq->n1_profile && n1_stream_fps == 30 &&
++		     age && !forced && idr;
++	adapt = n1_stream_fps == 30 && idr &&
++		((!age && (n1_risk_flags & N1_START)) ||
++		 (periodic30 && (n1_risk_flags & N1_PERIODIC)) ||
++		 (age && forced && (n1_risk_flags & N1_BURST_GUARD)));
+ 	qp = venc_qp(ctx, idr);
+ 	if (ctx->wq->n1_profile) {
+ 		int ceiling = ctx->qp_max->val;
+ 
+ 		ramp = idr && forced && ctx->frame;
+-		if (idr && !ctx->frame)
++		if (adapt && (n1_risk_flags & N1_BURST_GUARD)) {
++			risk = n1_burst_risk(jpeg_bytes, ctx->frame_debt, age, forced,
++					     ctx->idr_caution);
++			if (risk)
++				n1_guarded_idrs++;
++			if (ctx->idr_caution)
++				ctx->idr_caution--;
++			qp = min(ceiling, max(venc_qp_min_idr(ctx), risk ? 40 : 34));
++		} else if (adapt)
++			qp = min(ceiling, max(venc_qp_min_idr(ctx),
++					      n1_idr_target(jpeg_bytes)));
++		else if (idr && !ctx->frame)
+ 			qp = min(ceiling, max(qp, 38));
+ 		else if (idr && forced)
+ 			qp = min(ceiling, max(venc_qp_min_idr(ctx), 40));
+@@ -380,12 +444,22 @@
+ 		v = vb2_dma_contig_plane_dma_addr(&src->vb2_buf, 2);
+ 	ret = avc_k_frame(ctx->wq, idr, ctx->fmt->hw_fmt, y, uv, v, qp,
+ 			  &bits, &len);
++	if (ctx->wq->n1_profile && n1_stream_fps == 30 && (idr || ret))
++		pr_debug("n1gop frame seq=%u age=%u forced=%d periodic=%d idr=%d qp=%d ret=%d bytes=%u stalled=%d retry=%d jpeg=%u adapt=%d risk=%u\n",
++			ctx->out_seq, age, forced, periodic30, idr, qp, ret,
++			ret ? 0 : len, ctx->wq->stalled_idr, retried, jpeg_bytes, adapt, risk);
++	if (ret && idr && ctx->wq->stalled_idr) {
++		n1_idr_stalls++;
++		ctx->idr_caution = N1_CAUTION_IDRS;
++	}
+ 	/* One controlled retry only, with the same pinned input and no
+ 	 * duplicate RC update. Require confirmed encoder shutdown first.
+ 	 */
+-	if (ctx->wq->n1_profile && !retried && forced && idr && ret == -EIO &&
++	if (ctx->wq->n1_profile && !retried && (forced || adapt) && idr &&
++	    ret == -EIO &&
+ 	    ctx->wq->stalled_idr && qp < 44 && ctx->qp_max->val >= 44) {
+ 		retried = true;
++		n1_idr_retries++;
+ 		qp = 44;
+ 		if (!avc_k_retry_close(ctx->wq)) {
+ 			ctx->wq = NULL;
+@@ -558,6 +632,9 @@
+ 		v4l2_m2m_last_buffer_done(ctx->fh.m2m_ctx, vbuf);
+ 		return;
+ 	}
++	if (V4L2_TYPE_IS_OUTPUT(vb->type))
++		container_of(vbuf, struct n1_output, m2m.vb)->jpeg_bytes =
++			xchg(&ctx->next_jpeg_bytes, 0);
+ 	v4l2_m2m_buf_queue(ctx->fh.m2m_ctx, vbuf);
+ }
+ 
+@@ -618,7 +695,7 @@
+ 	src->type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
+ 	src->io_modes = VB2_MMAP | VB2_DMABUF;
+ 	src->drv_priv = ctx;
+-	src->buf_struct_size = sizeof(struct v4l2_m2m_buffer);
++	src->buf_struct_size = sizeof(struct n1_output);
+ 	src->ops = &venc_vb2_ops;
+ 	src->mem_ops = &vb2_dma_contig_memops;
+ 	src->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
+@@ -876,6 +953,8 @@
+ 	struct venc_ctx *ctx = container_of(ctrl->handler, struct venc_ctx,
+ 					    hdl);
+ 
++	if (ctrl->id == N1_JPEG_BYTES)
++		WRITE_ONCE(ctx->next_jpeg_bytes, ctrl->val);
+ 	if (ctrl->id == V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME)
+ 		WRITE_ONCE(ctx->force_idr, true);
+ 	return 0;
+@@ -890,7 +969,18 @@
+ 	struct v4l2_ctrl_handler *hdl = &ctx->hdl;
+ 	const struct v4l2_ctrl_ops *ops = &venc_ctrl_ops;
+ 
+-	v4l2_ctrl_handler_init(hdl, 14);
++	static const struct v4l2_ctrl_config hint = {
++		.ops = &venc_ctrl_ops,
++		.id = N1_JPEG_BYTES,
++		.name = "N1 source JPEG bytes",
++		.type = V4L2_CTRL_TYPE_INTEGER,
++		.min = 0, .max = 1048576, .step = 1, .def = 0,
++		.flags = V4L2_CTRL_FLAG_EXECUTE_ON_WRITE,
++	};
++
++	v4l2_ctrl_handler_init(hdl, 15);
++	if (n1_stream_fps == 30)
++		v4l2_ctrl_new_custom(hdl, &hint, NULL);
+ 	ctx->bitrate = v4l2_ctrl_new_std(hdl, ops, V4L2_CID_MPEG_VIDEO_BITRATE,
+ 					 100000, 40000000, 1, 4000000);
+ 	ctx->rc_enable = v4l2_ctrl_new_std(hdl, ops,

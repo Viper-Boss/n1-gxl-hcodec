@@ -21,7 +21,7 @@ async function run(candidate, state, ready, expected) {
   const context = {
     document: {addEventListener() {}, getElementById(id) { return els[id] ??= {readyState: ready}; }},
     window: {RTCPeerConnection: MockPeer}, RTCPeerConnection: MockPeer,
-    RTCRtpReceiver: {getCapabilities() {return {codecs: []};}}, AbortSignal,
+    RTCRtpReceiver: {getCapabilities() {return {codecs: []};}}, AbortSignal, performance,
     setTimeout(fn, timeout) { assert.equal(timeout, 12000); deadline = fn; return 1; },
     clearTimeout() { deadline = null; },
     fetch: async (url, opts) => {

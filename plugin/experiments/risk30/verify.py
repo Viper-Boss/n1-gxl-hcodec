@@ -44,7 +44,7 @@ def sources():
         copy = tree / "plugin/engine/src"
         copy.mkdir(parents=True)
         for name in ["parallel.rs", "mjpeg_h264_dmabuf.rs", "main.rs"]:
-            original = PLUGIN / "engine/src" / name
+            original = HERE.parent / "engine-baseline" / name
             (copy / name).write_bytes(original.read_bytes().replace(b"\r\n", b"\n"))
         apply(tree, HERE / "engine.patch")
         apply(tree, PREV / "measurement-only.patch")

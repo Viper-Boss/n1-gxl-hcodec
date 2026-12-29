@@ -1,7 +1,8 @@
-"""Verify, activate, or roll back a paired N1 plugin bundle without starting a stream.
+"""Install, upgrade, roll back, remove or inspect the N1 plugin without starting a stream.
 
 Use only from an operator-owned, authenticated bundle. The digest file detects
-damage. It does not establish the origin of an untrusted bundle.
+damage. It does not establish the origin of an untrusted bundle. OneKVM, the
+kernel, the boot modules and the firmware are read and never changed.
 """
 from contextlib import closing
 import argparse
@@ -17,8 +18,12 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tempfile
 import time
+
+sys.path.append(str(Path(__file__).resolve().parent))  # python3 -I leaves it out
+import devices  # noqa: E402
 
 ROOT = Path("/opt/n1-codec-service")
 CURRENT = ROOT / "current"
@@ -27,6 +32,11 @@ FIRST = ROOT / "releases/plugin-034fd40d155a"
 FIRST_HASH = "b96fd7c009e10d30668602adc6cfd42d823938599cbf5f13d1ac6cabeeab4453"
 PRE_STUDIO = ROOT / "releases/plugin-01e692e77660"
 PRE_STUDIO_HASH = "8cf0de6bcb290efff72556322a598a181f1447571aaa4660eecef953029019b1"
+STUDIO = ROOT / "releases/plugin-e5af184be033"
+STUDIO_HASH = "005bfbc17446b4ecd4833da876f4b5530940e0767eb319f12c4afda283e4169a"
+# Releases from before the generic installer, each with its only valid
+# predecessor and pinned manifest.
+LEGACY = {FIRST: (OLD, FIRST_HASH), PRE_STUDIO: (FIRST, PRE_STUDIO_HASH), STUDIO: (PRE_STUDIO, STUDIO_HASH)}
 ARTIFACTS = ("n1-codec-engine-arm64", "profile/amvenc_avc.ko", "profile/meson-vdec.ko")
 EXTRA = Path("/etc/systemd/system/n1-codec.service.d/zzz-verified-profiles.conf")
 DIRECT = EXTRA.with_name("zz-direct-uvc.conf")
@@ -35,8 +45,23 @@ OLD_HASH = "f996e01da94c2e6d52db7bdd7464a8e6290812db41a42a39cc049bf3537bc528"
 DIRECT_HASH = "b116afb909e393e01302ef99592bf4c5d52e05e08c9ac8749cff8002ce0df6c2"
 COMMON = ("control.py", "monitor.py", "mjpeg_source.py", "hardware.py",
           "n1-codec-engine-arm64", "web/app.js", "web/style.css", "web/index.html")
-FILES = (*COMMON, "profile/amvenc_avc.ko", "profile/meson-vdec.ko",
-         "zzz-verified-profiles.conf", "upgrade.py", "commit")
+LEGACY_FILES = (*COMMON, "profile/amvenc_avc.ko", "profile/meson-vdec.ko",
+                "zzz-verified-profiles.conf", "upgrade.py", "commit")
+UNITS = Path("/etc/systemd/system")
+# Source in the bundle and destination. Only a new installation writes them.
+UNIT_FILES = {"systemd/n1-codec.service": "n1-codec.service",
+              "systemd/n1-codec-hardware.socket": "n1-codec-hardware.socket",
+              "systemd/n1-codec-hardware@.service": "n1-codec-hardware@.service",
+              "systemd/on-demand.conf": "n1-codec.service.d/on-demand.conf"}
+# Option of the operator. Sorts after EXTRA and replaces its command line.
+ASSIST_SOURCE = "systemd/zzzz-cpu-assist.conf"
+ASSIST = EXTRA.with_name("zzzz-cpu-assist.conf")
+LAN = EXTRA.with_name("lan-access.conf")
+DEFAULTS = Path("/etc/default/n1-codec")
+CATALOG = "profile/artifacts.json"
+FILES = (*LEGACY_FILES, "devices.py", CATALOG, ASSIST_SOURCE, *UNIT_FILES)
+OPTIONAL = ("profile/amvenc_avc-guard.ko", "reference/meson-vdec.ko", "reference/amvenc_avc.ko",
+            "reference/encoder.parameters")
 UNIT = "n1-codec.service"
 LOCK = Path("/run/n1-codec-hardware.lock")
 SANDBOX = ("IPAddressAllow", "IPAddressDeny", "PrivateDevices", "ProtectKernelModules",
@@ -64,21 +89,52 @@ def shell(*command):
     return subprocess.check_output(command, text=True, timeout=25, stdin=subprocess.DEVNULL).strip()
 
 
-def verify(root, files, *, as_root=True):
-    if as_root:
-        trusted(root / "SHA256SUMS")
-    records = set()
+def manifest(root):
+    """Names and digests of a release. Every name is a plain relative path."""
+    records = {}
     for line in (root / "SHA256SUMS").read_text(encoding="ascii").splitlines():
         key, sep, name = line.partition("  ")
-        require(sep and name in files and name not in records and re.fullmatch("[0-9a-f]{64}", key),
+        require(sep and name not in records and re.fullmatch("[0-9a-f]{64}", key)
+                and re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9@_.-]*/)?[A-Za-z0-9][A-Za-z0-9@_.-]*", name),
                 "invalid manifest")
+        records[name] = key
+    return records
+
+
+def verify(root, files, *, optional=(), as_root=True):
+    if as_root:
+        trusted(root / "SHA256SUMS")
+    records = manifest(root)
+    require(set(files) <= set(records) <= {*files, *optional}, "incomplete or invalid manifest")
+    for name, key in records.items():
         src = root / name
         require(src.resolve(strict=True) == root.resolve() / name, "unexpected symlink")
         if as_root:
             trusted(src)
         require(digest(src) == key, "file digest mismatch for " + name)
-        records.add(name)
-    require(records == set(files), "incomplete manifest")
+    return records
+
+
+def catalog(root):
+    """Digests and hardware test status of the engine and the optional module."""
+    entries = json.loads((root / CATALOG).read_text(encoding="ascii"))
+    require(isinstance(entries, dict), "invalid artifact catalog")
+    engine, guard = "n1-codec-engine-arm64", "amvenc_avc-guard.ko"
+    paths = {engine: root / engine}
+    if (root / "profile" / guard).exists():
+        paths[guard] = root / "profile" / guard
+    require(set(entries) == set(paths), "artifact catalog does not match the bundle")
+    for name, path in paths.items():
+        entry = entries[name]
+        require(isinstance(entry, dict) and entry.get("sha256") == digest(path)
+                and type(entry.get("verified_on_hardware")) is bool, "artifact catalog mismatch for " + name)
+    return entries
+
+
+def version(root):
+    found = re.search(r'^VERSION = "([0-9.]+)"$', (root / "control.py").read_text(encoding="utf-8"), re.M)
+    require(found, "release has no version")
+    return found[1]
 
 
 def baseline():
@@ -123,13 +179,18 @@ def identity():
                  "{{.Id}} {{.State.Status}} {{.State.StartedAt}} {{.RestartCount}}", "one-kvm")
 
 
-def idle(host, enhanced, *, fresh=False):
+def idle(host, release, *, fresh=False, maintenance=False):
     status = json.loads(request(host, 3390, "/api/status"))
-    require(status["enabled"] and status["state"] == "idle" and not status["error"]
+    quiet = status["state"] == "idle" and not status["error"]
+    ended = (maintenance and not fresh and status["state"] == "error"
+             and status.get("maintenance_ready") is True and status.get("lease") in ("idle", "restored")
+             and not status.get("recovery") and not status.get("assist30_active"))
+    require(status["enabled"] and (quiet or ended)
             and not status["active_capture"] and not status["process"]
             and status["direct_enabled"] and not status["direct_active"], "busy or unavailable")
-    if enhanced:
-        require(status["version"] == "2026.12.27" and status["lease"] in ("idle", "restored")
+    if release != OLD:
+        expected = version(release)
+        require(status["version"] == expected and status["lease"] in ("idle", "restored")
                 and status["kbps"] == 3000 and status["hybrid60_enabled"] and status["hardware30_enabled"]
                 and not status["hybrid60_active"] and not status["hardware30_active"]
                 and not status["summary"], "unexpected controller state")
@@ -141,13 +202,23 @@ def idle(host, enhanced, *, fresh=False):
     return status
 
 
+def verify_layout(release):
+    # Pre-discovery brokers hard-code the decoder, stream and metadata nodes.
+    # A healthy HTTP service cannot tell us whether that broker can take a lease.
+    if release == OLD or release in LEGACY:
+        require(devices.camera().paths == ["/dev/video1", "/dev/video2"]
+                and devices.codec("meson-video-decoder").path == "/dev/video0",
+                "legacy release needs fixed video nodes: decoder 0, camera 1, metadata 2")
+
+
 def stock():
     require(Path("/sys/module/meson_vdec").is_dir() and not Path("/sys/module/amvenc_avc").exists()
             and not Path("/sys/module/meson_vdec/parameters/mjpeg_test_422").exists(),
             "stock video modules not ready")
-    proc = subprocess.run(["fuser", "/dev/video1", "/dev/video2"], capture_output=True, timeout=3)
+    card = devices.camera()
+    proc = subprocess.run(["fuser", *card.paths], capture_output=True, timeout=3)
     require(proc.returncode == 1 and not proc.stdout and not proc.stderr, "camera busy or unknown")
-    state = shell("v4l2-ctl", "-d", "/dev/video1", "--get-fmt-video", "--get-parm")
+    state = shell("v4l2-ctl", "-d", card.path, "--get-fmt-video", "--get-parm")
     require(all(s in state for s in ("1920/1080", "MJPG", "30.000 (30/1)")), "expected idle MJPEG 1080p30")
     return state
 
@@ -168,9 +239,9 @@ def healthy(host, release, expected, protection_before, camera_before):
     if enhanced:
         require(property_value("LimitNICE") == "25" and property_value("LimitNICESoft") == "0",
                 "scheduling allowance mismatch")
-    for _ in range(20):
+    for _ in range(40):
         try:
-            idle(host, enhanced, fresh=True)
+            idle(host, release, fresh=True)
             break
         except (OSError, RuntimeError):
             time.sleep(.4)
@@ -184,6 +255,7 @@ def healthy(host, release, expected, protection_before, camera_before):
     request(host, 3390, "/api/start", 401, True, f"http://{host}:3390")
     require(identity() == expected, "OneKVM identity or status changed")
     require(stock() == camera_before, "unexpected camera change")
+    verify_layout(release)
 
 
 def activate_link(path):
@@ -193,14 +265,18 @@ def activate_link(path):
         new.replace(CURRENT)
 
 
-def install_config(release):
+def create_file(path, data):
     # Commit only a complete file. A concurrent operator override takes precedence.
-    with tempfile.NamedTemporaryFile(dir=EXTRA.parent, prefix=".plugin-") as output:
-        output.write((release / EXTRA.name).read_bytes())
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".plugin-") as output:
+        output.write(data)
         output.flush()
         os.fchmod(output.fileno(), 0o644)
         os.fsync(output.fileno())
-        os.link(output.name, EXTRA)
+        os.link(output.name, path)
+
+
+def install_config(release):
+    create_file(EXTRA, (release / EXTRA.name).read_bytes())
 
 
 def set_version(release, fallback):
@@ -221,92 +297,148 @@ def set_version(release, fallback):
     shell("systemctl", "restart", UNIT)
 
 
-def installed(release, previous, manifest):
+def check_directories(release, names):
     require(not release.is_symlink() and release.is_dir(), "unexpected release path")
-    for subdir in (release, release / "profile", release / "web"):
+    for subdir in {release, *(release / Path(name).parent for name in names)}:
         st = subdir.lstat()
         require(stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022, "unsafe directory")
-    require((release / "previous").is_symlink() and (release / "previous").resolve() == previous,
-            "incorrect rollback link")
-    verify(release, FILES)
-    require(digest(release / "SHA256SUMS") == manifest, "release differs")
+
+
+def linked(release):
+    """The release to roll back to, or None for a first installation."""
+    link = release / "previous"
+    if not os.path.lexists(link):
+        return None
+    require(link.is_symlink(), "incorrect rollback link")
+    return link.resolve(strict=True)
+
+
+def installed(release, previous, expected):
+    """Verify a pinned release from before the generic installer."""
+    check_directories(release, LEGACY_FILES)
+    require(linked(release) == previous, "incorrect rollback link")
+    verify(release, LEGACY_FILES)
+    require(digest(release / "SHA256SUMS") == expected, "release differs")
+
+
+def verify_release(release, depth=8):
+    """Verify a release and everything it can be rolled back to."""
+    require(depth > 0, "rollback chain too long")
+    if release == OLD:
+        baseline()
+    elif release in LEGACY:
+        previous, expected = LEGACY[release]
+        installed(release, previous, expected)
+        verify_release(previous, depth - 1)
+    else:
+        require(release.parent == ROOT / "releases" and re.fullmatch("plugin-[0-9a-f]{12}", release.name),
+                "unsupported release")
+        records = manifest(release)
+        check_directories(release, records)
+        # A later installer may add files. The names come from the release.
+        require({*LEGACY_FILES, CATALOG} <= set(records), "incomplete or invalid manifest")
+        verify(release, records)
+        catalog(release)
+        previous = linked(release)
+        if previous is not None:
+            verify_release(previous, depth - 1)
 
 
 def staged(release, previous):
     if not os.path.lexists(release):
         return False
-    installed(release, previous, digest(HERE / "SHA256SUMS"))
+    check_directories(release, FILES)
+    require(linked(release) == previous, "incorrect rollback link")
+    verify(release, FILES, optional=OPTIONAL)
+    require(digest(release / "SHA256SUMS") == digest(HERE / "SHA256SUMS"), "release differs")
     return True
 
 
 def copy_artifact(source, previous, dest, mode):
-    # Only immutable previously verified binaries can be reused. Do not modify
-    # metadata or contents of the file after linking. Fail closed on any drift.
-    old = previous / source.name
+    """Share an identical immutable binary with the previous release."""
+    old = previous / source.name if previous else None
+    if old is None or not old.is_file() or digest(source) != digest(old):
+        shutil.copyfile(source, dest)
+        dest.chmod(mode)
+        return
+    # Do not modify metadata or contents of the file after linking.
     trusted(old)
-    require(stat.S_IMODE(old.stat().st_mode) == mode and digest(source) == digest(old),
-            "unexpected artifact change")
+    require(stat.S_IMODE(old.stat().st_mode) == mode, "unexpected artifact mode")
     os.link(old, dest, follow_symlinks=False)
 
 
 def stage(release, previous):
     if staged(release, previous):
         return
-    required = sum((HERE / name).stat().st_size for name in FILES
-                   if previous == OLD or name not in ARTIFACTS) + (8 << 20)
+    names = (*manifest(HERE), "SHA256SUMS")
+    required = sum((HERE / name).stat().st_size for name in names) + (8 << 20)
     require(shutil.disk_usage(ROOT).free > required, "space required for rollback-safe installation")
     with tempfile.TemporaryDirectory(prefix=".prepare-", dir=ROOT / "releases") as temp:
         target = Path(temp) / "new"
         target.mkdir(mode=0o755)
-        (target / "web").mkdir(mode=0o755)
-        (target / "profile").mkdir(mode=0o700)
-        for name in (*FILES, "SHA256SUMS"):
+        for name in names:
             dest = target / name
+            if not dest.parent.exists():
+                dest.parent.mkdir(mode=0o700 if dest.parent.name in ("profile", "reference") else 0o755)
             mode = 0o600 if name.endswith(".ko") else 0o755 if name == "n1-codec-engine-arm64" else 0o644
-            if previous != OLD and name in ARTIFACTS:
-                copy_artifact(HERE / name, (previous / name).parent, dest, mode)
+            if name in ARTIFACTS:
+                base = None if previous in (None, OLD) else (previous / name).parent
+                copy_artifact(HERE / name, base, dest, mode)
             else:
                 shutil.copyfile(HERE / name, dest)
                 dest.chmod(mode)
-        verify(target, FILES)
-        (target / "previous").symlink_to(previous)
+        verify(target, FILES, optional=OPTIONAL)
+        if previous is not None:
+            (target / "previous").symlink_to(previous)
         shell("/usr/bin/python3", "-IB", str(target / "hardware.py"), "--check-profile")
         target.rename(release)
 
 
-def verify_previous(previous, candidate):
-    supported = (OLD, FIRST, PRE_STUDIO)
-    require(previous in supported and candidate not in supported, "unsupported predecessor")
-    baseline()
-    if previous == OLD:
-        return
-    installed(FIRST, OLD, FIRST_HASH)
-    if previous == PRE_STUDIO:
-        installed(PRE_STUDIO, FIRST, PRE_STUDIO_HASH)
-    # Only the three UI assets and release metadata may change from 01e692e.
-    # Upgrading from 034fd40 also updates an MJPEG error message.
-    allowed = {"web/index.html", "web/app.js", "web/style.css", "upgrade.py", "commit"}
-    if previous == FIRST:
-        allowed.add("mjpeg_source.py")
-    for name in FILES:
-        if name not in allowed:
-            require(digest(HERE / name) == digest(previous / name), "unexpected runtime change: " + name)
+def unverified(entries):
+    return sorted(name for name, entry in entries.items() if not entry["verified_on_hardware"])
 
 
-def upgrade(action):
+def target_checks():
     require(os.geteuid() == 0, "run on the target as root")
     require(os.uname().release == "6.18.65-ophub" and os.uname().machine == "aarch64", "kernel mismatch")
     require(Path("/proc/device-tree/model").read_bytes().rstrip(b"\0") == b"Phicomm N1", "model mismatch")
-    require((ROOT / "releases").resolve() == ROOT / "releases" and CURRENT.is_symlink(), "unexpected layout")
-    verify(HERE, FILES)
+
+
+def bundle():
+    """Verify this bundle and return the release directory that it belongs in."""
+    verify(HERE, FILES, optional=OPTIONAL)
+    catalog(HERE)
     commit = (HERE / "commit").read_text(encoding="ascii").strip()
     require(re.fullmatch("[0-9a-f]{40}", commit), "missing revision")
-    candidate = ROOT / "releases" / ("plugin-" + commit[:12])
+    return ROOT / "releases" / ("plugin-" + commit[:12])
+
+
+def accept(candidate, accepted):
+    names = unverified(catalog(candidate))
+    if names:
+        print("Not verified on N1 hardware:", ", ".join(names), flush=True)
+        require(accepted, "this bundle needs --accept-unverified")
+
+
+def require_active_units():
+    require(shell("systemctl", "is-enabled", UNIT) == "enabled", "expected auto-start")
+    require(shell("systemctl", "is-active", UNIT) == "active", "expected active controller")
+    require(shell("systemctl", "is-active", "n1-codec-hardware.socket") == "active", "missing broker")
+
+
+def upgrade(action, accepted=False):
+    target_checks()
+    require((ROOT / "releases").resolve() == ROOT / "releases" and CURRENT.is_symlink(), "unexpected layout")
+    candidate = bundle()
     rollback = action == "rollback"
-    previous = (candidate / "previous").resolve() if rollback else CURRENT.resolve()
+    previous = linked(candidate) if rollback else CURRENT.resolve()
+    require(previous is not None, "nothing to roll back to. Use uninstall")
+    require(previous != candidate and candidate not in (OLD, *LEGACY), "this release is already active")
     old, new = (candidate, previous) if rollback else (previous, candidate)
     require(CURRENT.resolve() == old, "unexpected running release")
-    verify_previous(previous, candidate)
+    require(not os.path.lexists(ASSIST) or all((r / ASSIST_SOURCE).is_file() for r in (old, new)),
+            "turn CPU assist off first")
+    verify_release(previous)
     if old == OLD:
         require(not os.path.lexists(EXTRA), "profile override exists")
     else:
@@ -316,18 +448,20 @@ def upgrade(action):
     if rollback:
         require(HERE == candidate and ready, "use the installed rollback script")
     else:
+        if action == "install":
+            accept(HERE, accepted)
         shell("/usr/bin/python3", "-IB", str(HERE / "hardware.py"), "--check-profile")
-    require(shell("systemctl", "is-enabled", UNIT) == "enabled", "expected auto-start")
-    require(shell("systemctl", "is-active", UNIT) == "active", "expected active controller")
-    require(shell("systemctl", "is-active", "n1-codec-hardware.socket") == "active", "missing broker")
+    require_active_units()
     host = address()
     camera = stock()
     before = identity()
     guards = protection()
-    idle(host, old != OLD)
+    idle(host, old, maintenance=rollback)
     stopped_experiments()
     print("Verified release, baseline, camera, broker and OneKVM health", flush=True)
     if action == "check":
+        for name in unverified(catalog(HERE)):
+            print("Not verified on N1 hardware:", name, flush=True)
         return
     if not rollback:
         stage(candidate, previous)
@@ -335,12 +469,177 @@ def upgrade(action):
     switch(host, candidate, old, new, before, guards, camera)
 
 
+def new_installation(bind, allow, accepted):
+    """First installation next to a running OneKVM. Existing files are never replaced."""
+    target_checks()
+    candidate = bundle()
+    host = ipaddress.ip_address(bind or "")
+    subnet = ipaddress.ip_network(allow or "")
+    require(host.version == 4 and host.is_private and not host.is_loopback and host in subnet
+            and subnet.is_private and subnet.prefixlen >= 16, "expected a local IPv4 address and its LAN subnet")
+    files = {UNITS / dest: (HERE / name).read_bytes() for name, dest in UNIT_FILES.items()}
+    files[EXTRA] = (HERE / EXTRA.name).read_bytes()
+    files[LAN] = f"[Service]\nIPAddressAllow={subnet}\n".encode("ascii")
+    files[DEFAULTS] = f"N1_CODEC_BIND={host}\nN1_CODEC_PORT=3390\nN1_CODEC_ALLOW={subnet}\n".encode("ascii")
+    for path in (ROOT, *files):
+        require(not os.path.lexists(path), f"{path} exists. Upgrade or uninstall instead")
+    accept(HERE, accepted)
+    shell("/usr/bin/python3", "-IB", str(HERE / "hardware.py"), "--check-profile")
+    camera, before = stock(), identity()
+    written = []
+    attempted = []
+    # Claim ownership atomically, outside cleanup. A concurrent winner owns its
+    # whole tree and both units even if it passed the same preflight checks.
+    ROOT.mkdir(mode=0o755)
+    try:
+        (ROOT / "releases").mkdir(mode=0o755)
+        stage(candidate, None)
+        CURRENT.symlink_to(candidate)
+        for path, data in files.items():
+            path.parent.mkdir(exist_ok=True)
+            create_file(path, data)
+            written.append(path)
+        shell("systemctl", "daemon-reload")
+        for unit in ("n1-codec-hardware.socket", UNIT):
+            attempted.append(unit)
+            shell("systemctl", "enable", "--now", unit)
+        healthy(str(host), candidate, before, protection(), camera)
+    except BaseException:
+        print("Installation failed, removing it", flush=True)
+        for unit in reversed(attempted):
+            subprocess.run(["systemctl", "disable", "--now", unit], stdin=subprocess.DEVNULL, timeout=60)
+        for path in written:
+            path.unlink(missing_ok=True)
+        if EXTRA.parent.is_dir() and not any(EXTRA.parent.iterdir()):
+            EXTRA.parent.rmdir()
+        if written:
+            subprocess.run(["systemctl", "daemon-reload"], stdin=subprocess.DEVNULL, timeout=25)
+        shutil.rmtree(ROOT, ignore_errors=True)
+        raise
+    print("Installed", candidate.name, "idle, stock video drivers, unchanged OneKVM", flush=True)
+
+
+def uninstall(purge):
+    """Stop and remove the service. Files that differ from this release stay."""
+    require(os.geteuid() == 0, "run on the target as root")
+    release = CURRENT.resolve(strict=True)
+    require(HERE == release, "use the installed script in " + str(CURRENT))
+    before = identity()
+    active = shell("systemctl", "show", UNIT, "-p", "ActiveState", "--value") == "active"
+    if active:
+        idle(address(), release, maintenance=True)
+    stopped_experiments()
+    with LOCK.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # Refuse while a test module is loaded. hardware.py --recover handles it.
+        require(Path("/sys/module/meson_vdec").is_dir() and not Path("/sys/module/amvenc_avc").exists()
+                and not Path("/sys/module/meson_vdec/parameters/mjpeg_test_422").exists(),
+                "stock video modules not ready")
+        for unit in (UNIT, "n1-codec-hardware.socket"):
+            shell("systemctl", "disable", "--now", unit)
+        ours = {UNITS / dest: name for name, dest in UNIT_FILES.items()}
+        ours.update({EXTRA: EXTRA.name, ASSIST: ASSIST_SOURCE})
+        kept = []
+        for path, name in ours.items():
+            if not os.path.lexists(path):
+                continue
+            if not path.is_symlink() and (release / name).is_file() and digest(path) == digest(release / name):
+                path.unlink()
+            else:
+                kept.append(path)
+        for path in (LAN, DEFAULTS, DIRECT):
+            if os.path.lexists(path):
+                if purge:
+                    path.unlink()
+                else:
+                    kept.append(path)
+        shell("systemctl", "daemon-reload")
+        if purge:
+            shutil.rmtree(ROOT)
+        else:
+            kept.append(ROOT)
+    require(identity() == before, "OneKVM identity or status changed")
+    print("Removed the N1 plugin service. OneKVM, stock drivers and firmware are unchanged", flush=True)
+    for path in kept:
+        print("Kept", path, flush=True)
+
+
+def assist(enable):
+    """Offer or withdraw the CPU assist switch. It stays off until a user picks it."""
+    require(os.geteuid() == 0, "run on the target as root")
+    release = CURRENT.resolve(strict=True)
+    require(HERE == release and (release / ASSIST_SOURCE).is_file(), "use the installed script in " + str(CURRENT))
+    trusted(EXTRA)
+    require(digest(EXTRA) == digest(release / EXTRA.name), "profile override differs")
+    host = address()
+    idle(host, release, maintenance=not enable)
+    source = release / ASSIST_SOURCE
+    present = os.path.lexists(ASSIST)
+    require(not present or not ASSIST.is_symlink() and digest(ASSIST) == digest(source), "assist override differs")
+    if present == enable:
+        print("No change")
+        return
+    before, guards, camera = identity(), protection(), stock()
+
+    def apply(on):
+        if on:
+            create_file(ASSIST, source.read_bytes())
+        else:
+            ASSIST.unlink()
+        shell("systemctl", "daemon-reload")
+        shell("systemctl", "restart", UNIT)
+        healthy(host, release, before, guards, camera)
+
+    with LOCK.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            apply(enable)
+        except BaseException:
+            if os.path.lexists(ASSIST) == enable:
+                apply(not enable)
+            raise
+    print("CPU assist offered in the console, off by default" if enable
+          else "CPU assist withdrawn", flush=True)
+
+
+def report():
+    """Read-only state for support. Contains no address, session or media."""
+    def attempt(call):
+        try:
+            return call()
+        except Exception as exc:  # A broken part must not hide the others.
+            return "error: " + (str(exc) or type(exc).__name__)
+
+    release = attempt(lambda: CURRENT.resolve(strict=True))
+    result = {"installed": isinstance(release, Path)}
+    if isinstance(release, Path):
+        def chain():
+            names, item = [], release
+            while item is not None and len(names) < 9:
+                names.append(item.name)
+                item = None if item == OLD else linked(item)
+            return names
+
+        result.update({
+            "release": release.name, "version": attempt(lambda: version(release)), "chain": attempt(chain),
+            "files": attempt(lambda: verify_release(release) or "verified"),
+            "unverified_on_hardware": attempt(lambda: unverified(catalog(release)))})
+    result["cpu_assist_offered"] = os.path.lexists(ASSIST)
+    for unit in (UNIT, "n1-codec-hardware.socket"):
+        result[unit] = attempt(lambda: shell("systemctl", "show", unit, "-p", "ActiveState", "--value"))
+    for name, find in (("camera", devices.camera), ("decoder", lambda: devices.codec(devices.DECODER))):
+        result[name] = attempt(lambda: find().path)
+    result["encoder_module_loaded"] = Path("/sys/module/amvenc_avc").exists()
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
 def switch(host, candidate, old, new, before, guards, camera):
     with LOCK.open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        idle(host, old != OLD)
+        idle(host, old, maintenance=old == candidate)
         require(stock() == camera and identity() == before, "baseline changed during staging")
         require(CURRENT.resolve() == old, "concurrent switch")
+        verify_layout(new)
         try:
             set_version(new, old)
             healthy(host, new, before, guards, camera)
@@ -371,10 +670,34 @@ def interrupted(*_):
     raise InterruptedError("interrupted")
 
 
-if __name__ == "__main__":
+def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("action", choices=("check", "install", "rollback"))
+    cli.add_argument("action", choices=("check", "install", "rollback", "uninstall", "assist-on", "assist-off", "status"))
+    cli.add_argument("--accept-unverified", action="store_true",
+                     help="install a bundle with binaries that were not tested on N1 hardware")
+    cli.add_argument("--new", action="store_true", help="first installation. Needs --bind and --allow")
+    cli.add_argument("--bind", help="LAN IPv4 address of this N1 for a first installation")
+    cli.add_argument("--allow", help="LAN subnet that may open the console, for example 192.168.1.0/24")
+    cli.add_argument("--purge", action="store_true", help="uninstall: also delete releases and local settings")
+    args = cli.parse_args()
+    if args.new != (args.bind is not None and args.allow is not None) or args.new and args.action != "install":
+        cli.error("--new, --bind and --allow belong together, with install")
+    if args.purge and args.action != "uninstall":
+        cli.error("--purge belongs to uninstall")
+    if args.action == "status":
+        return report()
     for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
         signal.signal(sig, interrupted)
     os.umask(0o022)
-    upgrade(cli.parse_args().action)
+    if args.new:
+        new_installation(args.bind, args.allow, args.accept_unverified)
+    elif args.action == "uninstall":
+        uninstall(args.purge)
+    elif args.action.startswith("assist-"):
+        assist(args.action == "assist-on")
+    else:
+        upgrade(args.action, args.accept_unverified)
+
+
+if __name__ == "__main__":
+    main()

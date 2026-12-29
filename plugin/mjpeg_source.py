@@ -12,18 +12,28 @@ from time import monotonic_ns
 import threading
 from urllib.parse import urlencode
 
+import devices
+
 
 MAX_JPEG = 1024 * 1024 - (1024 + 7 + 512)
 READ_SIZE = 128 * 1024
 SESSION = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 
 
+DAMAGED_LIMIT = 30
+
+
 class SourceError(Exception):
-    pass
+    """`code` is a stable fault name for status and for the recovery policy."""
+
+    def __init__(self, message="", code="source_stream"):
+        super().__init__(message)
+        self.code = code
 
 
 class SourceAuthError(SourceError):
-    pass
+    def __init__(self, message=""):
+        super().__init__(message, "login")
 
 
 def capture_source_info(port, session, *, direct=False):
@@ -68,8 +78,13 @@ def capture_source_info(port, session, *, direct=False):
     stream = get("/api/stream/mode")
     mode = stream.get("mode")
     device = config.get("device")
-    if direct and device != "/dev/video1":
-        raise SourceError("OneKVM 所选设备与直采设备不一致。")
+    if direct:
+        try:
+            node = devices.camera().path
+        except devices.DeviceError as exc:
+            raise SourceError("未识别到唯一的受支持采集卡，请检查 USB 连接。", exc.code) from None
+        if device != node:
+            raise SourceError("OneKVM 所选设备与识别到的采集卡不一致。", "device_mismatch")
     signal = {}
     if not direct and isinstance(device, str) and re.fullmatch(r"/dev/video[0-9]{1,5}", device):
         try:
@@ -87,10 +102,10 @@ def capture_source_info(port, session, *, direct=False):
 
 def operating_point(info, mode):
     if info["switching"] or info["stream_mode"] != "mjpeg":
-        raise SourceError("请等 OneKVM 切换到纯 MJPEG 后再启动独立转码。")
+        raise SourceError("请等 OneKVM 切换到纯 MJPEG 后再启动独立转码。", "stream_mode")
     signal = info["input"]
     if signal["state"] == "no_signal":
-        raise SourceError("采集卡没有输入信号。")
+        raise SourceError("采集卡没有输入信号。", "no_signal")
     source = signal if signal["state"] == "locked" else info["configured"]
     if source["format"] not in ("MJPEG", "MJPG"):
         raise SourceError("需要采集卡输出 MJPEG。")
@@ -103,9 +118,30 @@ def operating_point(info, mode):
             "source_fps": fps}
 
 
-def checked_frames(frames, point, *, require_422=False):
-    """Reject a size change before a JPEG reaches the fixed-size DMA pool."""
+def ended(data):
+    """True unless the tail proves that the JPEG was cut short."""
+    tail = bytes(data[-4096:]).rstrip(b"\0")
+    return not tail or tail.endswith(b"\xff\xd9")
+
+
+def checked_frames(frames, point, *, require_422=False, damaged=None):
+    """Reject a size change before a JPEG reaches the fixed-size DMA pool.
+
+    A frame cut short by USB errors is skipped, never sent to the decoder. Some
+    cards omit the end marker on every frame, so this only starts once the
+    source has shown that it writes one.
+    """
+    complete = missing = 0
     for data in frames:
+        if ended(data):
+            complete, missing = complete + 1, 0
+        elif complete >= 30:
+            missing += 1
+            if damaged is not None:
+                damaged()
+            if missing >= DAMAGED_LIMIT:
+                raise SourceError("采集卡持续输出不完整的 JPEG，请检查 USB 连接和供电。", "source_damaged")
+            continue
         if data[:2] != b"\xff\xd8":
             raise SourceError("JPEG 起始标记无效。")
         i, valid = 2, False
@@ -119,16 +155,16 @@ def checked_frames(frames, point, *, require_422=False):
             if marker == 0xc0 and size == 17:
                 bits, h, w, components = struct.unpack_from(">BHHB", data, i + 4)
                 if (bits, w, h, components) != (8, point["width"], point["height"], 3):
-                    raise SourceError("JPEG 尺寸或格式发生变化，请重新启动转码。")
+                    raise SourceError("JPEG 尺寸或格式发生变化，请重新启动转码。", "source_changed")
                 if data[i+11:i+18:3] not in (b"\x21\x11\x11", b"\x22\x11\x11"):
                     break
                 if require_422 and data[i+11:i+18:3] != b"\x21\x11\x11":
-                    raise SourceError("增强档需要 MJPEG 4:2:2，已安全停止。")
+                    raise SourceError("增强档需要 MJPEG 4:2:2，已安全停止。", "unsupported_input")
                 valid = True
                 break
             i += 2 + size
         if not valid:
-            raise SourceError("仅支持已验证的基线 JPEG 4:2:2 或 4:2:0。")
+            raise SourceError("仅支持已验证的基线 JPEG 4:2:2 或 4:2:0。", "unsupported_input")
         yield data
         del data
 
