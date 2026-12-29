@@ -62,7 +62,7 @@ N1_CODEC_TEST_WEBRTC=1 sh build-engine.sh
 
 ## 针对已验证设备的打包和安装
 
-在独立工作树检出 [N1 Studio 源码 e5af184](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/e5af184be03355600490f144be39a5f0b92fcb8e)。`VETTED` 指向已审核的模块对，`OUTSIDE` 指向仓库外目录。下列新版哈希来自本地打包。从该提交的 Git 归档独立重建后，两个升级包逐字节相同。尚未安装到设备。
+在独立工作树检出 [N1 Studio 源码 e5af184](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/e5af184be03355600490f144be39a5f0b92fcb8e)。`VETTED` 指向已审核的模块对，`OUTSIDE` 指向仓库外目录。下列新版哈希来自本地打包。从该提交的 Git 归档独立重建后，两个升级包逐字节相同。[12 月 29 日实机验收](evidence/LIVE-20261229.zh-CN.md)确认部署和静态文件一致。
 
 从 `01e692e` 更新时，安装器核验前版与回滚链。与前版相比，只有三份网页文件、升级脚本、提交标识和清单变化。其余八项运行文件逐字节相同，控制服务版本仍为 `2026.12.27`。请按 `current` 目标和文件哈希识别界面版本。
 
@@ -116,7 +116,7 @@ readlink -f /opt/n1-codec-service/current
 
 ## 回滚
 
-先停止转码，确认原驱动归还、采集卡空闲且仍在 1080p30。以 root 在 N1 上执行下列步骤。每次仅退一版，先看 `previous` 的目标。上次实机验证时保留 `01e692e → 034fd40 → ea3fae1`。安装器故障注入与回滚在临时目录测试，线上没有为了演练额外重启。
+先停止转码，确认原驱动归还、采集卡空闲且仍在 1080p30。以 root 在 N1 上执行下列步骤。每次仅退一版，先看 `previous` 的目标。上次实机验证时保留 `e5af184 → 01e692e → 034fd40 → ea3fae1`。安装器故障注入与回滚在临时目录测试，线上没有为了演练额外重启。
 
 ```sh
 cd /opt/n1-codec-service/current

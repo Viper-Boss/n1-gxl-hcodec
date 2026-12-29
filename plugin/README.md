@@ -6,7 +6,9 @@ On a Phicomm N1 (S905D / GXL), OneKVM supplies MJPEG and a separate service on p
 
 [![N1 Studio desktop workspace with H.264 preview and three decode modes](evidence/studio.png)](evidence/studio.png)
 
-[Mobile view](evidence/studio-mobile.png) · Both previews use a local mock API with sample readings from earlier synthetic tests. They contain no capture footage. Deployment of this interface on the N1 has yet to be verified.
+[Mobile view](evidence/studio-mobile.png) · Both previews use a local mock API with sample readings from earlier synthetic tests. They contain no capture footage.
+
+[December 29 device acceptance](evidence/LIVE-20261229.md) confirmed deployment. Chrome presented **28.18 fps** in a one-minute live run with standard hardware decoding. Both enhanced runs encountered an encoder error. Leave enhancement off for now.
 
 ## Using the console
 
@@ -16,7 +18,7 @@ On a Phicomm N1 (S905D / GXL), OneKVM supplies MJPEG and a separate service on p
 4. Choose **启动并播放** or the center play button to start and watch. For a separate start, use **仅启动转码**, then **连接播放**. Start rechecks dimensions, rate and JPEG sampling. Use the lower-right icon to expand the preview.
 5. **断开播放** disconnects just the viewer. Use **停止转码** to end the run before changing modes. Wait for **原驱动已恢复**, then choose **导出性能摘要** for the last session's JSON. A run also stops after about 90 seconds without a heartbeat from the controlling session.
 
-**Start with enhanced hardware 1080p30 for a desktop.** For faster scrolling or motion, enhanced hybrid mode needs a source that can actually deliver 59.94 or 60 fps. Both enhancements start unchecked and target a mean video payload of 3 Mbps.
+**Start with standard hardware 1080p30, with both enhancement and direct capture off.** For faster scrolling or motion, enhanced hybrid mode needs a source that can actually deliver 59.94 or 60 fps. Both enhancements start unchecked and target a mean video payload of 3 Mbps.
 
 | Mode | JPEG decoding | When to use it |
 | --- | --- | --- |

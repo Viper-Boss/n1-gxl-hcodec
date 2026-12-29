@@ -62,7 +62,7 @@ An independent cache and [01e692e Git archive](https://github.com/Viper-Boss/n1-
 
 ## Packaging and activation on a verified target
 
-Use an isolated checkout of [N1 Studio e5af184](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/e5af184be03355600490f144be39a5f0b92fcb8e). Set `VETTED` to the reviewed module pair and `OUTSIDE` to a directory outside the repository. The Studio hashes below identify a local build pending on-device installation. An independent package build from the Git archive of this revision produced a byte-identical archive.
+Use an isolated checkout of [N1 Studio e5af184](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/e5af184be03355600490f144be39a5f0b92fcb8e). Set `VETTED` to the reviewed module pair and `OUTSIDE` to a directory outside the repository. [December 29 device acceptance](evidence/LIVE-20261229.md) confirmed deployment and matching assets. An independent package build from the Git archive of this revision produced a byte-identical archive.
 
 When upgrading from `01e692e`, the installer verifies the predecessor and rollback chain. Only the three web assets, updater, commit marker and manifest changed. The eight other runtime files are byte-identical. The service still reports `2026.12.27`. Check the `current` target and asset hashes to identify the UI build.
 
@@ -116,7 +116,7 @@ readlink -f /opt/n1-codec-service/current
 
 ## Rollback
 
-Stop transcoding first. Confirm stock driver restoration and an idle 1080p30 camera. Review the target of `previous` before rolling back one level as root. The last verified N1 installation retained `01e692e → 034fd40 → ea3fae1`. Failure injection and rollback used temporary directories. The deployed service was spared an extra restart for a rehearsal.
+Stop transcoding first. Confirm stock driver restoration and an idle 1080p30 camera. Review the target of `previous` before rolling back one level as root. The last verified N1 installation retained `e5af184 → 01e692e → 034fd40 → ea3fae1`. Failure injection and rollback used temporary directories. The deployed service was spared an extra restart for a rehearsal.
 
 ```sh
 cd /opt/n1-codec-service/current

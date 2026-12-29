@@ -14,7 +14,9 @@ N1 Studio uses port **3390**. OneKVM 0.2.9 keeps its own interface on port **338
 
 [Mobile preview](plugin/evidence/studio-mobile.png) · [Previous console on the test N1](plugin/evidence/console.png)
 
-The desktop and mobile previews use a local mock API and sample readings from earlier synthetic tests. They show no capture footage. Deployment of this interface on the N1 has yet to be verified.
+The desktop and mobile previews use a local mock API and sample readings from earlier synthetic tests. They show no capture footage.
+
+[December 29 device acceptance](plugin/evidence/LIVE-20261229.md) confirmed deployment. Chrome presented **28.18 fps** in a one-minute live run with standard hardware decoding. Both enhanced runs encountered an encoder error. Leave enhancement off for now.
 
 **Device results from 2026-12-27.** With a synthetic MJPEG loop on the N1 and actual LAN WebRTC, Chrome presented **29.95 / 59.65 fps** at about **2.77 Mbps** mean video payload. In hybrid mode 13 of 2,664 P frames exceeded budget. Sustained live HDMI remains unverified. Earlier camera results and experiments below use different configurations.
 
