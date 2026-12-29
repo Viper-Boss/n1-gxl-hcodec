@@ -29,7 +29,7 @@ PARAMS = RELEASE / "encoder.parameters"
 D, E, H = "decoder", "encoder", "heap"
 HEAP = "/dev/dma_heap/linux,cma"
 NODES = {b"P": (D, E), b"T": (D, E, H), b"D": (D, E), b"U": (D, E), b"H": (D, E), b"S": (E, H), b"M": (D, E, H),
-         b"A": (D, E, H)}
+         b"A": (D, E, H), b"V": (D, E), b"W": (D, E, H)}
 HASHES = {
     DEC: "736a83bf918f053efdfafe58e86b4798093f7314a4e9013486bf3af2bb54b4c2",
     ENC: "f7bfb85aec40bb744b5c74101a4dc541f1605fa2baa4dec1f048edef522b442c",
@@ -274,12 +274,12 @@ def restore(original, decoder, encoder):
 
 def lease(peer, mode):
     original = preflight()
-    tuned = mode in (b"P", b"T", b"A")
+    tuned = mode in (b"P", b"T", b"A", b"V", b"W")
     rate = "60" if mode == b"T" else "30"
     guarded = False
     if tuned:
         check_profile()
-        guarded = mode == b"A" and check_guard()
+        guarded = mode in (b"A", b"W") and check_guard()
         if not memory_ready():
             peer.sendall(b"C")
             return
@@ -287,7 +287,7 @@ def lease(peer, mode):
     decoder = encoder = removed = False
     handles = []
     try:
-        if mode in (b"U", b"D"):
+        if mode in (b"U", b"D", b"V", b"W"):
             try:
                 handles.append(reserve_camera(shared=mode == b"D"))
             except (OSError, RuntimeError, subprocess.TimeoutExpired):

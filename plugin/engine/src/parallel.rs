@@ -207,6 +207,42 @@ struct Worker {
 }
 
 impl Worker {
+    fn camera_input(
+        mut camera: crate::direct::Camera,
+        mailbox: Arc<Mailbox>,
+        metrics: Arc<Metrics>,
+    ) -> Result<Self> {
+        let (jobs, stop) = sync_channel(1);
+        let thread = Builder::new()
+            .name("uvc-input".into())
+            .spawn(move || {
+                camera.cleanup_notice = Some(mailbox.clone());
+                let mut run = || -> Result<()> {
+                    while matches!(stop.try_recv(), Err(TryRecvError::Empty)) {
+                        if camera.stop_requested().map_err(|e| error(e.to_string()))? {
+                            break;
+                        }
+                        if let Some(frame) = camera.assisted_frame(&metrics)? {
+                            mailbox.push(frame);
+                        }
+                    }
+                    Ok(())
+                };
+                if let Err(err) = run() {
+                    crate::fault::note("direct_input", &err);
+                    mailbox.finish_after_drain(std::io::Error::other(err.to_string()));
+                }
+                drop(camera);
+                mailbox.finish(None);
+            })
+            .map_err(|cause| error(cause.to_string()))?;
+        Ok(Self {
+            jobs: Some(jobs),
+            busy: Arc::new(AtomicBool::new(false)),
+            thread: Some(thread),
+        })
+    }
+
     fn capture(
         mut camera: crate::direct::Camera,
         latest: Option<Arc<Latest<Decoded>>>,
@@ -598,6 +634,7 @@ pub(super) struct ParallelMjpegH264 {
     has_hardware: bool,
     next_cpu: usize,
     shared_pool: Option<SharedSlots<PlaneSlot>>,
+    camera_input: Option<Worker>,
     direct: bool,
     in_flight: usize,
     encoding: usize,
@@ -642,7 +679,8 @@ impl ParallelMjpegH264 {
             has_hardware,
             next_cpu: 0,
             shared_pool: None,
-            direct: options.camera.is_some(),
+            camera_input: None,
+            direct: options.camera.is_some() && !options.assist,
             in_flight: 0,
             encoding: 0,
             ready: None,
@@ -661,7 +699,12 @@ impl ParallelMjpegH264 {
                 device,
                 planes: encoder.sources.clone(),
             };
-            let hw = if let Some(camera) = camera {
+            let hw = if options.assist && camera.is_some() {
+                pipeline.camera_input = Some(Worker::camera_input(
+                    camera.unwrap(), mailbox.clone(), metrics.clone(),
+                )?);
+                Worker::start(worker, 0, send.clone(), mailbox.clone(), metrics.clone())?
+            } else if let Some(camera) = camera {
                 Worker::capture(
                     camera,
                     latest.clone(),
@@ -933,6 +976,12 @@ impl ParallelMjpegH264 {
 
 impl Drop for ParallelMjpegH264 {
     fn drop(&mut self) {
+        if let Some(mut reader) = self.camera_input.take() {
+            reader.jobs.take();
+            if let Some(thread) = reader.thread.take() {
+                let _ = thread.join();
+            }
+        }
         self.encoder.take();
         self.ready.take();
         self.assist.take();
@@ -1032,6 +1081,7 @@ mod tests {
             has_hardware: true,
             next_cpu: 0,
             shared_pool: None,
+            camera_input: None,
             direct: false,
             in_flight: 1,
             encoding: 0,
@@ -1076,6 +1126,7 @@ mod tests {
             has_hardware: true,
             next_cpu: 0,
             shared_pool: Some(SharedSlots::default()),
+            camera_input: None,
             direct: false,
             in_flight: 0,
             encoding: 0,
@@ -1127,6 +1178,7 @@ mod tests {
             has_hardware: true,
             next_cpu: 0,
             shared_pool: None,
+            camera_input: None,
             direct: false,
             in_flight: 0,
             encoding: 0,

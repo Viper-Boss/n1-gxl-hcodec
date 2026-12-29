@@ -312,7 +312,8 @@ function updateTuned(status) {
   const supported = hardware ? status.hardware30_enabled : mode === "hybrid" && status.hybrid60_enabled;
   const available = matchingMode(status) === mode;
   const enabled = status.hardware30_active || status.hybrid60_active;
-  const exclusive = hardware && direct.checked;
+  const exclusive = hardware && direct.checked &&
+    (shared.checked || status.fixed_import_seconds > 0 || status.viewer_trial_seconds > 0);
   byId("tuned-row").hidden = !supported;
   byId("tuned-name").textContent = hardware ? "1080p30 硬解增强" : "1080p60 混合增强";
   if (busy) tuned.checked = !!enabled;
@@ -323,7 +324,7 @@ function updateTuned(status) {
   tuned.dataset.mode = mode;
   const need = hardware ? "29.97 或 30" : "59.94 或 60";
   byId("tuned-note").textContent = exclusive
-    ? "直采使用原有驱动路径。取消直连后可选择增强档。"
+    ? "限时直采试验不能与增强档同时使用。"
     : !available && !enabled ? "需已登录并使用 1920 × 1080、" + need + " fps 的纯 MJPEG 输入。控制台不会修改 OneKVM。"
     : (hardware ? (assist.checked ? "硬解优先，忙时由 CPU 辅助，按实际帧数分配码率。" : "全硬件编解码，按实际帧数分配码率。")
                 : "VDEC 与两路 CPU 共享工作，使用三槽软解缓冲。") +
@@ -1161,7 +1162,7 @@ function studioControls(status) {
   byId("live-bitrate").textContent = Number.isFinite(status.engine?.h264_mbps)
     ? "H.264 · " + format(status.engine.h264_mbps, "Mbps", 2) : "";
   const hw = tuned.dataset.mode === "hardware";
-  byId("tuned-caption").textContent = direct.checked ? "关闭直连后可用"
+  byId("tuned-caption").textContent = direct.checked && tuned.checked ? "直采增强 · 1080p30 · 目标 3 Mbps"
     : !tuned.checked && tuned.disabled && !busy ? "需要 " + (hw ? "1080p30" : "1080p60") + " 纯 MJPEG 输入"
     : hw ? (assist.checked ? "硬解优先，忙时由 CPU 辅助" : "全硬件编解码，按实际帧数分配码率") : "VDEC 搭配两路 CPU，共享三槽缓冲";
   byId("direct-caption").textContent = direct.checked ? "请先关闭 OneKVM 预览，停止后释放设备"

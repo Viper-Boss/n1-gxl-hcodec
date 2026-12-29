@@ -341,6 +341,38 @@ impl Camera {
         Ok(())
     }
 
+    // Only for the managed, assisted profile. A ticket may go to either
+    // decoder, so return the UVC lease before publishing an owned JPEG.
+    pub(super) fn assisted_frame(&mut self, m: &Metrics) -> Result<Option<crate::protocol::Jpeg>> {
+        let b = dequeue_with_memory(
+            &self.file,
+            UVC,
+            PollFlags::POLLIN,
+            Instant::now() + Duration::from_millis(800),
+            MemoryType::Mmap,
+        )?;
+        let received = Instant::now();
+        let len = self.account(&b, m)?;
+        let jpeg = &self.maps[b.index() as usize][..len];
+        let valid = !b.flags().contains(BufferFlags::ERROR) && baseline422(jpeg);
+        let frame = valid.then(|| crate::protocol::Jpeg {
+            received,
+            pts_ms: self.last_ms,
+            data: jpeg.to_vec(),
+        });
+        queue_buffer(&self.file, UVC, b.index(), &[0])?;
+        if valid {
+            self.copied_bytes += len as u64;
+        } else {
+            m.decode_drops.fetch_add(1, Relaxed);
+            self.invalid += 1;
+            if self.invalid >= 4 {
+                return Err(error("too many invalid UVC buffers"));
+            }
+        }
+        Ok(frame)
+    }
+
     fn stage(&mut self, codec: &mut V4l2MjpegDecoder, m: &Metrics, b: V4l2Buffer) -> Result<()> {
         let len = self.account(&b, m)?;
         let good = !b.flags().contains(BufferFlags::ERROR);

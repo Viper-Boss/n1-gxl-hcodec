@@ -473,8 +473,10 @@ mod linux {
             if (options.mode, fps) != (if tuned_hardware { (Mode::Hardware, 30) } else { (Mode::Hybrid, 60) })
                 || options.cpu_workers != 2 || !options.full_range
                 || (size.width, size.height, kbps) != (1920, 1080, 3000)
-                || options.camera.is_some() || options.fixed_imports || options.shared_input
-                || options.stop_on_eof || viewer_gate || interval.is_some() || socket.is_none()
+                || options.fixed_imports || options.shared_input
+                || options.camera.is_some() != options.stop_on_eof
+                || (options.camera.is_some() && !tuned_hardware)
+                || viewer_gate || interval.is_some() || socket.is_none()
                 || (!tuned_hardware && !options.heap.to_str().is_some_and(|v| v.starts_with("fd:")))
                 || ![&options.decoder, &options.encoder].iter()
                     .all(|p| p.to_str().is_some_and(|v| v.starts_with("fd:"))) {

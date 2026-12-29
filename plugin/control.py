@@ -33,7 +33,7 @@ ROOT = Path(__file__).resolve().parent
 MAX_SIGNAL = 65536
 PROGRESS_TIMEOUT = 5
 HEARTBEAT_TIMEOUT = 90
-VERSION = "2026.12.29"
+VERSION = "1.0.0"
 # Waits before each automatic restart. A run this long starts a new series.
 BACKOFF = (1, 3, 8, 15, 30)
 STABLE_SECONDS = 60
@@ -46,7 +46,8 @@ ENGINE_FAULTS = {"vdec_wait", "vdec_rejected", "vdec_return", "decoder", "direct
                  "hcodec_rejected", "encoder", "scheduling", "input_pipe", "webrtc_socket", "device_open",
                  "panic", "unclassified"}
 LEASE_PATH = "/run/n1-codec-hardware.sock"
-REQUESTS = {"assist30": (b"A", (0, 1, 2)), "hardware30": (b"P", (0, 1)), "hybrid60": (b"T", (0, 1, 2)), "shared": (b"D", (3, 0, 1)), "uvc": (b"U", (3, 0, 1)), "hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
+REQUESTS = {"uvc30": (b"V", (3, 0, 1)), "uvc_assist30": (b"W", (3, 0, 1, 2)),
+            "assist30": (b"A", (0, 1, 2)), "hardware30": (b"P", (0, 1)), "hybrid60": (b"T", (0, 1, 2)), "shared": (b"D", (3, 0, 1)), "uvc": (b"U", (3, 0, 1)), "hardware": (b"H", (0, 1)), "hybrid": (b"M", (0, 1, 2)), "software": (b"S", (1, 2))}
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
@@ -104,7 +105,7 @@ def acquire(peer, mode, nodes):
     peer.connect(LEASE_PATH)
     peer.sendall(code)
     try:
-        reply, handles, flags, _ = socket.recv_fds(peer, 1, 3, socket.MSG_CMSG_CLOEXEC)
+        reply, handles, flags, _ = socket.recv_fds(peer, 1, len(indexes), socket.MSG_CMSG_CLOEXEC)
     except OSError as cause:
         raise LeaseUnknown("硬件服务未返回驱动状态。") from cause
     if reply != b"K" or flags & socket.MSG_CTRUNC or len(handles) != len(indexes):
@@ -284,8 +285,9 @@ class EngineRun:
     def start(self, mode, session, direct=False, shared=False, tuned=False, assist=False):
         if assist and not (tuned and mode == "hardware" and self.assist_enabled):
             return 409, "CPU 辅助仅可与 1080p30 硬解增强一起使用，且需由管理员开放。"
-        if tuned and (not self.profiles.get(mode) or shared or direct):
-            return 409, "此增强档需要匹配的驱动和经 OneKVM 提供的 MJPEG 输入。"
+        if tuned and (not self.profiles.get(mode) or shared or
+                      direct and (self.fixed_seconds or self.viewer_seconds)):
+            return 409, "增强档需要匹配的驱动，不能与限时直采试验共用。"
         if shared and (not direct or not self.shared_seconds):
             return 409, "共享缓冲试验需要启用限时测试与采集卡直连。"
         if direct and (not self.direct_enabled or mode != "hardware"):
@@ -689,7 +691,9 @@ class EngineRun:
                                 return
                         peer = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
                         request = "shared" if shared else "uvc" if direct else mode
-                        if self.tuned:
+                        if self.tuned and direct:
+                            request = "uvc_assist30" if assist else "uvc30"
+                        elif self.tuned:
                             request = "hybrid60" if mode == "hybrid" else "assist30" if assist else "hardware30"
                         handles = acquire(peer, request, nodes)
                         acquired = True
@@ -697,6 +701,8 @@ class EngineRun:
                             self.lease = "active"
                     inputs = ([f"--uvc={nodes[3]}", "--uvc-stop-stdin"] if direct else
                               [f"--cpu-workers={args.workers}", f"--dma-heap={nodes[2]}"])
+                    if direct and assist:
+                        inputs.append(f"--dma-heap={nodes[2]}")
                     inputs.extend(trial_flags)
                     if self.tuned:
                         inputs.append("--hybrid-60" if mode == "hybrid" else "--hardware-30")
