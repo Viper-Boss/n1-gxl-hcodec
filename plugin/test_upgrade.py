@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import upgrade as u
 
@@ -176,6 +176,54 @@ class TransactionTests(unittest.TestCase):
         src.symlink_to(u.EXTRA)
         with self.assertRaisesRegex(RuntimeError, "symlink"):
             u.verify(u.HERE, files, as_root=False)
+
+
+class PredecessorTests(unittest.TestCase):
+    def setUp(self):
+        deps = ExitStack()
+        self.addCleanup(deps.close)
+        root = Path(deps.enter_context(TemporaryDirectory()))
+        deps.enter_context(patch.multiple(u, HERE=root / "bundle", OLD=root / "old",
+                                          FIRST=root / "first", PRE_STUDIO=root / "pre-studio"))
+        self.candidate = root / "studio"
+        self.baseline = deps.enter_context(patch.object(u, "baseline"))
+        self.installed = deps.enter_context(patch.object(u, "installed"))
+        self.fixed = (*u.ARTIFACTS, u.EXTRA.name, "control.py", "monitor.py", "hardware.py", "mjpeg_source.py")
+        for directory in (u.FIRST, u.PRE_STUDIO, u.HERE):
+            for name in u.FILES:
+                file = directory / name
+                file.parent.mkdir(exist_ok=True, parents=True)
+                file.write_bytes(b"fixed" if name in self.fixed else directory.name.encode())
+        (u.FIRST / "mjpeg_source.py").write_bytes(b"old message")
+
+    def test_ui_update_checks_entire_rollback_chain(self):
+        u.verify_previous(u.PRE_STUDIO, self.candidate)
+        self.baseline.assert_called_once_with()
+        self.assertEqual(self.installed.call_args_list, [call(u.FIRST, u.OLD, u.FIRST_HASH),
+                                                        call(u.PRE_STUDIO, u.FIRST, u.PRE_STUDIO_HASH)])
+        self.installed.side_effect = [None, RuntimeError("release differs")]
+        with self.assertRaisesRegex(RuntimeError, "release differs"):
+            u.verify_previous(u.PRE_STUDIO, self.candidate)
+
+    def test_ui_update_rejects_each_runtime_change(self):
+        for name in self.fixed:
+            with self.subTest(name=name):
+                file = u.HERE / name
+                file.write_bytes(b"changed")
+                with self.assertRaisesRegex(RuntimeError, "unexpected runtime change"):
+                    u.verify_previous(u.PRE_STUDIO, self.candidate)
+                file.write_bytes(b"fixed")
+
+    def test_earlier_releases_and_reserved_names(self):
+        u.verify_previous(u.OLD, self.candidate)
+        self.installed.assert_not_called()
+        u.verify_previous(u.FIRST, self.candidate)
+        self.installed.assert_called_once_with(u.FIRST, u.OLD, u.FIRST_HASH)
+        for previous, candidate in ((u.HERE, self.candidate), (u.OLD, u.PRE_STUDIO),
+                                    (u.PRE_STUDIO, u.FIRST), (u.PRE_STUDIO, u.PRE_STUDIO)):
+            with self.subTest(previous=previous, candidate=candidate):
+                with self.assertRaisesRegex(RuntimeError, "unsupported predecessor"):
+                    u.verify_previous(previous, candidate)
 
 
 class IdleTests(unittest.TestCase):

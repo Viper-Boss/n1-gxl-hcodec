@@ -7,38 +7,157 @@ const stop = byId("stop");
 const message = byId("message");
 const play = byId("play");
 const video = byId("video");
-const tracks = {"cpu-trend": [], "memory-trend": [], "encoded-trend": []};
+const tracks = {"cpu-trend": [], "memory-trend": [], "temperature-trend": [], "encoded-trend": []};
+let trendSeconds = 60;
+let openTrend = null;
+let selectedTime = null;
+const chartInfo = {
+  "cpu-trend": ["%", 1, 15],
+  "temperature-trend": ["°C", 1, 4],
+  "memory-trend": ["GiB", 2, .04],
+  "encoded-trend": ["fps", 1, 4],
+};
 const format = (value, unit, digits = 1) =>
   Number.isFinite(value) ? `${value.toFixed(digits)} ${unit}` : "—";
-const draw = (name, sample, upperBound) => {
-  const canvas = byId(name);
+
+function meterValue(name, number, unit, digits, alert = false) {
+  const el = byId(name);
+  el.dataset.alert = String(alert);
+  if (!Number.isFinite(number)) {
+    el.textContent = "—";
+    return;
+  }
+  const suffix = document.createElement("span");
+  suffix.textContent = " " + unit;
+  el.replaceChildren(number.toFixed(digits), suffix);
+}
+
+// Keep only the last 15 minutes of scalar samples in this tab. A long
+// gap (sleep, suspended tab, lost connection) must break the line.
+function draw(name, sample) {
   const track = tracks[name];
-  track.push(Number.isFinite(sample) ? sample : null);
-  if (track.length > 60) track.shift();
-  const scale = window.devicePixelRatio || 1;
-  canvas.width = Math.round(canvas.clientWidth * scale);
-  canvas.height = Math.round(canvas.clientHeight * scale);
+  const now = performance.now();
+  if (track.length && now - track.at(-1).time < 900) track.pop();
+  track.push({time: now, value: Number.isFinite(sample) ? sample : null});
+  while (track.length && now - track[0].time > 900000) track.shift();
+  paintTrend(name, now);
+}
+
+function paintTrend(name, now = performance.now(), detail = false) {
+  if (!detail && name === openTrend) paintTrend(name, now, true);
+  const canvas = byId(detail ? "plot" : name);
   const ctx = canvas.getContext("2d");
-  ctx.strokeStyle = "#95f3bc";
-  ctx.lineWidth = 1.6 * scale;
-  ctx.beginPath();
-  let connected = false;
-  track.forEach((value, index) => {
-    if (value === null) {
-      connected = false;
-      return;
+  if (!ctx || !canvas.clientWidth) return;
+  const scale = Math.min(window.devicePixelRatio || 1, 3);
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(h * scale);
+  ctx.scale(scale, scale);
+  const start = now - trendSeconds * 1000;
+  const samples = tracks[name].filter(point => point.time >= start);
+  const valid = samples.filter(s => s.value !== null);
+  const color = getComputedStyle(byId(name)).color;
+  const values = valid.map(s => s.value);
+  const [unit, digits, minSpan] = chartInfo[name];
+  const low = Math.min(...values), high = Math.max(...values);
+  const range = Math.max(minSpan, (high - low) * 1.3);
+  let focus = null;
+  if (detail) {
+    const slider = byId("plot-slider");
+    slider.disabled = valid.length < 2;
+    slider.max = Math.max(0, valid.length - 1);
+    const index = selectedTime == null ? valid.length - 1 : valid.findIndex(s => s.time >= selectedTime);
+    slider.value = index < 0 ? valid.length - 1 : index;
+    focus = valid[slider.valueAsNumber];
+    byId("plot-empty").hidden = !!valid.length;
+    byId("plot-window").textContent = "近 " + trendSeconds / 60 + " 分钟 · " + valid.length + " 个样本";
+    const age = focus && Math.round((now - focus.time) / 1000);
+    const label = focus ? (age ? age + " 秒前 · " : "当前 · ") + format(focus.value, unit, digits) : "—";
+    byId("plot-value").textContent = label;
+    slider.setAttribute("aria-valuetext", label);
+    byId("plot-min").textContent = format(low, unit, digits);
+    byId("plot-mean").textContent = format(values.reduce((sum, v) => sum + v, 0) / values.length, unit, digits);
+    byId("plot-max").textContent = format(high, unit, digits);
+  }
+  if (!valid.length) return;
+  const bottom = Math.max(0, (high + low - range) / 2);
+  const left = detail ? 49 : 5;
+  const base = h - (detail ? 28 : 6);
+  const xOf = time => left + (w - left - 6) * ((time - start) / (trendSeconds * 1000));
+  const yOf = value => base - ((value - bottom) / range) * (base - (detail ? 12 : 6));
+  if (detail) {
+    ctx.fillStyle = getComputedStyle(byId("plot-window")).color;
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.font = "12px system-ui";
+    ctx.textAlign = "right";
+    for (let i = 0; i <= 4; ++i) {
+      const level = bottom + range * i / 4;
+      const y = yOf(level);
+      ctx.fillText(level.toFixed(digits), left - 9, y + 4);
+      ctx.globalAlpha = .2;
+      ctx.beginPath();
+      ctx.moveTo(left, y);
+      ctx.lineTo(w - 6, y);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
     }
-    const x = canvas.width * index / 59;
-    const y = (canvas.height - 2 * scale) * (1 - Math.min(1, value / upperBound)) + scale;
-    if (connected) ctx.lineTo(x, y);
-    else ctx.moveTo(x, y);
-    connected = true;
-  });
-  ctx.stroke();
-};
+    ctx.fillText("现在", w - 4, h - 6);
+    ctx.textAlign = "left";
+    ctx.fillText(trendSeconds / 60 + " 分钟前", left, h - 6);
+  }
+  const fill = ctx.createLinearGradient(0, 0, 0, base);
+  fill.addColorStop(0, color);
+  fill.addColorStop(1, "transparent");
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.8;
+  ctx.lineJoin = ctx.lineCap = "round";
+  let prev;
+  const close = () => {
+    if (!prev) return;
+    ctx.stroke();
+    ctx.lineTo(prev.x, base);
+    ctx.lineTo(prev.first, base);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.globalAlpha = .31;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    prev = null;
+  };
+  for (const {time, value} of samples) {
+    if (value === null || (prev && time - prev.time > 3000)) close();
+    if (value === null) continue;
+    const x = xOf(time), y = yOf(value);
+    if (prev) ctx.lineTo(x, y);
+    else { ctx.beginPath(); ctx.moveTo(x, y); }
+    prev = {x, y, time, first:prev?.first ?? x};
+  }
+  const last = focus ? {x:xOf(focus.time), y:yOf(focus.value)} : prev;
+  close();
+  if (!last || (!focus && now - last.time > 3000)) return;
+  if (focus) {
+    ctx.setLineDash([3, 4]);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(last.x, 6);
+    ctx.lineTo(last.x, base);
+    ctx.stroke();
+  }
+  ctx.fillStyle = color;
+  for (const r of [5, 2.6]) {
+    ctx.globalAlpha = r === 5 ? .2 : 1;
+    ctx.beginPath();
+    ctx.arc(last.x, last.y, r, 0, 2 * Math.PI);
+    ctx.fill();
+  }
+}
+
+function repaintTrends() {
+  Object.keys(tracks).forEach(name => paintTrend(name));
+}
 
 const active = ["starting", "running", "stopping"];
-const stateLabels = {idle: "待机", starting: "正在连接采集", running: "独立转码中", stopping: "正在停止", error: "转码中断"};
+const stateLabels = {idle: "待机", starting: "正在连接采集", running: "转码中", stopping: "正在停止", error: "转码中断"};
 const modeLabels = {software: "CPU 软解", hardware: "硬件解码", hybrid: "混合"};
 let peer = null;
 let firstFrameDeadline = null;
@@ -121,7 +240,7 @@ function matchingMode(status) {
 
 function blockedInput() {
   if (sourcePhase === "loading") return "正在检查登录和输入信号…";
-  if (sourcePhase === "login") return "在同一浏览器登录 OneKVM，再回到这里检测。监控无需登录。";
+  if (sourcePhase === "login") return "登录后请重新检测。";
   if (!inputInfo) return "暂时读不到输入，请检查 OneKVM 后重新检测。";
   if (inputInfo.switching) return "正在切换串流，请稍后重新检测。";
   if (inputInfo.stream_mode !== "mjpeg") return "请在 OneKVM 选择纯 MJPEG，再回来检测。";
@@ -149,16 +268,18 @@ function guide(status) {
   const warn = hold || (!busy && (issue || mismatch));
   panel.parentElement.hidden = busy && !hold && !issue || !status.enabled;
   panel.classList.toggle("warn", Boolean(warn));
+  panel.parentElement.classList.toggle("brief", !hold && (sourcePhase === "login" ||
+    (!issue && !mismatch && mode && !direct.checked && !tuned.checked)));
   login.hidden = !login.hasAttribute("href") || (sourcePhase !== "login" && (!inputInfo || inputInfo.stream_mode === "mjpeg"));
   suggest.hidden = busy || !!issue || !mode || hold || direct.checked || (mode === selected && tuned.checked);
   suggest.disabled = commandBusy || !statusOnline;
-  suggest.textContent = "选用" + recommend;
+  suggest.textContent = "选用 " + recommend;
   panel.textContent = hold ? "上次归还驱动未确认，请检查硬件服务，暂时不能启动。"
     : issue || (mismatch ? "输入已变化。请取消增强或重新选择匹配的档位，避免误用普通档。"
-      : direct.checked ? "直连仅使用空闲采集卡。请先关闭 OneKVM 画面预览。"
-      : tuned.checked ? "已选" + recommend + "。启动时会再检查 MJPEG 4:2:2，停止后恢复原驱动。"
-      : mode ? "建议" + recommend + "。选档不会自动取流，保留普通档也可手动启动。"
-      : "当前为普通档。增强适用于 1080p30 或 1080p60 的 MJPEG 4:2:2。");
+      : direct.checked ? "直连会独占采集卡，请先关闭 OneKVM 预览。"
+      : tuned.checked ? "已选 " + recommend + "，启动前检查 MJPEG 4:2:2。"
+      : mode ? "MJPEG 已就绪"
+      : "输入就绪 · 增强需 1080p30 或 60 MJPEG 4:2:2。");
   start.disabled = watch.disabled = commandBusy || !statusOnline || !status.enabled || busy || hold || !!issue || mismatch;
 }
 
@@ -228,7 +349,7 @@ function diagnostics(status) {
   value("lease-state", labels[status.lease] ?? "—", status.lease === "unconfirmed");
   value("profile", status.hardware30_active ? "硬解增强 · 30 fps 目标" : status.hybrid60_active ? "混合增强 · 60 fps 目标" :
     (status.direct_active ? "USB 直采" : "独立按需转码"));
-  value("temperature", format(host.temperature_c, "°C", 1), host.temperature_c >= 70);
+  meterValue("temperature", host.temperature_c, "°C", 1, host.temperature_c >= 70);
   value("hot", totals.temperature_max_c != null
     ? "本次最高 " + format(totals.temperature_max_c, "°C", 1) : "系统温度传感器");
   value("cma", mib(host.cma_free_bytes));
@@ -386,23 +507,26 @@ function updateRoute(status) {
   byId("capture-label").textContent = status.active_capture ? "本次转码参数" : "转码预设";
   byId("capture").textContent = `${target.width} × ${target.height} / ${target.fps} fps`;
   if (status.state === "idle" && !status.source_label && status.enabled && message.dataset.action !== "error")
-    message.textContent = selected ? "手动启动 · 采集卡忙时不会抢占或自动切换输入。" : hardware ? "硬解最高 30 fps，60 fps 输入会抽帧。" : "仅在手动启动后取流，帧率取决于输入与系统负载。";
+    message.textContent = selected ? "只使用空闲采集卡，停止后释放。"
+      : tuned.checked ? "本次使用增强驱动，停止后恢复原驱动。"
+      : hardware && inputPoint()?.fps > 30 ? "硬解上限 30 fps，当前输入将抽帧。"
+      : "仅在手动启动后取流";
   for (const radio of byId("controls").elements.mode) {
     if (busy) radio.checked = radio.value === status.mode;
     radio.disabled = busy;
   }
   lastStatus = status;
   guide(status);
-  return target;
+  studioControls(status);
 }
 
 function render(status) {
   const {host, engine, transport, state, mode, source_label: sourceLabel} = status;
   statusOnline = true;
-  connection.textContent = "控制服务在线";
+  connection.textContent = "服务在线";
   connection.classList.add("online");
   if (localViewer && localViewer.generation !== status.generation) localViewer = null;
-  const target = updateRoute(status);
+  updateRoute(status);
   diagnostics(status);
   const proc = status.process || {};
   byId("process-cpu").textContent = format(proc.cpu_percent, "%");
@@ -433,13 +557,13 @@ function render(status) {
   else if (state === "running" && status.shared_active)
     message.textContent = "共享输入试验中，点击「连接播放」查看画面。到时自动停止，也可手动停止。";
   else if (state === "running") message.textContent = peer ? "独立转码中 · 停止转码将释放硬件。" :
-    "转码中，点击「连接播放」查看画面。离开控制页约 90 秒后自动停止。";
+    "离开控制页约 90 秒后自动停止转码。";
   else if (state === "stopping") message.textContent = "正在释放设备并检查原驱动。";
-  byId("cpu").textContent = format(host.cpu_percent, "%", 0);
-  byId("memory").textContent = format(host.memory_bytes / 1073741824, "GiB", 2);
+  meterValue("cpu", host.cpu_percent, "%", 0);
+  meterValue("memory", host.memory_bytes / 1073741824, "GiB", 2);
   byId("memory-total").textContent = host.memory_total_bytes
     ? `总内存 ${format(host.memory_total_bytes / 1073741824, "GiB", 2)}` : "整机已用内存";
-  byId("encoded").textContent = format(engine.encoded_fps, "fps");
+  meterValue("encoded", engine.encoded_fps, "fps", 1);
   byId("encoded-bitrate").textContent = Number.isFinite(engine.h264_mbps)
     ? `视频净码率 ${format(engine.h264_mbps, "Mbps", 2)}` : "等待编码数据";
   readings.forEach(([id, key, unit]) => { byId(id).textContent = format(engine[key], unit); });
@@ -455,15 +579,17 @@ function render(status) {
   byId("sent-rate").textContent = format(transport.sent_fps, "fps");
   byId("sent-bitrate").textContent = format(transport.rtp_mbps, "Mbps RTP", 2);
   byId("drops").textContent = `转码丢帧 ${format(engine.drops_per_second, "帧/秒")} · 传输队列丢帧 ${format(transport.transport_drops_per_second, "帧/秒")}`;
-  draw("cpu-trend", host.cpu_percent, 100);
-  draw("memory-trend", 100 * host.memory_bytes / host.memory_total_bytes, 100);
+  draw("cpu-trend", host.cpu_percent);
+  draw("temperature-trend", host.temperature_c);
+  draw("memory-trend", host.memory_bytes / 1073741824);
   if (Number.isFinite(engine.encode_errors_per_second)) {
     byId("drops").textContent += ` · 其中编码错误 ${format(engine.encode_errors_per_second, "帧/秒")}`;
   }
   if (Number.isInteger(status.startup_skipped)) {
     byId("drops").textContent += ` · 启动期跳过 ${status.startup_skipped} 帧`;
   }
-  draw("encoded-trend", engine.encoded_fps, target.fps);
+  draw("encoded-trend", engine.encoded_fps);
+  syncPlayer();
 }
 
 function describeSource({format: fmt, width, height, fps}) {
@@ -741,18 +867,21 @@ async function refresh() {
         pendingWatch = null;
       } else if (same && status.state === "running") {
         pendingWatch = null;
-        if (!peer) connectPlayback();
+        if (!peer && sourcePhase !== "login") connectPlayback();
       }
     }
     await refreshPlayback().catch(() => {});
   } catch {
     statusOnline = false;
     byId("suggest").disabled = true;
-    connection.textContent = "控制服务断开";
+    connection.textContent = "服务断开";
     connection.classList.remove("online");
     start.disabled = watch.disabled = stop.disabled = true;
     if (!peer) play.disabled = true;
     byId("run-state").textContent = "数据已暂停更新";
+    if (lastStatus) studioControls(lastStatus);
+    else showOffline();
+    for (const name of Object.keys(tracks)) draw(name, null);
   } finally {
     setTimeout(refresh, pendingWatch || lastStatus?.state === "starting" ? 200 : 1000);
   }
@@ -795,7 +924,11 @@ byId("controls").addEventListener("submit", async (event) => {
   const accepted = await submit("start", {mode, direct: !direct.disabled && direct.checked,
     shared: !shared.disabled && shared.checked,
     ...(!tuned.disabled && tuned.checked ? {[mode === "hardware" ? "hardware30" : "hybrid60"]:true} : {})});
-  if (accepted && !peer) pendingWatch = intent;
+  if (accepted && !peer) {
+    pendingWatch = intent;
+    if (intent && window.matchMedia("(max-width: 880px)").matches)
+      byId("workspace").scrollIntoView({block:"start"});
+  }
 });
 byId("controls").addEventListener("change", () => { if (lastStatus) updateRoute(lastStatus); });
 const login = byId("one-login");
@@ -819,12 +952,262 @@ byId("suggest").addEventListener("click", () => {
     tuned.checked = true;
     updateRoute(lastStatus);
     watch.focus({preventScroll:true});
-    byId("modes-title").scrollIntoView({block:"start"});
+    byId("modes-title").scrollIntoView({block:"nearest"});
   }
 });
 byId("export").addEventListener("click", exportSummary);
 stop.addEventListener("click", () => { pendingWatch = null; submit("stop", {}); });
 play.addEventListener("click", () => { pendingWatch = null; connectPlayback(); });
+
+// Draw the idle artwork once. No video data is read, copied or overlaid.
+function drawSignal() {
+  const canvas = byId("signal-art");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const w = canvas.width = 1600, h = canvas.height = 900;
+  const fade = (x, y, rx, ry, color) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(rx, ry);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    glow.addColorStop(0, color);
+    glow.addColorStop(1, "transparent");
+    ctx.fillStyle = glow;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  };
+  ctx.fillStyle = "#080a1a";
+  ctx.fillRect(0, 0, w, h);
+  fade(130, 520, 820, 600, "#4320919e");
+  fade(1440, 445, 810, 615, "#132c8799");
+  fade(855, 495, 590, 620, "#281963ad");
+  for (let y = 2; y < h; y += 36) {
+    for (let x = 8; x < w; x += 36) {
+      ctx.fillStyle = "rgba(191,188,255," + (.12 * Math.sin(y * Math.PI / h)) + ")";
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  let seed = 781;
+  function random() {
+    seed = (1664525 * seed + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+  ctx.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 460; i++) {
+    const x = random() * w, y = random() * h, r = .5 + random() ** 4 * 2;
+    ctx.fillStyle = "rgba(166,168,255," + (.12 + random() ** 2 * .62) + ")";
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.fill();
+    if (r > 2.1) fade(x, y, 10, 10, "#8e82ff70");
+  }
+  const light = ctx.createLinearGradient(0, 0, w, 0);
+  ["#8348ff","#a358ff","#795aff","#543eff","#3c60ff","#368bff","#3ab3ff"].forEach(
+    (color, index) => light.addColorStop(index / 6, color));
+  // A fan of cubic splines, with a second soft edge and sparse filaments.
+  function ribbon(a, b, count, alpha) {
+    for (let i = 0; i <= count; i++) {
+      const u = i / count;
+      const p = a.map((v, j) => v + (b[j] - v) * u);
+      ctx.beginPath();
+      ctx.moveTo(-10, p[0]);
+      for (let j = 1; j < p.length; j += 6) ctx.bezierCurveTo(...p.slice(j, j + 6));
+      ctx.strokeStyle = light;
+      ctx.globalAlpha = alpha * (.23 + .55 * (1 - u) ** 2 + .12 * Math.cos(u * 14) + random() * .12);
+      ctx.lineWidth = i % 5 ? 1.15 : 1.9;
+      ctx.stroke();
+      if (i % 5 === 0) {
+        ctx.globalAlpha *= .07;
+        ctx.lineWidth = 26;
+        ctx.stroke();
+      }
+    }
+  }
+  fade(130, 470, 475, 208, "#6a24df66");
+  fade(1275, 490, 430, 215, "#184cff43");
+  ribbon([235, 280,330, 505,875, 895,654, 1150,504, 1310,187, 1610,331],
+    [742, 490,810, 640,312, 999,567, 1150,690, 1530,657, 1610,545], 57, .20);
+  ribbon([346, 332,692, 483,417, 805,643, 1144,886, 1280,248, 1610,349],
+    [840, 281,777, 432,732, 821,656, 1228,591, 1280,822, 1610,733], 53, .36);
+  ribbon([440, 353,261, 478,724, 826,674, 1130,630, 1263,305, 1610,535],
+    [645, 426,194, 484,884, 837,726, 1189,569, 1320,829, 1610,194], 69, .54);
+  ribbon([499, 285,262, 593,812, 868,701, 1120,605, 1330,403, 1610,471],
+    [256, 207,324, 502,763, 876,701, 1190,661, 1272,294, 1610,537], 25, .36);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  fade(790, 433, 360, 300, "#100d2c8f");
+}
+
+function studioControls(status) {
+  const busy = active.includes(status.state);
+  const running = status.state === "running";
+  const before = document.body.dataset.state;
+  document.body.dataset.state = statusOnline ? status.state : "offline";
+  byId("input-name").textContent = direct.checked ? "USB 直采" : "OneKVM";
+  byId("input-info").title = "查看输入信号";
+  byId("viewer").hidden = byId("receiver").hidden = !running && !peer;
+  byId("live-bitrate").textContent = Number.isFinite(status.engine?.h264_mbps)
+    ? "H.264 · " + format(status.engine.h264_mbps, "Mbps", 2) : "";
+  const hw = tuned.dataset.mode === "hardware";
+  byId("tuned-caption").textContent = direct.checked ? "关闭直连后可用"
+    : !tuned.checked && tuned.disabled && !busy ? "需要 " + (hw ? "1080p30" : "1080p60") + " 纯 MJPEG 输入"
+    : hw ? "全硬件编解码，按实际帧数分配码率" : "VDEC 搭配两路 CPU，共享三槽缓冲";
+  byId("direct-caption").textContent = direct.checked ? "请先关闭 OneKVM 预览，停止后释放设备"
+    : hw ? "绕过 OneKVM 取流，独占采集卡" : "仅支持 1080p30 硬件解码";
+  watch.hidden = start.hidden = busy;
+  stop.hidden = !busy;
+  const note = byId("playback-state");
+  if (!peer && (before !== status.state || !statusOnline)) {
+    note.textContent = !statusOnline ? "服务已断开" : ({
+      idle: "等待转码", starting: "正在启动转码…", running: "点击连接播放",
+      stopping: "正在停止转码…", error: "转码已中断",
+    }[status.state] || "等待转码");
+  }
+  byId("enhanced").title = byId("tuned-note").textContent;
+  direct.title = byId("direct-note").textContent;
+  if (!statusOnline) showOffline();
+  syncPlayer();
+}
+
+// The last measurements are useful while diagnosing a disconnect, but are
+// stale until a successful poll. Never offer the previous recommendation.
+function showOffline() {
+  document.body.dataset.state = "offline";
+  const guide = byId("source-guide");
+  guide.parentElement.hidden = false;
+  guide.classList.add("warn");
+  guide.parentElement.classList.remove("brief");
+  guide.textContent = lastStatus ? "正在重连，保留断开前的读数。" : "暂时无法连接控制台，正在自动重试。";
+  byId("suggest").hidden = byId("one-login").hidden = true;
+  if (!peer) byId("playback-state").textContent = "服务已断开";
+  byId("live-bitrate").textContent = "";
+  if (!lastStatus) syncPlayer();
+}
+
+function syncPlayer() {
+  const running = lastStatus?.state === "running";
+  play.disabled = !peer && (!running || !statusOnline || sourcePhase === "login");
+  const action = byId("preview-action");
+  const label = running ? "连接播放" : "启动并播放";
+  action.disabled = !statusOnline || commandBusy || !!peer || (running ? play.disabled : watch.disabled);
+  action.title = running || !watch.disabled ? label : byId("source-guide").textContent;
+  action.setAttribute("aria-label", label);
+  byId("player-status").textContent = peer ? byId("playback-state").textContent : "WebRTC 未连接";
+}
+
+function initStudio() {
+  const root = document.documentElement;
+  const theme = byId("theme");
+  function applyTheme(mode) {
+    root.dataset.theme = mode;
+    const label = mode === "dark" ? "切换浅色主题" : "切换深色主题";
+    theme.title = label;
+    theme.setAttribute("aria-label", label);
+    document.querySelector('meta[name="theme-color"]').content = mode === "dark" ? "#0c0d13" : "#f3f4fa";
+    repaintTrends();
+  }
+  let initial;
+  try { initial = localStorage.getItem("n1-studio-theme"); } catch { /* private browsing */ }
+  applyTheme(initial === "light" ? "light" : "dark");
+  theme.addEventListener("click", () => {
+    applyTheme(root.dataset.theme === "dark" ? "light" : "dark");
+    try { localStorage.setItem("n1-studio-theme", root.dataset.theme); } catch { /* session only */ }
+  });
+  for (const [trigger, id] of [["help", "help-dialog"], ["input-info", "input-dialog"]]) {
+    const dialog = byId(id);
+    byId(trigger).addEventListener("click", () => dialog.showModal());
+    dialog.querySelector("button").addEventListener("click", () => dialog.close());
+    dialog.addEventListener("click", event => {
+      if (event.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      if (event.clientX < r.left || event.clientX > r.right ||
+          event.clientY < r.top || event.clientY > r.bottom) dialog.close();
+    });
+  }
+  const plot = byId("trend-dialog");
+  for (const trigger of document.querySelectorAll("[data-plot]")) {
+    trigger.addEventListener("click", () => {
+      openTrend = trigger.dataset.plot;
+      selectedTime = null;
+      byId("plot-name").textContent = trigger.textContent.trim();
+      plot.dataset.metric = openTrend;
+      plot.showModal();
+      paintTrend(openTrend);
+    });
+  }
+  plot.querySelector("button").addEventListener("click", () => plot.close());
+  plot.addEventListener("close", () => { openTrend = null; });
+  byId("plot-slider").addEventListener("input", event => {
+    if (!openTrend) return;
+    const now = performance.now();
+    const samples = tracks[openTrend].filter(s => s.time >= now - trendSeconds * 1000 && s.value !== null);
+    const index = event.currentTarget.valueAsNumber;
+    selectedTime = index >= samples.length - 1 ? null : samples[index]?.time;
+    paintTrend(openTrend, now, true);
+  });
+  const intervals = document.querySelectorAll("[data-seconds]");
+  for (const button of intervals) {
+    button.addEventListener("click", () => {
+      trendSeconds = Number(button.dataset.seconds);
+      for (const item of intervals) item.setAttribute("aria-pressed", String(item === button));
+      repaintTrends();
+    });
+  }
+  const links = [...document.querySelectorAll("nav a")];
+  const sections = links.map(link => byId(link.hash.slice(1)));
+  let current = 0;
+  function highlight() {
+    const offset = document.querySelector(".top").offsetHeight + 42;
+    let active = 0;
+    sections.forEach((section, i) => { if (section.getBoundingClientRect().top <= offset) active = i; });
+    if (innerHeight + scrollY >= root.scrollHeight - 2 && scrollY > 0) active = sections.length - 1;
+    if (current === active) return;
+    links[current].removeAttribute("aria-current");
+    links[active].setAttribute("aria-current", "location");
+    current = active;
+  }
+  window.addEventListener("scroll", highlight, {passive:true});
+  window.addEventListener("resize", () => { highlight(); repaintTrends(); });
+  highlight();
+
+  const stage = byId("viewport"), full = byId("fullscreen");
+  function expanded(fallback) {
+    stage.classList.toggle("expanded", fallback);
+    const large = fallback || document.fullscreenElement === stage;
+    const label = large ? "退出全屏" : "全屏预览";
+    full.title = label;
+    full.setAttribute("aria-label", label);
+  }
+  document.addEventListener("fullscreenchange", () => expanded(false));
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape" && stage.classList.contains("expanded")) expanded(false);
+  });
+  full.addEventListener("click", async () => {
+    if (stage.classList.contains("expanded")) return expanded(false);
+    if (document.fullscreenElement === stage) return document.exitFullscreen();
+    try { await stage.requestFullscreen(); }
+    catch { expanded(true); } // Embedded and mobile browsers can deny native fullscreen.
+  });
+  let fade;
+  function showOverlay() {
+    stage.classList.add("controls-visible");
+    clearTimeout(fade);
+    fade = setTimeout(() => stage.classList.remove("controls-visible"), 2200);
+  }
+  stage.addEventListener("pointermove", showOverlay, {passive:true});
+  stage.addEventListener("pointerdown", showOverlay, {passive:true});
+  byId("preview-action").addEventListener("click", () => {
+    if (!statusOnline || peer || commandBusy) return;
+    if (lastStatus?.state === "running") play.click();
+    else if (!watch.disabled) watch.click();
+  });
+  new MutationObserver(syncPlayer).observe(byId("playback-state"), {childList:true});
+  new MutationObserver(syncPlayer).observe(video, {attributes:true, attributeFilter:["hidden"]});
+  new MutationObserver(syncPlayer).observe(watch, {attributes:true, attributeFilter:["disabled"]});
+  drawSignal();
+}
+
+initStudio();
 refresh();
 refreshSource();
 

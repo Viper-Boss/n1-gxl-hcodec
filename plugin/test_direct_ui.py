@@ -6,9 +6,24 @@ stub = """
 const fixture = {state:'idle', generation:0,hardware30_enabled:true,hybrid60_enabled:true, enabled:true, direct_enabled:true, direct_active:false,
   engine:{},host:{},process:{},transport:{},capture:{width:1920,height:1080,fps:60}};
 const requests = [];
+const posts = [];
 const input = {configured:{format:'MJPEG',width:1920,height:1080,fps:30},input:{},stream_mode:'mjpeg'};
 let authCode = 200;
+let statusCode = 503;
+// Drive the actual retry callbacks deterministically. Keep browser timeouts and
+// the independent input refresh untouched.
+let nextPoll;
+const schedule = window.setTimeout.bind(window);
+window.setTimeout = (callback, ...args) => {
+  if(typeof refresh === "function" && callback === refresh) {
+    nextPoll = callback;
+    return 0;
+  }
+  return schedule(callback, ...args);
+};
 window.fetch = async (url,opts) => {
+  if(opts?.method==='POST') posts.push(url);
+  if(url==='/api/status' && statusCode!==200) return {ok:false,status:statusCode};
   if(url==='/api/source' && authCode!==200) return {ok:false,status:authCode,json:async()=>({message:"登录"})};
   if(url==='/api/start') requests.push(JSON.parse(opts.body));
   const value = url==='/api/status' ? fixture :
@@ -28,6 +43,86 @@ window.addEventListener('load', async () => {
   const card = byId('direct');
   const share = byId("shared");
   const modes = byId('controls').elements.mode;
+  const preview = byId("preview-action");
+  const fits = () => document.documentElement.scrollWidth <= innerWidth;
+  const visible = id => byId(id).getClientRects().length > 0;
+  const blocked = () => {
+    const count = posts.length;
+    check(preview.disabled && watch.disabled && start.disabled);
+    preview.click();
+    check(!commandBusy && !pendingWatch && posts.length === count);
+  };
+  const poll = async code => {
+    statusCode = code;
+    const retry = nextPoll;
+    nextPoll = null;
+    check(typeof retry === "function");
+    await retry();
+  };
+  // Offline at first load, then a disconnect after a successful status poll.
+  check(document.body.dataset.state === "offline" && visible("source-guide") && !visible("suggest"));
+  blocked();
+  await poll(200);
+  check(!preview.disabled && visible("suggest"));
+  await poll(503);
+  await refreshSource(); // A successful input lookup cannot unblock stale status.
+  check(document.body.dataset.state === "offline" && !visible("suggest") && stop.disabled && play.disabled);
+  blocked();
+  await poll(200);
+  check(document.body.dataset.state === "idle" && !watch.disabled && visible("suggest"));
+  // Display preferences and inspection must never submit a hardware command.
+  check(fits() && !preview.disabled && visible("preview-action") && !visible("stop"));
+  const root = document.documentElement;
+  const theme = root.dataset.theme;
+  const background = () => getComputedStyle(document.body).backgroundColor;
+  const previous = background();
+  byId("theme").click();
+  check(root.dataset.theme !== theme && background() !== previous && fits());
+  byId("theme").click();
+  check(root.dataset.theme === theme && background() === previous);
+  for (const seconds of [300,900,60]) {
+    const button = document.querySelector('[data-seconds="' + seconds + '"]');
+    button.click();
+    check(trendSeconds === seconds && button.getAttribute("aria-pressed") === "true");
+    check(document.querySelectorAll('[data-seconds][aria-pressed="true"]').length === 1);
+  }
+  const chart = byId("trend-dialog");
+  const inspect = name => document.querySelector('[data-plot="' + name + '-trend"]').click();
+  inspect("encoded");
+  check(chart.open && visible("plot-empty") && byId("plot-slider").disabled && fits());
+  chart.close();
+  const now = performance.now();
+  tracks["cpu-trend"] = [{time:now-63000,value:99}, {time:now-5000,value:20},
+                         {time:now-2000,value:null}, {time:now-100,value:40}];
+  inspect("cpu");
+  check(chart.open && !visible("plot-empty") && !byId("plot-slider").disabled && fits());
+  check(byId("plot-min").textContent==="20.0 %" && byId("plot-max").textContent==="40.0 %");
+  check(byId("plot-mean").textContent==="30.0 %");
+  byId("plot-slider").value = 0;
+  byId("plot-slider").dispatchEvent(new Event("input"));
+  check(byId("plot-value").textContent.includes("20.0 %"));
+  chart.close();
+  for (const id of ["help", "input-info"]) {
+    byId(id).click();
+    const dialog = document.querySelector("dialog[open]");
+    check(dialog && dialog.scrollWidth <= dialog.clientWidth && fits());
+    if (id === "input-info") check(dialog.contains(byId("configured")) && byId("configured").textContent.includes("30 fps"));
+    dialog.querySelector("button").click();
+    check(!dialog.open);
+  }
+  // Exercise the mobile fallback without asking the browser to enter native fullscreen.
+  const stage = byId("viewport");
+  stage.requestFullscreen = async () => { throw Error("blocked in test"); };
+  byId("fullscreen").click();
+  await done();
+  check(stage.clientWidth === innerWidth && stage.clientHeight === innerHeight);
+  document.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape"}));
+  check(stage.clientWidth < innerWidth && fits() && posts.length === 0);
+  render({...fixture,lease:"unconfirmed"});
+  blocked();
+  render({...fixture,enabled:false});
+  blocked();
+  render(fixture);
   check(!card.disabled && !card.checked && !byId("direct-row").hidden);
   check(!byId("watch").disabled && !tuned.checked && !tuned.disabled && !byId("tuned-row").hidden);
   check(!byId("suggest").hidden && byId("suggest").textContent.includes("1080p30"));
@@ -36,6 +131,7 @@ window.addEventListener('load', async () => {
   input.configured.fps=59.94;
   await refreshSource();
   check(tuned.checked && !tuned.disabled && byId("watch").disabled && byId("source-guide").textContent.includes("变化"));
+  blocked();
   byId("watch").click();
   check(!commandBusy && requests.length===0);
   byId("suggest").click();
@@ -44,6 +140,7 @@ window.addEventListener('load', async () => {
   await refreshSource();
   check(!byId("recheck").disabled && byId("watch").disabled && byId("start").disabled);
   check(tuned.checked && byId("suggest").hidden && byId("source-note").textContent.includes("未登录"));
+  blocked();
   authCode=503;
   await refreshSource();
   check(byId("start").disabled && byId("source-guide").textContent.includes("重新检测"));
@@ -51,10 +148,12 @@ window.addEventListener('load', async () => {
   input.input={state:"no_signal"};
   await refreshSource();
   check(byId("start").disabled && byId("source-guide").textContent.includes("没有信号"));
+  blocked();
   input.input={state:"locked",width:1920,height:1080,format:"MJPEG",fps:null};
   input.stream_mode="h264";
   await refreshSource();
   check(byId("start").disabled && byId("source-guide").textContent.includes("纯 MJPEG"));
+  blocked();
   input.stream_mode="mjpeg";
   input.switching=true;
   await refreshSource();
@@ -106,7 +205,20 @@ window.addEventListener('load', async () => {
     jpeg_input:{jpeg_shared:true,jpeg_copied:0,jpeg_submitted:1048576,jpeg_returns:30,jpeg_gaps:0},
     active_capture:{width:1920,height:1080,fps:30},process:{cpu_percent:12.5,pss_bytes:15728640},
     engine:{source_mbps:50,h264_mbps:2.5}};
+  render({...running,state:"starting"});
+  check(preview.disabled && !visible("watch") && !visible("start") && visible("stop") && !stop.disabled);
   render(running);
+  check(fits() && visible("stop") && visible("play") && !play.disabled && !preview.disabled);
+  check(!visible("start") && !visible("watch") && Array.from(modes).every(radio=>radio.disabled));
+  authCode = 401;
+  await refreshSource();
+  check(preview.disabled && play.disabled && visible("stop"));
+  preview.click();
+  play.click();
+  check(posts.join()==="/api/start");
+  authCode = 200;
+  await refreshSource();
+  check(!preview.disabled && !play.disabled);
   check(share.disabled && share.checked && !byId("jpeg-input").hidden);
   check(byId("jpeg-input").textContent.includes("0.00 MiB"));
   check(byId("jpeg-input").textContent.includes("0.200 ms"));
@@ -130,7 +242,14 @@ window.addEventListener('load', async () => {
   render({...running,summary:detailRun});
   check(!byId("slow-detail").hidden && byId("run-poll").textContent.includes("17.000"));
   check(byId("slow-note").textContent.includes("CPU") && !byId("hold-note").hidden);
+  byId("stop").click();
+  byId("stop").click();
+  await done();
+  check(posts.join() === "/api/start,/api/stop" && !pendingWatch);
+  render({...running,state:"stopping"});
+  check(preview.disabled && stop.disabled && !visible("watch") && !visible("start"));
   render({...fixture,last_run:detailRun});
+  check(!visible("stop") && !visible("play") && visible("watch") && !preview.disabled);
   check(byId("slow-note").textContent.includes("上次"));
   check(byId("run-p95").textContent.includes("15.10"));
   render(fixture);
@@ -143,6 +262,16 @@ window.addEventListener('load', async () => {
   check(pendingWatch.generation===1);
   window.dispatchEvent(new Event("pagehide"));
   check(!pendingWatch);
+  render(fixture);
+  modes[0].click();
+  check(fits() && !tuned.checked && !preview.disabled);
+  preview.click();
+  preview.click();
+  await done();
+  check(requests.length === 3 && requests[2].mode === "software" && !requests[2].direct);
+  check(pendingWatch?.mode === "software" && pendingWatch.generation === 1);
+  window.dispatchEvent(new Event("pagehide"));
+  modes[1].click();
   render({...fixture,direct_enabled:false});
   check(byId('direct-row').hidden);
   render(fixture);
@@ -152,9 +281,9 @@ window.addEventListener('load', async () => {
   Object.assign(fixture, gated);
   render(fixture);
   byId("connection").textContent="模拟数据 · 未连接设备";
-  check(document.documentElement.scrollWidth<=window.innerWidth);
+  check(fits());
   document.body.dataset.passed = "yes";
-  if (window!==parent && innerWidth===390) parent.postMessage("ok","*");
+  if (window!==parent) parent.postMessage("ok-" + innerWidth,"*");
 });
 """
 if __name__ == "__main__":
@@ -167,16 +296,19 @@ if __name__ == "__main__":
         html = html.replace('<script defer src="/app.js"></script>',
              '<script>'+stub+'</script><script defer src="app.js"></script><script>'+checks+'</script>')
         (d/"index.html").write_text(html,encoding='utf8')
-        # Chromium enforces a minimum top-level window size. Use an actual 390px viewport.
-        (d/"mobile.html").write_text("""<!doctype html><style>body{margin:0}iframe{border:0}</style>
-        <script>addEventListener("message",e=>{if(e.data==="ok")document.body.dataset.passed="yes";else if(Number.isInteger(e.data))document.body.dataset.step=e.data})</script>
-        <iframe src="index.html" width="390" height="1700"></iframe>""", encoding="utf8")
-        for width,height in [(1400,1080),(390,1700)]:
+        # Chromium enforces a minimum top-level size. Use exact-width mobile frames.
+        for width,height in [(1400,1080),(768,1024),(390,1700),(320,720)]:
+            page = d/"index.html"
+            if width < 500:
+                page = d/"mobile.html"
+                page.write_text("""<!doctype html><style>body{margin:0}iframe{border:0}</style>
+                <script>addEventListener("message",e=>{if(e.data==="ok-%d")document.body.dataset.passed="yes";else if(Number.isInteger(e.data))document.body.dataset.step=e.data})</script>
+                <iframe src="index.html" width="%d" height="%d"></iframe>""" % (width,width,height), encoding="utf8")
             cmd=[chrome,'--headless=new','--user-data-dir='+str(d/'profile'),'--no-first-run',
                  '--disable-extensions','--disable-sync','--disable-background-networking',
                  '--no-default-browser-check',f'--window-size={width},{height}','--force-device-scale-factor=1',
                  '--hide-scrollbars','--virtual-time-budget=500','--dump-dom','--screenshot='+str(Path(f"ui-{width}.png").resolve()),
-                 (d/('index.html' if width>390 else 'mobile.html')).as_uri()]
+                 page.as_uri()]
             r=subprocess.run(cmd,capture_output=True,timeout=25,check=True)
             if b'data-passed="yes"' not in r.stdout:
                 import re

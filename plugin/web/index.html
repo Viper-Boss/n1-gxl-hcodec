@@ -2,133 +2,212 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#10171c">
-  <title>N1 · H.264 编码控制台</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c0d13">
+  <title>N1 Studio · H.264 编码控制台</title>
   <link rel="stylesheet" href="/style.css">
   <script defer src="/app.js"></script>
 </head>
-<body>
+<body id="top">
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/></symbol>
+    <symbol id="i-display" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13.5" rx="2.5"/><path d="M8 21h8m-4 0v-3.5"/></symbol>
+    <symbol id="i-tune" viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 12h10m4 0h4M3 18h5m4 0h9"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16M7 14l4-5 4 3 6-8"/></symbol>
+    <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M2 12h4.5L10 3l4.4 18 3.1-9H22"/></symbol>
+    <symbol id="i-chain" viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="5" rx="1.5"/><rect x="2.5" y="16" width="7" height="5.5" rx="1.5"/><rect x="14.5" y="16" width="7" height="5.5" rx="1.5"/><path d="M12 7.5v4.2M6 16v-3.3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1V16"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.8 13A9 9 0 0 1 11 3a9 9 0 1 0 9.8 10Z"/></symbol>
+    <symbol id="i-full" viewBox="0 0 24 24"><path d="M3 9V4a1 1 0 0 1 1-1h5m6 0h5a1 1 0 0 1 1 1v5M3 15v5a1 1 0 0 0 1 1h5m6 0h5a1 1 0 0 0 1-1v-5"/></symbol>
+    <symbol id="i-shrink" viewBox="0 0 24 24"><path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 12 6-6 6 6m-6-6v14"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M5.5 4.9a1.9 1.9 0 0 1 2.86-1.65l12 7.1a1.91 1.91 0 0 1 0 3.3l-12 7.1a1.9 1.9 0 0 1-2.86-1.65Z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-input" viewBox="0 0 24 24"><path d="M5 7V3m14 4V3M8 17h8l1.5-3H19a2 2 0 0 0 2-2V7H3v5a2 2 0 0 0 2 2h1.5ZM12 17v4M8 10.5h.2m3.7 0h.2m3.7 0h.2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5M4 19v-5h5m10.7-4a8 8 0 0 0-14-3.2M4.3 14a8 8 0 0 0 14 3.2"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2.5"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></symbol>
+    <symbol id="i-chip" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zm0 10 9-5m-9 5L3 7m9 5v10M7.5 4.5l9 5"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 10 5-10 5L2 8zm-10 9 10 5 10-5M2 16l10 5 10-5"/></symbol>
+    <symbol id="i-mem" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="11.5" rx="2"/><path d="M6 14v-4m4 4v-4m4 4v-4m4 4v-4M6 18v2m4-2v2m4-2v2m4-2v2"/></symbol>
+    <symbol id="i-temp" viewBox="0 0 24 24"><path d="M14 13.2a4.6 4.6 0 1 1-5 0V5a2.5 2.5 0 0 1 5 0zm4-7h2m-2 4h1M11.5 10v6"/><circle cx="11.5" cy="17" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-stats" viewBox="0 0 24 24"><path d="M4 19v-6m5 6V5m5 14v-9m5 9V3" stroke-width="2.6"/></symbol>
+    <symbol id="i-signal" viewBox="0 0 24 24"><path d="M4 18v2m5-8v8m5-13v13m5-18v18" stroke-width="2.5"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><path d="M9.1 9.1a3 3 0 1 1 4 2.8c-.9.4-1.1 1-1.1 1.7M12 16.8v.1"/></symbol>
+  </svg>
+  <a class="skip" href="#workspace">跳至工作台</a>
   <header class="top">
     <div class="shell brandbar">
-      <a href="/" class="brand"><span class="logo" aria-hidden="true">N1</span> 视频控制台</a>
-      <nav aria-label="快速跳转"><a href="#modes-title">转码</a><a href="#player-title">播放</a><a href="#monitor-title">性能</a></nav>
-      <span id="connection" role="status" class="connection">正在连接</span>
+      <a href="#workspace" class="brand" aria-label="N1 Studio 工作台">
+        <svg class="brand-mark" width="41" height="34" viewBox="0 0 42 34" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="ribbon-a" x1="5" y1="32" x2="14" y2="3" gradientUnits="userSpaceOnUse"><stop stop-color="#ae96ff"/><stop offset="1" stop-color="#6242f0"/></linearGradient>
+            <linearGradient id="ribbon-b" x1="26" y1="31" x2="34" y2="2" gradientUnits="userSpaceOnUse"><stop stop-color="#503ee5"/><stop offset="1" stop-color="#78bdff"/></linearGradient>
+            <linearGradient id="ribbon-c" x1="12" y1="2" x2="32" y2="31" gradientUnits="userSpaceOnUse"><stop stop-color="#d5c3ff"/><stop offset=".56" stop-color="#9774ff"/><stop offset="1" stop-color="#7565ff"/></linearGradient>
+          </defs>
+          <path fill="url(#ribbon-a)" d="M.5 32 8 5.6C8.7 3 10.1 2 12.3 2h7.3l-8.1 27.2C11 31 9.9 32 7.6 32Z"/>
+          <path fill="url(#ribbon-b)" d="M22 32 30.5 4.6C31 2.8 32.2 2 34.2 2h7L34 28.1C33.3 30.8 32 32 29.8 32Z"/>
+          <path fill="url(#ribbon-c)" d="M8.5 4C9.3 2.5 10.6 2 12.4 2H18a3.8 3.8 0 0 1 3.6 2.5L30 26.2c.8 2.1 1.4 3.9 2.9 4.5-.7.9-1.8 1.3-3.2 1.3h-6.3c-1.9 0-3.2-1.1-3.8-2.7L11.2 7.7C10.5 5.9 9.6 4.5 8.5 4Z"/>
+        </svg>
+        N1 Studio
+      </a>
+      <nav aria-label="快速跳转">
+        <a href="#workspace" aria-current="location"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg>工作台</a>
+        <a href="#monitor"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-pulse"/></svg>性能监控</a>
+        <a href="#pipeline"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chain"/></svg>处理链路</a>
+      </nav>
+      <div class="tools">
+        <span id="connection" role="status" class="connection">正在连接</span>
+        <button type="button" class="icon-button" id="theme" title="切换浅色主题" aria-label="切换浅色主题"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-sun"/></svg><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-moon"/></svg></button>
+        <button type="button" class="icon-button" id="help" title="使用说明" aria-label="使用说明" aria-haspopup="dialog"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-help"/></svg></button>
+      </div>
     </div>
   </header>
   <main class="shell">
-    <section class="hero" aria-labelledby="title">
-      <div>
-        <p class="eyebrow">AMLOGIC GXL <span> / </span> HCODEC <span id="version"></span></p>
-        <h1 id="title">H.264 编码控制台</h1>
-        <p class="details" id="source-summary">OneKVM 采集 <span class="sep">→</span> MJPEG 解码 <span class="sep">→</span> H.264 硬编码</p>
-      </div>
-      <div class="capture"><span id="capture-label">转码预设</span><strong id="capture">—</strong></div>
-    </section>
-    <section class="overview" aria-label="设备和本次转码">
-      <div><span>驱动状态</span><strong id="lease-state">—</strong><small id="profile">等待服务</small></div>
-      <div><span>芯片温度</span><strong id="temperature">—</strong><small id="hot">系统温度传感器</small></div>
-      <div><span>空闲 CMA</span><strong id="cma">—</strong><small id="cma-total">连续内存</small></div>
-      <div><span>平均视频码率</span><strong id="rate-mean">—</strong><small id="rate-target">H.264 净码率</small></div>
-    </section>
-    <section class="panel source" aria-label="输入与串流状态">
-      <div><span>OneKVM 保存设置</span><strong id="configured">—</strong></div>
-      <div><span>采集卡参数回读</span><strong id="reported">—</strong></div>
-      <div><span>实测 MJPEG 到达</span><strong id="arrivals">—</strong></div>
-      <p id="source-note">正在读取采集信息</p>
-      <aside class="source-guide" aria-label="串流准备">
-        <span id="source-guide" role="status">正在检查登录和输入信号…</span>
-        <a id="one-login" target="_blank" rel="noreferrer noopener" hidden>打开 OneKVM ↗</a>
-        <button id="suggest" type="button" hidden>选用推荐档</button>
-        <button id="recheck" type="button" disabled>重新检测</button>
-      </aside>
-    </section>
-    <section aria-labelledby="modes-title" class="panel modes">
-      <div class="section-heading">
-        <h2 id="modes-title">解码模式</h2>
-        <span id="run-state" class="state">等待状态</span>
-      </div>
-      <form id="controls">
-        <div class="options" role="group" aria-labelledby="modes-title">
-          <label>
-            <input name="mode" type="radio" value="software">
-            <span class="choice"><strong>CPU 软解</strong><small>由 CPU 解码 JPEG，交给 HCODEC 硬编码。适合排查硬解兼容性。</small></span>
-          </label>
-          <label>
-            <input name="mode" type="radio" value="hardware" checked>
-            <span class="choice"><strong>硬件解码</strong><small>VDEC 直连 HCODEC，减少 CPU 负担。1080p 上限 30 fps。</small></span>
-          </label>
-          <label>
-            <input name="mode" type="radio" value="hybrid">
-            <span class="choice"><strong>硬解优先 ＋ CPU 协同</strong><small>VDEC 和 CPU 并行解码不同原始帧。目标最高 60 fps，不插帧。</small></span>
-          </label>
+    <h1 class="sr-only" id="title">N1 Studio · H.264 编码控制台</h1>
+    <div class="workspace" id="workspace">
+      <section class="panel player" aria-labelledby="player-title">
+        <div class="section-heading">
+          <h2 id="player-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-display"/></svg>实时预览</h2>
+          <button type="button" id="input-info" aria-haspopup="dialog"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-input"/></svg><span id="input-name">OneKVM</span><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-more"/></svg></button>
         </div>
-        <label class="direct" id="tuned-row" hidden>
-          <input type="checkbox" id="enhanced" autocomplete="off" disabled>
-          <span><strong><b id="tuned-name">1080p 增强</b> <em>可选</em></strong><small id="tuned-note">增强档要求 1080p MJPEG 4:2:2。按需切换已校验的驱动，停止后恢复原驱动。</small></span>
-          <span class="route">3 Mbps</span>
-        </label>
-        <label class="direct" id="direct-row" hidden>
-          <input type="checkbox" id="direct" autocomplete="off">
-          <span><strong>采集卡直连</strong><small>仅限硬件解码 · 1080p30 MJPEG。请先关闭 OneKVM 画面预览。直连期间独占采集卡，停止后释放。</small></span>
-          <span class="route" id="route">经 OneKVM</span>
-        </label>
-        <label class="direct" id="shared-row" hidden>
-          <input type="checkbox" id="shared" autocomplete="off">
-          <span><strong>共享 MJPEG 缓冲 · 限时试验</strong><small>采集卡与 VDEC 共用 DMA-BUF，减少压缩帧复制。导入失败会停止，启动后最多运行 <b id="shared-duration"></b> 秒。</small></span>
-          <span class="route">DMA-BUF</span>
-        </label>
-        <p id="fixed-trial" hidden></p>
-        <div id="jpeg-input" hidden></div>
-        <div class="actions">
-          <button id="watch" disabled type="submit">启动并播放</button>
-          <button id="start" disabled type="submit">仅启动转码</button>
-          <button id="stop" disabled type="button">停止</button>
-          <span id="message" role="status"></span>
+        <div class="viewport" id="viewport">
+          <video id="video" muted playsinline autoplay hidden aria-label="独立 WebRTC 视频"></video>
+          <div class="standby">
+            <canvas id="signal-art" aria-hidden="true"></canvas>
+            <div class="codec-tag" aria-label="H.264 WebRTC"><strong>H.264</strong><span>WebRTC</span></div>
+            <div class="center">
+              <button class="preview-action" type="button" disabled id="preview-action" aria-label="启动并播放"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-play"/></svg></button>
+              <p id="playback-state" role="status">等待转码</p>
+            </div>
+          </div>
+          <div class="overlay">
+            <span class="format"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-signal"/></svg><span id="capture-label">转码预设</span><strong id="capture">—</strong></span>
+            <button class="icon-button" id="fullscreen" type="button" title="全屏预览" aria-label="全屏预览"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-full"/></svg><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-shrink"/></svg></button>
+          </div>
         </div>
-      </form>
-    </section>
-    <section class="panel player" aria-labelledby="player-title">
+        <aside class="source-guide" aria-label="串流准备">
+          <span id="source-guide" role="status">正在检查登录和输入信号…</span>
+          <a id="one-login" target="_blank" rel="noreferrer noopener" hidden>打开 OneKVM <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></a>
+          <button id="suggest" type="button" hidden>选用推荐档</button>
+          <button id="recheck" type="button" class="icon-button" title="重新检测" aria-label="重新检测" disabled><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-refresh"/></svg></button>
+        </aside>
+        <div class="viewer" hidden id="viewer">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-video"/></svg>
+          <span role="status" id="player-status">等待播放</span>
+          <span id="live-bitrate"></span>
+          <button id="play" disabled type="button">连接播放</button>
+        </div>
+      </section>
+      <section aria-labelledby="modes-title" class="panel modes">
+        <div class="section-heading">
+          <h2 id="modes-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-tune"/></svg>转码设置</h2>
+          <span id="run-state" class="state">等待状态</span>
+        </div>
+        <form id="controls">
+          <div class="options" role="group" aria-label="解码模式">
+            <label>
+              <input name="mode" type="radio" value="software">
+              <span class="tile"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cpu"/></svg></span>
+              <span class="choice"><strong>CPU 软解</strong><small>由 CPU 解码，适合排查兼容性问题</small></span>
+            </label>
+            <label>
+              <input name="mode" type="radio" value="hardware" checked>
+              <span class="tile"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chip"/></svg></span>
+              <span class="choice"><strong>硬件解码</strong><small>VDEC 硬解，1080p 最高 30 fps</small></span>
+            </label>
+            <label>
+              <input name="mode" type="radio" value="hybrid">
+              <span class="tile"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-layers"/></svg></span>
+              <span class="choice"><strong>混合解码</strong><small>硬解优先，CPU 协同，目标 60 fps</small></span>
+            </label>
+          </div>
+          <div class="switches">
+            <label class="direct" id="tuned-row" hidden>
+              <span class="switch-text"><strong id="tuned-name">1080p 增强</strong><span class="route">3 Mbps</span><small id="tuned-caption"></small></span>
+              <input type="checkbox" role="switch" id="enhanced" autocomplete="off" aria-describedby="tuned-note" disabled>
+            </label>
+            <label class="direct" id="direct-row" hidden>
+              <span class="switch-text"><strong>采集卡直连</strong><span class="route" id="route">经 OneKVM</span><small id="direct-caption">仅限硬解，直连会独占采集卡</small></span>
+              <input type="checkbox" role="switch" id="direct" autocomplete="off" aria-describedby="direct-note">
+            </label>
+            <label class="direct" id="shared-row" hidden>
+              <span class="switch-text"><strong>共享 MJPEG 缓冲</strong><small>DMA-BUF 导入失败时停止，最多运行 <b id="shared-duration"></b> 秒。</small></span>
+              <input type="checkbox" role="switch" id="shared" autocomplete="off">
+            </label>
+          </div>
+          <p id="fixed-trial" hidden></p>
+          <div id="jpeg-input" hidden></div>
+          <div class="actions">
+            <button id="watch" disabled type="submit"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-play"/></svg>启动并播放</button>
+            <button id="start" disabled type="submit">仅启动转码</button>
+            <button id="stop" disabled type="button" hidden><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-stop"/></svg>停止转码</button>
+          </div>
+          <p id="message" role="status"></p>
+        </form>
+      </section>
+    </div>
+    <section class="monitor" id="monitor" aria-labelledby="monitor-title">
       <div class="section-heading">
-        <div><h2 id="player-title">H.264 播放</h2><p id="playback-state" role="status">等待独立转码</p></div>
-        <button id="play" disabled type="button">连接播放</button>
-      </div>
-      <video id="video" muted playsinline autoplay hidden aria-label="独立 WebRTC 视频"></video>
-      <div class="playback-stats">
-        <div><span>浏览器解码</span><strong id="received-fps">—</strong></div>
-        <div><span>画面呈现</span><strong id="presented-fps">—</strong></div>
-        <div><span>浏览器接收码率</span><strong id="received-bitrate">—</strong></div>
-        <div><span>单帧解码</span><strong id="client-decode">—</strong></div>
-        <div><span>抖动缓冲</span><strong id="client-buffer">—</strong></div>
-        <div><span>网络往返</span><strong id="client-rtt">—</strong></div>
-        <div><span>累计丢帧 / 卡顿</span><strong id="client-drops">—</strong></div>
-      </div>
-      <p id="playback-detail">播放后显示接收端统计。各环节耗时不能直接相加为端到端延迟。</p>
-    </section>
-    <section class="monitor" aria-labelledby="monitor-title">
-      <div class="section-heading">
-        <h2 id="monitor-title"><span class="pulse" aria-hidden="true"></span> 性能监控</h2>
+        <h2 id="monitor-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-pulse"/></svg>性能监控</h2>
+        <div class="intervals" role="group" aria-label="趋势时间范围">
+          <button type="button" data-seconds="60" aria-pressed="true">1 分钟</button>
+          <button type="button" data-seconds="300" aria-pressed="false">5 分钟</button>
+          <button type="button" data-seconds="900" aria-pressed="false">15 分钟</button>
+        </div>
       </div>
       <div class="metrics">
         <article class="panel meter">
-          <h3>CPU</h3><div class="reading" id="cpu">—</div>
+          <h3><button type="button" class="detail-trigger" data-plot="cpu-trend" aria-haspopup="dialog" title="查看趋势"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-cpu"/></svg>CPU 使用率<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></button></h3>
+          <div class="reading" id="cpu">—</div>
           <canvas id="cpu-trend" aria-hidden="true"></canvas>
-          <p>整机使用率</p>
+          <p>整机负载</p>
         </article>
         <article class="panel meter">
-          <h3>内存</h3><div class="reading" id="memory">—</div>
+          <h3><button type="button" class="detail-trigger" data-plot="memory-trend" aria-haspopup="dialog" title="查看趋势"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-mem"/></svg>内存占用<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></button></h3>
+          <div class="reading" id="memory">—</div>
           <canvas id="memory-trend" aria-hidden="true"></canvas>
           <p id="memory-total">整机已用内存</p>
         </article>
         <article class="panel meter">
-          <h3>H.264 编码</h3><div class="reading" id="encoded">—</div>
-          <canvas id="encoded-trend" aria-hidden="true"></canvas>
-          <p id="encoded-bitrate">滑动窗口数据</p>
+          <h3><button type="button" class="detail-trigger" data-plot="temperature-trend" aria-haspopup="dialog" title="查看趋势"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-temp"/></svg>芯片温度<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></button></h3>
+          <div class="reading" id="temperature">—</div>
+          <canvas id="temperature-trend" aria-hidden="true"></canvas>
+          <p id="hot">系统温度传感器</p>
         </article>
+        <article class="panel meter">
+          <h3><button type="button" class="detail-trigger" data-plot="encoded-trend" aria-haspopup="dialog" title="查看趋势"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-video"/></svg>H.264 编码<svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg></button></h3>
+          <div class="reading" id="encoded">—</div>
+          <canvas id="encoded-trend" aria-hidden="true"></canvas>
+          <p id="encoded-bitrate">等待编码数据</p>
+        </article>
+      </div>
+      <section class="panel receiver" id="receiver" aria-labelledby="receiver-title" hidden>
+        <h3 id="receiver-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-display"/></svg>浏览器接收端</h3>
+        <div class="playback-stats">
+          <div><span>浏览器解码</span><strong id="received-fps">—</strong></div>
+          <div><span>画面呈现</span><strong id="presented-fps">—</strong></div>
+          <div><span>接收码率</span><strong id="received-bitrate">—</strong></div>
+          <div><span>累计丢帧 / 卡顿</span><strong id="client-drops">—</strong></div>
+          <div><span>单帧解码</span><strong id="client-decode">—</strong></div>
+          <div><span>抖动缓冲</span><strong id="client-buffer">—</strong></div>
+          <div><span>网络往返</span><strong id="client-rtt">—</strong></div>
+        </div>
+        <p id="playback-detail">播放后显示接收端统计。各环节耗时不能直接相加为端到端延迟。</p>
+      </section>
+      <div class="panel overview" aria-label="设备和本次转码">
+        <div><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chip"/></svg><span>驱动状态</span><strong id="lease-state">—</strong><small id="profile">等待服务</small></div>
+        <div><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-layers"/></svg><span>空闲 CMA</span><strong id="cma">—</strong><small id="cma-total">连续内存</small></div>
+        <div><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-stats"/></svg><span>平均视频码率</span><strong id="rate-mean">—</strong><small id="rate-target">H.264 净码率</small></div>
       </div>
       <section class="panel quality" aria-labelledby="quality-title">
         <div class="section-heading">
-          <h3 id="quality-title">编码时限</h3><span id="deadline">等待启动</span>
+          <h3 id="quality-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-clock"/></svg>编码时限</h3><span id="deadline">等待启动</span>
         </div>
         <div class="health-grid">
           <div><span>P 帧 P95</span><strong id="p95">—</strong></div>
@@ -159,13 +238,13 @@
           <p id="hold-note" hidden></p>
         </details>
       </section>
-      <section class="panel pipeline" aria-labelledby="pipeline-title">
+      <section id="pipeline" class="panel pipeline" aria-labelledby="pipeline-title">
+        <h2 id="pipeline-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chain"/></svg>处理链路</h2>
         <div class="process" aria-label="引擎资源">
           <span>引擎 CPU · 单核基准 <strong id="process-cpu">—</strong></span>
           <span>引擎内存 PSS <strong id="process-pss">—</strong></span>
           <span>输入输出码率降幅 <strong id="reduction">—</strong></span>
         </div>
-        <h3 id="pipeline-title">处理链路</h3>
         <div class="table-scroll">
           <table>
             <thead><tr><th scope="col">阶段</th><th scope="col">帧率</th><th scope="col">平均耗时</th><th scope="col">参与资源</th></tr></thead>
@@ -193,13 +272,57 @@
         <p id="drop-detail"></p>
       </section>
       <section class="panel recap" id="recap" hidden aria-labelledby="recap-label">
-        <div class="section-heading"><h3 id="recap-label">上次转码</h3><button id="export" type="button">导出性能摘要</button></div>
+        <div class="section-heading"><h3 id="recap-label">上次转码</h3><button id="export" type="button"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-download"/></svg>导出性能摘要</button></div>
         <p id="recap-text"></p>
         <p id="recap-viewer" hidden></p>
         <p id="recap-note">服务只在内存保留上次汇总。浏览器数据仅来自本页前台连续采样，刷新后清除。导出不含画面、地址或登录信息。</p>
       </section>
     </section>
-    <footer><span>N1 · 独立视频服务</span><a href="#title">返回顶部 ↑</a></footer>
+    <footer><span>N1 Studio · Amlogic GXL <span id="version"></span></span><a href="#top">返回顶部 <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-up"/></svg></a></footer>
   </main>
+  <dialog id="trend-dialog" aria-labelledby="plot-title">
+    <div class="section-heading">
+      <h2 id="plot-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-chart"/></svg><span id="plot-name">采样趋势</span></h2>
+      <button type="button" class="icon-button" aria-label="关闭"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="plot-label">
+      <span id="plot-window"></span>
+      <output id="plot-value" for="plot-slider"></output>
+    </div>
+    <div id="plot-area">
+      <canvas id="plot" aria-hidden="true"></canvas>
+      <p id="plot-empty" hidden>还没有样本，收到数据后会在这里显示。</p>
+    </div>
+    <input type="range" aria-label="选择采样点" min="0" max="1" value="1" id="plot-slider">
+    <div class="plot-summary">
+      <span>最低<strong id="plot-min">—</strong></span>
+      <span>平均<strong id="plot-mean">—</strong></span>
+      <span>最高<strong id="plot-max">—</strong></span>
+    </div>
+    <p id="plot-note">仅统计当前页面收到的样本。拖动滑块或使用方向键查看各个时刻。</p>
+  </dialog>
+  <dialog id="input-dialog" aria-labelledby="input-title">
+    <div class="section-heading"><h2 id="input-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-input"/></svg>输入信号</h2><button type="button" class="icon-button" aria-label="关闭"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button></div>
+    <p id="source-summary">OneKVM 采集 → MJPEG 解码 → H.264 硬编码</p>
+    <dl>
+      <div><dt>OneKVM 保存设置</dt><dd id="configured">—</dd></div>
+      <div><dt>采集卡参数回读</dt><dd id="reported">—</dd></div>
+      <div><dt>实测 MJPEG 到达</dt><dd id="arrivals">—</dd></div>
+    </dl>
+    <p id="source-note">正在读取采集信息</p>
+  </dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <div class="section-heading"><h2 id="help-title"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-help"/></svg>使用说明</h2><button type="button" class="icon-button" aria-label="关闭"><svg class="icon" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button></div>
+    <h3>接入 OneKVM</h3>
+    <p>在同一浏览器登录 OneKVM，选择纯 MJPEG，再回到工作台重新检测。点击预览区播放键或「启动并播放」才会启动转码并请求 WebRTC 播放。选择「仅启动转码」后可单独连接播放。</p>
+    <h3>选择解码模式</h3>
+    <p>三种模式都交给 HCODEC 硬编码。硬解适合 1080p30。混合模式用 VDEC 和 CPU 并行处理不同的原始帧，不插帧。实际帧率受输入、负载和浏览器影响。</p>
+    <h3>增强与直连</h3>
+    <p>增强档要求 1080p MJPEG 4:2:2，按需切换已校验的驱动，停止后恢复原驱动。</p>
+    <p id="tuned-note">请选择匹配的输入和解码模式。</p>
+    <p id="direct-note">直连仅限 1080p30 硬解，独占采集卡。先关闭 OneKVM 画面预览，停止后释放设备。</p>
+    <h3>查看数据</h3>
+    <p>趋势图只显示本页打开后收到的采样。各阶段耗时不能直接相加为端到端延迟。断开播放仍会转码，请用「停止转码」释放硬件。</p>
+  </dialog>
 </body>
 </html>

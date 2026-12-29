@@ -4,21 +4,25 @@
 
 斐讯 N1（S905D/GXL）已在 Linux `6.18.65-ophub` 上完成 H.264 硬编码短测，并通过 One-KVM `0.2.9` 的硬件编码检测。中文说明包含构建、固件准备、临时加载和实机验证结果。
 
-## Standalone N1 codec plugin · 2026-12-27
+## N1 Studio · Standalone H.264 console
 
-**[Guide and architecture](plugin/README.md) · [Device results](plugin/evidence/RESULTS.md) · [Build and rollback](plugin/BUILD.md) · [中文](plugin/README.zh-CN.md)**
+**[Quick start and architecture](plugin/README.md) · [Device results](plugin/evidence/RESULTS.md) · [Build and rollback](plugin/BUILD.md) · [中文](plugin/README.zh-CN.md)**
 
-The independent service on port 3390 is deployed on the test N1 alongside unchanged OneKVM 0.2.9. **Hardware 1080p30** and **hybrid 1080p60** enhancements are opt-in. Selecting a profile does not start a stream. Stop restores the system video driver.
+N1 Studio uses port **3390**. OneKVM 0.2.9 keeps its own interface on port **3389**. Pick **hardware decoding** for a 1080p30 desktop or **hybrid decoding** for a 1080p60 source. Both enhancements are opt-in. Only a manual start requests video hardware. Use **停止转码** to end the session and check that the stock driver has returned.
 
-With a synthetic MJPEG loop on the N1 and actual LAN WebRTC, Chrome presented **29.95 / 59.65 fps** at about **2.77 Mbps** mean video payload. In hybrid mode 13 of 2,664 P frames exceeded budget. Sustained live HDMI remains unverified for this revision. Earlier camera results and experiments below use different configurations.
+[![N1 Studio desktop preview with the player, decode modes and performance graphs](plugin/evidence/studio.png)](plugin/README.md)
 
-[![Independent N1 console](plugin/evidence/console.png)](plugin/README.md)
+[Mobile preview](plugin/evidence/studio-mobile.png) · [Previous console on the test N1](plugin/evidence/console.png)
+
+The desktop and mobile previews use a local mock API and sample readings from earlier synthetic tests. They show no capture footage. Deployment of this interface on the N1 has yet to be verified.
+
+**Device results from 2026-12-27.** With a synthetic MJPEG loop on the N1 and actual LAN WebRTC, Chrome presented **29.95 / 59.65 fps** at about **2.77 Mbps** mean video payload. In hybrid mode 13 of 2,664 P frames exceeded budget. Sustained live HDMI remains unverified. Earlier camera results and experiments below use different configurations.
 
 ## Phicomm N1 video pipeline
 
 Stock OneKVM 0.2.9 supplies MJPEG to the independent service. GXL VDEC decodes the JPEGs and passes I420 buffers through DMA-BUF to HCODEC. The service sends H.264 over WebRTC.
 
-**[Direct camera switch and UI preview](docs/n1-codec/UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. Historical candidate. The current console is deployed. Live direct capture still needs separate validation.
+**[Direct camera switch and UI preview](docs/n1-codec/UVC-CONSOLE.md)** · Off by default, for 1080p30 hardware mode. This earlier candidate still needs separate validation with live direct capture.
 
 [Direct capture bundle, HCODEC import reuse and test results](docs/n1-codec/UVC-IMPORTS.md)
 

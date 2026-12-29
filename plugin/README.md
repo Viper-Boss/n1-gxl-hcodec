@@ -1,10 +1,38 @@
-# Independent N1 H.264 console
+# N1 Studio · Independent H.264 console
 
 [中文说明](README.zh-CN.md) · [Measurements and verification](evidence/RESULTS.md) · [Build and rollback](BUILD.md) · [HCODEC patch](profile/n1-gxl-stream.patch) · [VDEC patch](profile/vdec-pscale-sharp-luma.patch)
 
-OneKVM supplies MJPEG on the Phicomm N1 (S905D / GXL). A separate service on port 3390 converts it to H.264 and sends it to a browser. The service requests the video hardware only after a signed-in user starts a session. On stop it checks that the stock driver is back. Service files live outside OneKVM. Check the session and video APIs again after upgrading OneKVM.
+On a Phicomm N1 (S905D / GXL), OneKVM supplies MJPEG and a separate service on port 3390 converts it to H.264 for the browser. The console requests video hardware only when a signed-in user starts transcoding. This interface update leaves OneKVM and the video drivers unchanged. After upgrading OneKVM, check that its session and video APIs still work with the console.
+
+[![N1 Studio desktop workspace with H.264 preview and three decode modes](evidence/studio.png)](evidence/studio.png)
+
+[Mobile view](evidence/studio-mobile.png) · Both previews use a local mock API with sample readings from earlier synthetic tests. They contain no capture footage. Deployment of this interface on the N1 has yet to be verified.
+
+## Using the console
+
+1. Open `http://<N1-address>:3390` on a trusted LAN. You can check CPU, memory, temperature and contiguous memory (CMA) before signing in. The wave pattern appears before playback. Check the transcoder status separately.
+2. Choose **打开 OneKVM** and sign in on port 3389 using the same browser and hostname. Check for **Motion-JPEG** capture and pure **MJPEG** streaming. Return to the console and use the **重新检测** refresh icon. This reads the settings without changing them.
+3. Open **OneKVM** above the preview to compare saved settings with the capture card's readback. The recommendation uses the device reading when available. Choose a suggested enhancement or pick a mode below. Selection alone never starts a stream. If the input changes and no longer matches, start stays disabled until the input or selection matches again.
+4. Choose **启动并播放** or the center play button to start and watch. For a separate start, use **仅启动转码**, then **连接播放**. Start rechecks dimensions, rate and JPEG sampling. Use the lower-right icon to expand the preview.
+5. **断开播放** disconnects just the viewer. Use **停止转码** to end the run before changing modes. Wait for **原驱动已恢复**, then choose **导出性能摘要** for the last session's JSON. A run also stops after about 90 seconds without a heartbeat from the controlling session.
 
 **Start with enhanced hardware 1080p30 for a desktop.** For faster scrolling or motion, enhanced hybrid mode needs a source that can actually deliver 59.94 or 60 fps. Both enhancements start unchecked and target a mean video payload of 3 Mbps.
+
+| Mode | JPEG decoding | When to use it |
+| --- | --- | --- |
+| CPU 软解 | CPU, libyuv / JPEG to planar YUV | Diagnose hardware compatibility. HCODEC still encodes H.264 |
+| 硬件解码 | GXL VDEC to HCODEC over DMA-BUF | Low CPU. At 1080p the console limits this route to 30 fps and subsamples faster inputs |
+| 混合解码 | VDEC and two CPU workers decode different source JPEGs | Target 60 fps. Preserve timestamp order, discard late older frames, no interpolation |
+
+Enhanced modes accept 1920 × 1080 baseline MJPEG 4:2:2 at about 29.97/30 or 59.94/60 fps respectively. **采集卡直连** remains a separate exclusive UVC option for standard hardware 1080p30. Close previews first. Busy devices are refused. Direct capture and enhancements are mutually exclusive. The 2026-12-27 tests did not exercise direct live capture.
+
+### Reading the dashboard
+
+- **性能监控** shows CPU, memory, temperature and H.264 frame rate over the last **1, 5 or 15 minutes**. Open a card to inspect individual samples and the minimum, mean and maximum. Gaps mark missing data. History starts when the page opens. Reloading clears these graphs and the page's browser counters.
+- Compare **实测 MJPEG 到达** in the input dialog with **H.264 编码** and **画面呈现** during playback. **处理链路** breaks down hardware and CPU decoding, encoding, RTP and WebRTC. Stage times can overlap and cannot be summed for end-to-end latency.
+- Use the sun or moon for light or dark mode and the question mark for help. The browser saves the theme when local storage is available.
+
+## Earlier device results · 2026-12-27
 
 | Enhanced mode | Chrome presentation | H.264 mean / ~1 s peak | Engine CPU | Text edge retention | Late P frames |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -13,23 +41,7 @@ OneKVM supplies MJPEG on the Phicomm N1 (S905D / GXL). A separate service on por
 
 These are short comparisons on one N1 using the same **12 looping synthetic JPEGs** from an isolated HTTP fixture. They exercise real drivers, decoding, encoding, WebRTC over a LAN and Windows Chrome. Live HDMI, production login and extended stability were outside this test. A different capture card, scene or client can give different results.
 
-![Deployed port 3390 console, login guidance, hardware status and three decode modes](evidence/console.png)
-
-## Using the console
-
-1. Open `http://<N1-address>:3390` on a trusted LAN. The unsigned view shows CPU, memory, temperature and contiguous memory (CMA). Start is disabled.
-2. Use **打开 OneKVM** to open port 3389 under the same hostname in the same browser. Sign in there. Use **Motion-JPEG** capture and pure **MJPEG** streaming. Return and choose **重新检测** to refresh. The console reads the settings and leaves them unchanged.
-3. Select the suggested **1080p30 硬解增强** or **1080p60 混合增强**, or choose a mode yourself. A device reading takes precedence over saved settings where available. Start rechecks geometry, rate and JPEG sampling. If an enhanced selection becomes incompatible, start stays disabled until the input recovers or the user changes the selection.
-4. Choose **启动并播放** to start and watch, or **仅启动转码** followed by **连接播放**. Check the actual browser presentation rate. Stop before changing modes.
-5. **断开播放** detaches the viewer. **停止** ends transcoding. Wait for **原驱动已恢复**, then use **导出性能摘要** for the last session's JSON. About 90 seconds without a heartbeat from the controlling session also ends the run. Reloading loses that page's browser counters.
-
-| Mode | JPEG decoding | When to use it |
-| --- | --- | --- |
-| CPU 软解 | CPU, libyuv / JPEG to planar YUV | Diagnose hardware compatibility. HCODEC still encodes H.264 |
-| 硬件解码 | GXL VDEC to HCODEC over DMA-BUF | Low CPU. At 1080p the console limits this route to 30 fps and subsamples faster inputs |
-| 硬解优先 ＋ CPU 协同 | VDEC and two CPU workers decode different source JPEGs | Target 60 fps. Preserve timestamp order, discard late older frames, no interpolation |
-
-Enhanced modes accept 1920 × 1080 baseline MJPEG 4:2:2 at about 29.97/30 or 59.94/60 fps respectively. **采集卡直连** remains a separate exclusive UVC option for standard hardware 1080p30. Close previews first. Busy devices are refused. Direct capture and enhancements are mutually exclusive. Direct live capture was outside this run.
+[Previous console on the test N1](evidence/console.png) · [Test setup and full results](evidence/RESULTS.md)
 
 ## Data and control paths
 
@@ -70,7 +82,7 @@ flowchart LR
 
 ![Performance panel during the synthetic hybrid run on the N1](evidence/monitor.png)
 
-This screenshot shows a point in time. The [report](evidence/RESULTS.md) separates whole-run figures from recent windows and browser intervals. Exports contain counters, mode and geometry. They omit media, cookies, accounts, SDP and ICE addresses.
+This screenshot shows the earlier console during a synthetic test. The [report](evidence/RESULTS.md) separates whole-run figures from recent windows and browser intervals. Exports contain counters, mode and geometry. They omit media, cookies, accounts, SDP and ICE addresses.
 
 ## Scope and licensing
 

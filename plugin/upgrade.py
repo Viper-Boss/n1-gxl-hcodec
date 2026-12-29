@@ -25,6 +25,8 @@ CURRENT = ROOT / "current"
 OLD = ROOT / "releases/ea3fae1"
 FIRST = ROOT / "releases/plugin-034fd40d155a"
 FIRST_HASH = "b96fd7c009e10d30668602adc6cfd42d823938599cbf5f13d1ac6cabeeab4453"
+PRE_STUDIO = ROOT / "releases/plugin-01e692e77660"
+PRE_STUDIO_HASH = "8cf0de6bcb290efff72556322a598a181f1447571aaa4660eecef953029019b1"
 ARTIFACTS = ("n1-codec-engine-arm64", "profile/amvenc_avc.ko", "profile/meson-vdec.ko")
 EXTRA = Path("/etc/systemd/system/n1-codec.service.d/zzz-verified-profiles.conf")
 DIRECT = EXTRA.with_name("zz-direct-uvc.conf")
@@ -272,6 +274,25 @@ def stage(release, previous):
         target.rename(release)
 
 
+def verify_previous(previous, candidate):
+    supported = (OLD, FIRST, PRE_STUDIO)
+    require(previous in supported and candidate not in supported, "unsupported predecessor")
+    baseline()
+    if previous == OLD:
+        return
+    installed(FIRST, OLD, FIRST_HASH)
+    if previous == PRE_STUDIO:
+        installed(PRE_STUDIO, FIRST, PRE_STUDIO_HASH)
+    # Only the three UI assets and release metadata may change from 01e692e.
+    # Upgrading from 034fd40 also updates an MJPEG error message.
+    allowed = {"web/index.html", "web/app.js", "web/style.css", "upgrade.py", "commit"}
+    if previous == FIRST:
+        allowed.add("mjpeg_source.py")
+    for name in FILES:
+        if name not in allowed:
+            require(digest(HERE / name) == digest(previous / name), "unexpected runtime change: " + name)
+
+
 def upgrade(action):
     require(os.geteuid() == 0, "run on the target as root")
     require(os.uname().release == "6.18.65-ophub" and os.uname().machine == "aarch64", "kernel mismatch")
@@ -283,14 +304,9 @@ def upgrade(action):
     candidate = ROOT / "releases" / ("plugin-" + commit[:12])
     rollback = action == "rollback"
     previous = (candidate / "previous").resolve() if rollback else CURRENT.resolve()
-    require(previous in (OLD, FIRST) and candidate not in (OLD, FIRST), "unsupported predecessor")
     old, new = (candidate, previous) if rollback else (previous, candidate)
     require(CURRENT.resolve() == old, "unexpected running release")
-    baseline()
-    if previous == FIRST:
-        installed(FIRST, OLD, FIRST_HASH)
-        for name in (*ARTIFACTS, EXTRA.name, "hardware.py", "control.py", "monitor.py"):
-            require(digest(HERE / name) == digest(FIRST / name), "unexpected runtime change")
+    verify_previous(previous, candidate)
     if old == OLD:
         require(not os.path.lexists(EXTRA), "profile override exists")
     else:
