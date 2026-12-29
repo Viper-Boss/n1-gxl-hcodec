@@ -68,7 +68,7 @@ fn input_index<T>(
 
 #[derive(Default)]
 struct Imports {
-    last: [Option<u32>; 4],
+    last: [Option<u32>; 7],
     bound: u64,
     changed: u64,
     reused: u64,
@@ -85,10 +85,10 @@ impl Imports {
         self.queue_ns += elapsed.as_nanos();
     }
 
-    fn report(&self, fixed: bool) {
+    fn report(&self, count: u32) {
         eprintln!(
             r#"{{"hcodec_indices":{},"binds":{},"changes":{},"reuses":{},"qbuf_ns":{}}}"#,
-            if fixed { 4 } else { 1 },
+            count,
             self.bound,
             self.changed,
             self.reused,
@@ -103,6 +103,7 @@ pub(super) struct DmaH264Encoder {
     tuned: bool,
     managed: Option<Arc<Mailbox>>,
     imports: Imports,
+    input_count: u32,
     pub(super) sources: Vec<DmaPlanes>,
     output: Vec<PlaneMapping>,
     pub(super) sizes: [usize; 3],
@@ -178,7 +179,7 @@ impl DmaH264Encoder {
             return Err(video_error("fixed imports require four VDEC surfaces"));
         }
         // Only the DMA-BUF descriptor table grows. Keep a single encoded output.
-        if tuned && (fixed || managed.is_some() || sources.len() != 4) {
+        if tuned && (fixed || (managed.is_some() && fps != 30) || sources.len() != 4) {
             return Err(video_error("enhanced imports require four VDEC surfaces"));
         }
         // CPU assist imports one software surface at index 4.
@@ -212,6 +213,7 @@ impl DmaH264Encoder {
             tuned,
             managed,
             imports: Imports::default(),
+            input_count: count,
             output,
             sizes,
             strides,
@@ -255,6 +257,9 @@ impl DmaH264Encoder {
         } else {
             input_index(self.fixed || self.tuned, slot, &self.sources, sources)?
         };
+        if index >= self.input_count {
+            return Err(video_error("slot outside the negotiated input table"));
+        }
         if request_idr {
             set_control(&self.device, V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME, 0)?;
         }
@@ -277,7 +282,7 @@ impl DmaH264Encoder {
             self.imports.record(index, slot, start.elapsed());
             let frames = self.imports.bound + self.imports.changed + self.imports.reused;
             if frames == 1 || frames % 30 == 0 {
-                self.imports.report(self.fixed);
+                self.imports.report(self.input_count);
             }
         }
         if !self.output_streaming {
@@ -353,7 +358,7 @@ impl Drop for DmaH264Encoder {
                 ),
                 Ok(0)
             );
-            self.imports.report(self.fixed);
+            self.imports.report(self.input_count);
             eprintln!(
                 "HCODEC_RELEASE {} {} {}",
                 u8::from(input_ok),
@@ -400,6 +405,15 @@ mod import_tests {
         }
         assert!(input_index(true, Some(1), &planes, &[1, 2, 3]).is_err());
         assert!(input_index(true, Some(1), &planes, &planes[1][..2]).is_err());
+    }
+
+    #[test]
+    fn managed_assist_reuses_fifth_import_without_rebinding_vdec() {
+        let mut imports = Imports::default();
+        for index in [0, 1, 2, 3, 4, 0, 4] {
+            imports.record(index, index, Duration::ZERO);
+        }
+        assert_eq!((imports.bound, imports.changed, imports.reused), (5, 0, 2));
     }
 
     #[test]

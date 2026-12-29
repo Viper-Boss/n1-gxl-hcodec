@@ -934,7 +934,7 @@ class EngineRun:
                 elif isinstance(current, dict) and "hcodec_indices" in current:
                     keys = ("hcodec_indices", "binds", "changes", "reuses", "qbuf_ns")
                     if (all(type(current.get(k)) is int and current[k] >= 0 for k in keys)
-                            and current["hcodec_indices"] in (1, 4)
+                            and current["hcodec_indices"] in (1, 4, 5)
                             and current["binds"] <= current["hcodec_indices"]):
                         with self.lock:
                             if self.direct:
