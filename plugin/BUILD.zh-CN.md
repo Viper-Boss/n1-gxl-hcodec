@@ -2,7 +2,7 @@
 
 [English](BUILD.md) · [操作说明](README.zh-CN.md) · [对照报告](evidence/RESULTS.zh-CN.md)
 
-这是面向**已有独立 3390 服务**的定向升级。启动基线只接受既有 `ea3fae1` 或已验证的 `plugin-034fd40d155a`。其他主机可以复现源代码、编译和离线测试。新机、其他内核、不同 USB 采集节点需要重新适配与验证。仓库只发布源码、补丁、页面截图和汇总数字。
+这是面向**已有独立 3390 服务**的定向升级。启动基线只接受既有 `ea3fae1`、`plugin-034fd40d155a` 或 `plugin-01e692e77660`。其他主机可以复现源代码、编译和离线测试。新机、其他内核、不同 USB 采集节点需要重新适配与验证。仓库只发布源码、补丁、页面截图和汇总数字。
 
 ## 离线验收
 
@@ -20,7 +20,7 @@ python3 -IB plugin/evidence/verify.py
 )
 ```
 
-在 Windows 的 `plugin` 目录另跑 `python -B test_direct_ui.py`。可把 Chrome 可执行文件路径作为参数传入。使用临时配置、模拟输入与空白浏览器，不连接 N1。已验证 1400 和 390 像素宽，另在已部署控制台上用无凭据的 1440 和 390 像素宽 Chrome 检查登录提示、同主机链接、401、重新检测与页面无横向溢出。
+在 Windows 的 `plugin` 目录执行 `python -B test_direct_ui.py`，可选参数为 Chrome 路径。使用临时浏览器配置和模拟接口测试 320、390、768、1400 像素宽的页面，覆盖主题、趋势图、输入匹配、断线重连和启停保护。本版通过 61 项离线 Python 测试及 Node 播放测试。测试期间没有连接采集卡。
 
 ## 内核模块
 
@@ -62,7 +62,9 @@ N1_CODEC_TEST_WEBRTC=1 sh build-engine.sh
 
 ## 针对已验证设备的打包和安装
 
-先从上述代码提交单独检出构建目录。`VETTED` 指向审核并完成实测的模块对，`OUTSIDE` 位于仓库外。程序只允许固定清单，不接收任意文件夹。以下标识用于复核本次构建。
+在独立工作树检出 [N1 Studio 源码 e5af184](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/e5af184be03355600490f144be39a5f0b92fcb8e)。`VETTED` 指向已审核的模块对，`OUTSIDE` 指向仓库外目录。下列新版哈希来自本地打包。从该提交的 Git 归档独立重建后，两个升级包逐字节相同。尚未安装到设备。
+
+从 `01e692e` 更新时，安装器核验前版与回滚链。与前版相比，只有三份网页文件、升级脚本、提交标识和清单变化。其余八项运行文件逐字节相同，控制服务版本仍为 `2026.12.27`。请按 `current` 目标和文件哈希识别界面版本。
 
 | 部件 | SHA-256 |
 | --- | --- |
@@ -71,16 +73,18 @@ N1_CODEC_TEST_WEBRTC=1 sh build-engine.sh
 | Profile amvenc_avc.ko | `3d0f1a59013c77e8cc91a97624aee5db47cca8d25e8bbca5cb4635e191885997` |
 | Profile meson-vdec.ko | `8ebfdfb2999dac78663e61924a8df92177615c897a6d86107910e8c5c7e1009c` |
 | n1-codec-engine-arm64 | `47f42c780002ed109d879b42e9a286b9191b0a420557d159a901bdf49779b63b` |
-| Installed SHA256SUMS | `8cf0de6bcb290efff72556322a598a181f1447571aaa4660eecef953029019b1` |
+| 01e692e SHA256SUMS | `8cf0de6bcb290efff72556322a598a181f1447571aaa4660eecef953029019b1` |
 | Local n1-plugin-01e692e77660.tar.gz | `e8a43a6dadc9ca96b0f4b69502a41abd5c5a8b43c0521caa8d44a240439aac56` |
+| Studio SHA256SUMS | `005bfbc17446b4ecd4833da876f4b5530940e0767eb319f12c4afda283e4169a` |
+| Local n1-plugin-e5af184be033.tar.gz | `9b4db08522c5ccc31358ad0fbf8992ee6ccac32c3b16b246bcc3d2b9db151895` |
 
 ```sh
 # Exact code revision, from the repository root after the engine build
-rev=01e692e77660f2d8db660da3d619788d09265e63
+rev=e5af184be03355600490f144be39a5f0b92fcb8e
 test "$(git rev-parse HEAD)" = "$rev" && git diff --quiet HEAD -- plugin &&
 python3 -B plugin/package.py --commit "$rev" \
   --hcodec "$VETTED/amvenc_avc.ko" --vdec "$VETTED/meson-vdec.ko" \
-  "$OUTSIDE/n1-plugin-01e692e77660.tar.gz"
+  "$OUTSIDE/n1-plugin-e5af184be033.tar.gz"
 ```
 
 目标系统保留既有硬件套接字、`zz-direct-uvc.conf`、`/etc/default/n1-codec`、局域网访问限制、原始模块和固件。[hardware.py](hardware.py) 固定校验这些模块、内核构建指纹和固件。`/opt/one-kvm/releases/gxl-dma-preview-6.18.65-20261203` 是既有普通档模块目录，升级只读该目录。已有配置与本机不一致时检查会失败。禁止用不可信归档执行 root 操作，包内的校验和只能检查完整性。
@@ -88,8 +92,8 @@ python3 -B plugin/package.py --commit "$rev" \
 ```sh
 # From an authenticated local package, in an operator-owned directory as root
 set -eu
-pkg=n1-plugin-01e692e77660.tar.gz
-echo 'e8a43a6dadc9ca96b0f4b69502a41abd5c5a8b43c0521caa8d44a240439aac56  n1-plugin-01e692e77660.tar.gz' | sha256sum -c -
+pkg=n1-plugin-e5af184be033.tar.gz
+echo '9b4db08522c5ccc31358ad0fbf8992ee6ccac32c3b16b246bcc3d2b9db151895  n1-plugin-e5af184be033.tar.gz' | sha256sum -c -
 d=$(mktemp -d /tmp/n1-plugin-check.XXXXXXXX)
 tar --no-same-owner -xzf "$pkg" -C "$d"
 cd "$d"
@@ -108,11 +112,11 @@ systemctl is-enabled n1-codec.service
 readlink -f /opt/n1-codec-service/current
 ```
 
-[upgrade.py](upgrade.py) 按固定路径准备新目录并复核内容，在硬件锁内再查空闲，原子切换 `current`，只重启控制服务。首次升级以 [systemd 限制](systemd/zzz-verified-profiles.conf) 给编码子进程最高 nice −5 的普通调度额度。保留动态用户、私有设备、模块保护和局域网限制。从 034fd40 更新时对相同的三份大文件使用硬链接，实测增量 204 KiB。安装后检查静态资源、未授权请求、原驱动、UVC、OneKVM 身份和服务权限。检查失败时尝试切回旧版并复核。未做断电恢复保证。
+[upgrade.py](upgrade.py) 按固定路径准备新目录并复核内容，在硬件锁内再查空闲，原子切换 `current`，只重启控制服务。首次升级以 [systemd 限制](systemd/zzz-verified-profiles.conf) 给编码子进程最高 nice −5 的普通调度额度。保留动态用户、私有设备、模块保护和局域网限制。更新时会复用相同引擎和两份模块的硬链接。此前从 034fd40 更新至 01e692e 的实测增量为 204 KiB。安装后检查静态资源、未授权请求、原驱动、UVC、OneKVM 身份和服务权限。检查失败时尝试切回旧版并复核。未做断电恢复保证。
 
 ## 回滚
 
-先停止转码，确认原驱动归还、采集卡空闲且仍在 1080p30。以 root 在 N1 上执行下列步骤。每次仅退一版，先看 `previous` 的目标。实机保留 `01e692e → 034fd40 → ea3fae1`。安装器故障注入与回滚在临时目录测试，线上没有为了演练额外重启。
+先停止转码，确认原驱动归还、采集卡空闲且仍在 1080p30。以 root 在 N1 上执行下列步骤。每次仅退一版，先看 `previous` 的目标。上次实机验证时保留 `01e692e → 034fd40 → ea3fae1`。安装器故障注入与回滚在临时目录测试，线上没有为了演练额外重启。
 
 ```sh
 cd /opt/n1-codec-service/current

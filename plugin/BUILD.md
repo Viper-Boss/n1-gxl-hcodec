@@ -2,7 +2,7 @@
 
 [中文](BUILD.zh-CN.md) · [Guide](README.md) · [Results](evidence/RESULTS.md)
 
-This is a targeted update for an **existing independent 3390 installation**. Only the known `ea3fae1` and verified `plugin-034fd40d155a` baselines are supported. Other hosts can reconstruct sources and run offline tests. New installations, other kernels or different USB device layouts require separate validation. The public update includes code, patches, UI screenshots and aggregate measurements.
+This is a targeted update for an **existing independent 3390 installation**. Only the known `ea3fae1`, `plugin-034fd40d155a` and `plugin-01e692e77660` baselines are supported. Other hosts can reconstruct sources and run offline tests. New installations, other kernels or different USB device layouts require separate validation. The public update includes code, patches, UI screenshots and aggregate measurements.
 
 ## Offline checks
 
@@ -20,7 +20,7 @@ python3 -IB plugin/evidence/verify.py
 )
 ```
 
-On Windows run `python -B test_direct_ui.py` from `plugin` with an optional Chrome executable argument. The test uses a disposable browser profile, mock inputs and no device. It covered 1400 and 390 pixel widths. Separate unsigned Chrome profiles checked the deployed service at 1440 and 390 pixels for login guidance, same-host link, 401, rechecking and horizontal overflow.
+On Windows run `python -B test_direct_ui.py` from `plugin` with an optional Chrome executable argument. A disposable browser profile and mock API cover 320, 390, 768 and 1400 pixel widths, themes, trend inspection, input changes, reconnects and start/stop safeguards. All 61 offline Python tests and the Node playback checks passed. No capture card was accessed.
 
 ## Kernel pair
 
@@ -62,7 +62,9 @@ An independent cache and [01e692e Git archive](https://github.com/Viper-Boss/n1-
 
 ## Packaging and activation on a verified target
 
-Use an isolated checkout of the code revision above. Set `VETTED` to the reviewed module pair and `OUTSIDE` to an output directory outside the repository. The packager includes an explicit allowlist. These hashes identify the tested artifacts.
+Use an isolated checkout of [N1 Studio e5af184](https://github.com/Viper-Boss/n1-gxl-hcodec/tree/e5af184be03355600490f144be39a5f0b92fcb8e). Set `VETTED` to the reviewed module pair and `OUTSIDE` to a directory outside the repository. The Studio hashes below identify a local build pending on-device installation. An independent package build from the Git archive of this revision produced a byte-identical archive.
+
+When upgrading from `01e692e`, the installer verifies the predecessor and rollback chain. Only the three web assets, updater, commit marker and manifest changed. The eight other runtime files are byte-identical. The service still reports `2026.12.27`. Check the `current` target and asset hashes to identify the UI build.
 
 | Component | SHA-256 |
 | --- | --- |
@@ -71,16 +73,18 @@ Use an isolated checkout of the code revision above. Set `VETTED` to the reviewe
 | Profile amvenc_avc.ko | `3d0f1a59013c77e8cc91a97624aee5db47cca8d25e8bbca5cb4635e191885997` |
 | Profile meson-vdec.ko | `8ebfdfb2999dac78663e61924a8df92177615c897a6d86107910e8c5c7e1009c` |
 | n1-codec-engine-arm64 | `47f42c780002ed109d879b42e9a286b9191b0a420557d159a901bdf49779b63b` |
-| Installed SHA256SUMS | `8cf0de6bcb290efff72556322a598a181f1447571aaa4660eecef953029019b1` |
+| 01e692e SHA256SUMS | `8cf0de6bcb290efff72556322a598a181f1447571aaa4660eecef953029019b1` |
 | Local n1-plugin-01e692e77660.tar.gz | `e8a43a6dadc9ca96b0f4b69502a41abd5c5a8b43c0521caa8d44a240439aac56` |
+| Studio SHA256SUMS | `005bfbc17446b4ecd4833da876f4b5530940e0767eb319f12c4afda283e4169a` |
+| Local n1-plugin-e5af184be033.tar.gz | `9b4db08522c5ccc31358ad0fbf8992ee6ccac32c3b16b246bcc3d2b9db151895` |
 
 ```sh
 # Exact code revision, from the repository root after the engine build
-rev=01e692e77660f2d8db660da3d619788d09265e63
+rev=e5af184be03355600490f144be39a5f0b92fcb8e
 test "$(git rev-parse HEAD)" = "$rev" && git diff --quiet HEAD -- plugin &&
 python3 -B plugin/package.py --commit "$rev" \
   --hcodec "$VETTED/amvenc_avc.ko" --vdec "$VETTED/meson-vdec.ko" \
-  "$OUTSIDE/n1-plugin-01e692e77660.tar.gz"
+  "$OUTSIDE/n1-plugin-e5af184be033.tar.gz"
 ```
 
 The host retains its existing broker socket, `zz-direct-uvc.conf`, `/etc/default/n1-codec`, LAN restrictions, reference modules and firmware. [hardware.py](hardware.py) verifies the module and firmware hashes and kernel build fingerprints. The existing standard profile directory `/opt/one-kvm/releases/gxl-dma-preview-6.18.65-20261203` is read-only to this upgrade. Unexpected configurations fail preflight. Only use a package of authenticated origin as root. An internal hash list checks integrity only.
@@ -88,8 +92,8 @@ The host retains its existing broker socket, `zz-direct-uvc.conf`, `/etc/default
 ```sh
 # From an authenticated local package, in an operator-owned directory as root
 set -eu
-pkg=n1-plugin-01e692e77660.tar.gz
-echo 'e8a43a6dadc9ca96b0f4b69502a41abd5c5a8b43c0521caa8d44a240439aac56  n1-plugin-01e692e77660.tar.gz' | sha256sum -c -
+pkg=n1-plugin-e5af184be033.tar.gz
+echo '9b4db08522c5ccc31358ad0fbf8992ee6ccac32c3b16b246bcc3d2b9db151895  n1-plugin-e5af184be033.tar.gz' | sha256sum -c -
 d=$(mktemp -d /tmp/n1-plugin-check.XXXXXXXX)
 tar --no-same-owner -xzf "$pkg" -C "$d"
 cd "$d"
@@ -108,11 +112,11 @@ systemctl is-enabled n1-codec.service
 readlink -f /opt/n1-codec-service/current
 ```
 
-[upgrade.py](upgrade.py) stages and verifies a fixed-layout release. It rechecks idle under the hardware lock, atomically changes `current` and restarts the controller alone. The first update sets a [systemd ceiling](systemd/zzz-verified-profiles.conf) for nice −5 on the ordinary scheduler. Dynamic user, private devices, module protections and LAN restrictions remain. From 034fd40, the same three large artifacts are hard-linked. The observed incremental allocation was 204 KiB. The updater checks assets, unauthorized requests, stock driver, UVC, OneKVM identity and service protections. Failed activation triggers an attempted return and verification. This is not a power-loss guarantee.
+[upgrade.py](upgrade.py) stages and verifies a fixed-layout release. It rechecks idle under the hardware lock, atomically changes `current` and restarts the controller alone. The first update sets a [systemd ceiling](systemd/zzz-verified-profiles.conf) for nice −5 on the ordinary scheduler. Dynamic user, private devices, module protections and LAN restrictions remain. The updater reuses the matching engine and two modules through hard links. The previous update from 034fd40 to 01e692e used an additional 204 KiB. The updater checks assets, unauthorized requests, stock driver, UVC, OneKVM identity and service protections. Failed activation triggers an attempted return and verification. This is not a power-loss guarantee.
 
 ## Rollback
 
-Stop transcoding first. Confirm stock driver restoration and an idle 1080p30 camera. Review the target of `previous` before rolling back one level as root. The test N1 retains `01e692e → 034fd40 → ea3fae1`. Failure injection and rollback used temporary directories. The deployed service was spared an extra restart for a rehearsal.
+Stop transcoding first. Confirm stock driver restoration and an idle 1080p30 camera. Review the target of `previous` before rolling back one level as root. The last verified N1 installation retained `01e692e → 034fd40 → ea3fae1`. Failure injection and rollback used temporary directories. The deployed service was spared an extra restart for a rehearsal.
 
 ```sh
 cd /opt/n1-codec-service/current
